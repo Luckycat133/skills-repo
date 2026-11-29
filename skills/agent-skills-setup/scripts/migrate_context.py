@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from functools import cache
+from functools import cache, partial
 import hashlib
 import json
 import os
@@ -1347,6 +1347,11 @@ class ProfilePaths:
         if path is not None and self.user_product_root is not None and path.is_relative_to(self.user_product_root):
             return self.user_product_root
         return home
+
+    def validated_target_root(self, dst: Path, *, scope: str, workspace: Path, home: Path, kind: str) -> Path:
+        root = self.contained_root(dst, scope, workspace, home)
+        validate_contained(dst, root, f"{kind}:{dst.name}")
+        return root
 
 
 def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
@@ -2805,10 +2810,9 @@ def apply_rule_to_target(
     if reason := rule_deferral(rule):
         return act("instructions", rule.slug, "deferred", reason=reason)
 
-    def target_root(dst: Path) -> Path:
-        root = tpp.contained_root(dst, rule.scope, workspace, home or workspace)
-        validate_contained(dst, root, f"rule:{dst.name}")
-        return root
+    target_root = partial(
+        tpp.validated_target_root, scope=rule.scope, workspace=workspace, home=home or workspace, kind="rule",
+    )
 
     rule_body = _redact_document_text(rule.body) if redact_secrets else rule.body
     if tp == "zed" and is_p and (rule.kind == "always_on" or (rule.kind == "glob_scoped" and allow_broaden_scope)):
@@ -3564,10 +3568,9 @@ def apply_doc_item_to_target(
     if item.category == "agents" and item.subkind == "agent_nested" and tp != "antigravity" and name.endswith("/agent.md"):
         name = Path(name).parent.name + ".md"
 
-    def target_root(dst: Path) -> Path:
-        root = tpp.contained_root(dst, item.scope, workspace, eff_home)
-        validate_contained(dst, root, f"document:{dst.name}")
-        return root
+    target_root = partial(
+        tpp.validated_target_root, scope=item.scope, workspace=workspace, home=eff_home, kind="document",
+    )
 
     if item.category == "plugins" and item.subkind == "plugin_file":
         if tp != item.source_profile:
