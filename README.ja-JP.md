@@ -22,7 +22,8 @@ IDE・CLI・PC 間で移行・変換します。
   確認できます。[製品一覧](skills/agent-skills-setup/references/products.md) から、
   対象クライアントのガイドとカテゴリ別の資料を参照できます。
 
+最新の安定版のコミット SHA を公式リリース記録と照合してください。
 クライアントの公式 Skills ディレクトリには `skills/agent-skills-setup/` のみを配置してください。
-未公開の `0.11.1-dev` の検証状況は [docs/validation-status.md](docs/validation-status.md) を参照してください。
+未公開の `0.11.2` の検証状況は [docs/validation-status.md](docs/validation-status.md) を参照してください。
 
 [コントリビュート](CONTRIBUTING.md) · [セキュリティ](SECURITY.md) · [ライセンス (MIT)](LICENSE)

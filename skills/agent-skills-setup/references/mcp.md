@@ -20,6 +20,10 @@ so API keys, tokens, and headers move disk-to-disk without entering LLM context.
   - Normalize transport shapes across JSON/JSONC/TOML: HTTP `url` <-> Gemini `httpUrl`
     <-> Windsurf/Antigravity `serverUrl`; OpenCode `command: [...]` + `environment` <->
     standard `command` + `args` + `env`; Zed `context_servers` `command: {path, args, env}`.
+  - For stdio `cwd`, OpenCode 1.17.4+ supports literal absolute paths and OpenCode
+    workspace-relative paths. Defer a relative path with an unverified base or a value
+    requiring expansion. Defer Zed imports that require a per-server working directory.
+    [OpenCode 1.17.4 release](https://github.com/anomalyco/opencode/releases/tag/v1.17.4) · [Zed MCP settings](https://zed.dev/docs/ai/mcp)
   - Map `timeout` / `timeoutSeconds` <-> Codex `tool_timeout_sec`; carry disabled state
     and tool allow/deny filters (`enabledTools` / `disabledTools`) when supported, or defer
     explicitly when unsupported (e.g. legacy SSE on Antigravity, per-tool filters on OpenCode).

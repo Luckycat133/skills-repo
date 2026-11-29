@@ -30,7 +30,7 @@ Parent: [opencode.md](../opencode.md)
 ```
 
 - **OpenCode incompatibilities to guard**:
-  - `cwd` inside OpenCode `local` MCP cannot contain `${...}`/`{env:...}`/`~` or relative workspace paths on non-OpenCode sources (`migrate_context.py` defers safely).
+  - The example’s `packages/app` uses a native OpenCode workspace-relative path on 1.17.4+. Check the source base before translating a relative path, and defer values requiring expansion. [Shared MCP contract](../../mcp.md)
   - OpenCode MCP objects cannot preserve per-tool allow/deny lists (`tool_allow`/`tool_deny`) natively — emit `deferred` instead of dropping restrictions.
 
 ## Subagents & Permissions

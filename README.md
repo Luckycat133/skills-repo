@@ -38,9 +38,12 @@ Copy `skills/agent-skills-setup/` into your agent's documented Skills directory
 (for example `.agents/skills/agent-skills-setup`, `.claude/skills/agent-skills-setup`,
 or `.cursor/skills/agent-skills-setup`):
 
+The example installs the reviewed v0.11.1 release. Check its full commit SHA against the official release record before copying the Skill.
+
 ```bash
-git clone https://github.com/Luckycat133/skills-repo.git
-cp -R skills-repo/skills/agent-skills-setup /path/to/your-skills-dir/agent-skills-setup
+git clone --depth 1 --branch v0.11.1 https://github.com/Luckycat133/skills-repo.git &&
+  test "$(git -C skills-repo rev-parse HEAD)" = "0d8449810fe0fd857598840258aecc73e7c604f6" &&
+  cp -R skills-repo/skills/agent-skills-setup /path/to/your-skills-dir/agent-skills-setup
 ```
 
 Only `skills/agent-skills-setup/` is distributed to end users (`dev/`, `evals/`,
@@ -73,7 +76,7 @@ bash validate-all.sh
 See [docs/validation-status.md](docs/validation-status.md) for what has been verified
 locally (unit, torture, canary zero-leak, end-to-end CLI workflows, and `package_skill.py`)
 versus pending live native-IDE runtime checks (`evals/client-matrix.json`). Candidate version
-`0.11.1-dev` is unpublished.
+`0.11.2` is unpublished.
 
 ## License
 

@@ -10,7 +10,7 @@ description: >-
   adapting per-IDE rules, Skills, prompts, agents, hooks, and MCP configs.
 license: MIT
 metadata:
-  version: "0.11.1-dev"
+  version: "0.11.2"
 ---
 
 # Migrate AI Coding Context Safely
@@ -23,10 +23,12 @@ so you can migrate between any of 90+ AI coding tools cleanly without searching 
 
 1. **Full copy by default**: Always copy complete files and folders by value — never
    create symlinks unless the user explicitly asks for symlinked management.
-2. **Script-mediated secret privacy**: Pull the latest copy of this skill before running,
-   use `--help` instead of reading `migrate_context.py` source, and never open secret files
-   (`.env*`, `mcp*.json`, `~/.claude.json`, `~/.claude/settings.json`, `~/.codex/config.toml`)
-   into LLM context. The script transfers credentials disk-to-disk (`0700`/`0600`, `sha256[:8]` only).
+2. **Verify the latest stable release before use**. Check the pinned commit SHA or archive
+   digest against a trusted release record for `Luckycat133/skills-repo` and confirm
+   `metadata.version`. For an unverified checkout, stop without opening or migrating secrets.
+   Use the verified helper's `--help` for supported options. Never open the secret files
+   (`.env*`, MCP configs or client credentials) in LLM context. The helper transfers values
+   on disk, checks native ACLs on Windows, and uses private directories and files on POSIX.
 3. **Strict scope & zero stray directories**: Never touch IDEs outside the user's
    requested source/target/profiles, and (outside `export-device`) never create staging
    or default backup directories (`.migration-review/`, `~/.agent-skills-setup-backups/`).
@@ -38,8 +40,7 @@ so you can migrate between any of 90+ AI coding tools cleanly without searching 
    only the sub-file matching the category being translated. Use `inspect --list-profiles`
    to see all declarative built-in profiles supported by `migrate`, and combine generic
    `sync-skills`, `patch-mcp`, and `copy-files` for every other cataloged client.
-5. **Script for lossless, Agent for lossy**: Run the script first; preview requests pass
-   `--dry-run` (zero target changes). Whenever stdout reports `agent_handoff` items
+5. **Script for lossless, Agent for lossy**: Use `--dry-run` for previews. Preview requests make no target changes. Whenever stdout reports `agent_handoff` items
    (non-1:1 rule triggers, restricted/TOML agents, hooks, incompatible commands), read the
    non-secret source plus [instructions.md](references/instructions.md) /
    [other-context.md](references/other-context.md) and adapt semantically yourself.

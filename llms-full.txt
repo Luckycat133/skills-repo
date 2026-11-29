@@ -4,7 +4,7 @@
 
 - **Repository**: https://github.com/Luckycat133/skills-repo
 - **Author**: Luckycat133
-- **Candidate Version**: 0.11.1-dev (unpublished; native client runtime matrix `not-run`)
+- **Source version**: 0.11.2 (unreleased source candidate; native client runtime matrix `not-run`)
 - **License**: MIT
 
 ---
@@ -20,13 +20,18 @@ each client's Skills, instructions, hooks and MCP configuration where documented
 For transport fields and configuration examples, consult the
 [MCP reference](https://raw.githubusercontent.com/Luckycat133/skills-repo/main/skills/agent-skills-setup/references/mcp.md) and the selected product guides.
 
+For stdio MCP, the helper retains literal absolute working directories in OpenCode and preserves relative paths from native OpenCode configuration; unsupported variable, home-relative, or other unverified relative paths are deferred. Zed entries with any explicit working directory are deferred because its native schema cannot retain the field. Verify the destination client version and actual path separately.
+
 ---
 
 ## 2. Installation & Usage
 
+Install the latest reviewed release after checking its immutable commit against the official release record. This example uses v0.11.1.
+
 ```bash
-git clone --depth 1 https://github.com/Luckycat133/skills-repo.git
-cp -R skills-repo/skills/agent-skills-setup /path/to/your-skills-dir/agent-skills-setup
+git clone --depth 1 --branch v0.11.1 https://github.com/Luckycat133/skills-repo.git &&
+  test "$(git -C skills-repo rev-parse HEAD)" = "0d8449810fe0fd857598840258aecc73e7c604f6" &&
+  cp -R skills-repo/skills/agent-skills-setup /path/to/your-skills-dir/agent-skills-setup
 ```
 
 ### Natural Language Prompts

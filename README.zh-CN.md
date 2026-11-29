@@ -28,9 +28,12 @@
 
 只将 `skills/agent-skills-setup/` 复制到目标客户端官方支持的 Skills 目录（不要安装仓库根目录或 `dev/`）：
 
+示例安装已发布的 v0.11.1。先用官方发布记录核对该版本的完整提交 SHA，再复制 Skill。
+
 ```bash
-git clone https://github.com/Luckycat133/skills-repo.git
-cp -R skills-repo/skills/agent-skills-setup /path/to/your-skills-dir/agent-skills-setup
+git clone --depth 1 --branch v0.11.1 https://github.com/Luckycat133/skills-repo.git &&
+  test "$(git -C skills-repo rev-parse HEAD)" = "0d8449810fe0fd857598840258aecc73e7c604f6" &&
+  cp -R skills-repo/skills/agent-skills-setup /path/to/your-skills-dir/agent-skills-setup
 ```
 
 ## 一句话自然语言用法示例
@@ -43,6 +46,6 @@ cp -R skills-repo/skills/agent-skills-setup /path/to/your-skills-dir/agent-skill
 ## 验证与当前状态
 
 运行 `bash validate-all.sh` 执行本地契约、极端边界、金丝雀密钥零泄漏、端到端工作流及打包边界校验。
-候选版本 `0.11.1-dev` 尚未发布；原生 GUI/IDE 真机验收队列见 [docs/validation-status.md](docs/validation-status.md)。
+候选版本 `0.11.2` 尚未发布；原生 GUI/IDE 真机验收队列见 [docs/validation-status.md](docs/validation-status.md)。
 
 [贡献](CONTRIBUTING.md) · [安全](SECURITY.md) · [许可证 (MIT)](LICENSE)
