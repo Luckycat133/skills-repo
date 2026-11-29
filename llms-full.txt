@@ -45,5 +45,5 @@ git clone --depth 1 --branch v0.11.1 https://github.com/Luckycat133/skills-repo.
 ## 3. Core Safety Invariants
 
 1. **Zero-Context-Leak Out-of-Band Secret Transfer**: `migrate_context.py` moves credentials disk-to-disk in `0600` mode (`0700` dirs/backups), guards Git-tracked files against silent secret writes, and emits only variable names and `sha256[:8]` prefixes on `stdout` / `MIGRATION.md`. `--redact-secrets` converts secrets to placeholders on request.
-2. **Preview & Private Rollback Backups**: `--dry-run` makes zero target writes; real runs back up modified files to `~/.agent-skills-setup-backups/` (`0700`/`0600`).
+2. **Preview & Private Rollback Backups**: `--dry-run` makes zero target writes; pass `--backup-dir <dir>` to save private copies of files before overwriting them.
 3. **Exclusions & Inactive Untrusted Code**: Chat histories, transcripts, SQLite/LevelDB databases, caches, OAuth cookies, and trust grants are always excluded; hooks remain parked in `.migration-review/` unless `--activate-hooks` is explicitly approved.
