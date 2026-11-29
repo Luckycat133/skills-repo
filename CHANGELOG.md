@@ -2,6 +2,7 @@
 
 ## Unreleased — Antigravity / Claude Code / Codex completeness & 3-way equivalence (2026-11-25)
 
+- The maintainer packager now records Unix permission metadata and orders archive entries consistently across build hosts.
 - Updated product discovery in the four READMEs and LLM indexes to use the
   helper's profile list and the per-product catalog. Aligned maintainer guidance
   with the packaging checks for archive contents, reproducibility and size reporting.

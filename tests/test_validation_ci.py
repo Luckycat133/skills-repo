@@ -1,7 +1,6 @@
 """Offline CI contract tests, not native Windows/official-validator proof."""
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +15,9 @@ class ValidationCI(unittest.TestCase):
     def test_utf8_is_enabled_for_all_job_processes(self):
         text = WORKFLOW.read_text(encoding='utf-8')
         self.assertRegex(text, r"(?m)^    env:\n(?:      #[^\n]*\n)*      PYTHONUTF8: '1'$")
+        local = (ROOT / 'validate-all.sh').read_text(encoding='utf-8')
+        self.assertIn('export PYTHONUTF8=1', local)
+        self.assertNotIn('skills-ref', local)
         env = dict(os.environ, PYTHONUTF8='1', LC_ALL='C')
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / 'SKILL.md'
@@ -29,8 +31,14 @@ class ValidationCI(unittest.TestCase):
     def test_each_validator_has_its_own_unconditional_step(self):
         text = WORKFLOW.read_text(encoding='utf-8')
         self.assertNotIn('skills-ref', text)
-        self.assertIn('python -B -m unittest discover -s tests -p \'test_*.py\' -v', text)
-        self.assertIn('python -B skills/agent-skills-setup/scripts/migrate_context.py --help', text)
+        self.assertNotIn('run: |', text)
+        steps = [line.strip() for line in text.splitlines()]
+        for command in (
+            "python -B -m unittest discover -s tests -p 'test_*.py' -v",
+            'python -B skills/agent-skills-setup/scripts/migrate_context.py --help',
+            'python -B scripts/package_skill.py --output "${{ runner.temp }}/agent-skills-setup.zip"',
+        ):
+            self.assertEqual(steps.count(f'run: {command}'), 1, command)
         self.assertNotIn('continue-on-error:', text)
         self.assertNotIn('if: always()', text)
 

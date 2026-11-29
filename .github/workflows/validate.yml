@@ -32,3 +32,5 @@ jobs:
         run: python -B -m unittest discover -s tests -p 'test_*.py' -v
       - name: Migration CLI help smoke check
         run: python -B skills/agent-skills-setup/scripts/migrate_context.py --help
+      - name: Build the distributable Skill archive
+        run: python -B scripts/package_skill.py --output "${{ runner.temp }}/agent-skills-setup.zip"

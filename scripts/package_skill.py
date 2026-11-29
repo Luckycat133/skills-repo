@@ -38,7 +38,7 @@ def package_files(skill: Path = SKILL) -> list[Path]:
     if skill.is_symlink() or not skill.is_dir():
         raise ValueError("Skill root must be an ordinary directory")
     files = []
-    for path in sorted(skill.rglob("*")):
+    for path in sorted(skill.rglob("*"), key=lambda entry: entry.relative_to(skill).parts):
         if path.is_symlink():
             raise ValueError(f"symlink is not allowed: {path}")
         if "__pycache__" in path.parts or path.suffix == ".pyc":
@@ -73,6 +73,7 @@ def build(output: Path, skill: Path = SKILL) -> str:
             for path in files:
                 rel = path.relative_to(skill).as_posix()
                 info = zipfile.ZipInfo("agent-skills-setup/" + rel, (2026, 11, 7, 0, 0, 0))
+                info.create_system = 3  # ZIP Unix host identifies the POSIX modes below.
                 info.compress_type = zipfile.ZIP_DEFLATED
                 mode = 0o100755 if rel in EXECUTABLE_REL_PATHS else 0o100644
                 info.external_attr = mode << 16

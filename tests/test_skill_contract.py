@@ -120,6 +120,7 @@ class SkillContract(unittest.TestCase):
             with zipfile.ZipFile(out) as z:
                 self.assertEqual(set(z.namelist()), expected)
                 self.assertFalse(any("dev/" in p or "evals/" in p or "/docs/" in p or "__pycache__" in p or p.endswith(".pyc") for p in z.namelist()))
+                self.assertTrue(all(member.create_system == 3 for member in z.infolist()))
                 script_info = z.getinfo("agent-skills-setup/scripts/migrate_context.py")
                 doc_info = z.getinfo("agent-skills-setup/SKILL.md")
                 self.assertEqual((script_info.external_attr >> 16) & 0o777, 0o755)
@@ -274,18 +275,6 @@ class RepoConsistency(unittest.TestCase):
             check=False,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
-
-    def test_ci_workflow_enforces_utf8_and_unmasked_single_command_steps(self) -> None:
-        wf = (ROOT / ".github/workflows/validate.yml").read_text(encoding="utf-8")
-        self.assertRegex(wf, r"""(?m)^      PYTHONUTF8: ['"]1['"]$""")
-        self.assertNotIn("run: |", wf)
-        self.assertNotIn("skills-ref", wf)
-        self.assertIn("python -B -m unittest discover -s tests -p 'test_*.py' -v", wf)
-        self.assertIn("python -B skills/agent-skills-setup/scripts/migrate_context.py --help", wf)
-
-        val_sh = (ROOT / "validate-all.sh").read_text(encoding="utf-8")
-        self.assertIn("export PYTHONUTF8=1", val_sh)
-        self.assertNotIn("skills-ref", val_sh)
 
     def test_issue_templates_and_repo_docs_have_no_retired_ghosts_or_broken_links(self) -> None:
         ghost_tokens = (
