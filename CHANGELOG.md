@@ -2,6 +2,9 @@
 
 ## Unreleased — Antigravity / Claude Code / Codex completeness & 3-way equivalence (2026-11-25)
 
+- Updated product discovery in the four READMEs and LLM indexes to use the
+  helper's profile list and the per-product catalog. Aligned maintainer guidance
+  with the packaging checks for archive contents, reproducibility and size reporting.
 - **macOS & CLI ergonomics**: Auto-detect Python 3.11+ or `uv` in `validate-all.sh` and
   add a Python 3.11+ self-bootstrap in `migrate_context.py`; add `inspect --summary`,
   top-level `totals`, optional `--output` on `export-device`, and graceful broken-symlink

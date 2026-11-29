@@ -1314,9 +1314,6 @@ def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
         if not cm.is_absolute() or ".." in cm.parts:
             raise SafetyRefusalError("invalid_product_root", "CLINE_MCP_SETTINGS_PATH must be an absolute file path")
         cline_user_mcp = cm
-    cline_has_legacy_rules = (ws / ".clinerules").exists() or (ws / ".clinerules").is_symlink()
-    cline_proj_rules = (ws / ".clinerules") if cline_has_legacy_rules else (ws / ".cline/rules")
-    cline_alt_rules = (ws / ".cline/rules") if cline_has_legacy_rules else (ws / ".clinerules")
     if sys.platform == "darwin":
         trae_cn_mcp = home / "Library/Application Support/Trae CN/User/mcp.json"
         trae_intl_mcp = home / "Library/Application Support/Trae/User/mcp.json"
@@ -1327,8 +1324,8 @@ def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
         trae_cn_mcp = home / ".config/Trae CN/User/mcp.json"
         trae_intl_mcp = home / ".config/Trae/User/mcp.json"
 
-    table: dict[str, ProfilePaths] = {
-        "cursor": ProfilePaths(
+    if p == "cursor":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", proj_rules=ws / ".cursor/rules", user_rules=home / ".cursor/rules",
             proj_skills=ws / ".cursor/skills", user_skills=home / ".cursor/skills",
             proj_cmds=ws / ".cursor/commands", user_cmds=home / ".cursor/commands",
@@ -1337,8 +1334,9 @@ def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
             proj_mcp=ws / ".cursor/mcp.json", user_mcp=home / ".cursor/mcp.json",
             legacy=[("instructions", "project", ws / ".cursorrules")],
             rule_glob_style="globs_mdc", rule_model_style="desc_mdc", rule_manual_style="manual_skill",
-        ),
-        "claude-code": ProfilePaths(
+        )
+    elif p == "claude-code":
+        paths = ProfilePaths(
             p, proj_doc=ws / "CLAUDE.md", proj_rules=ws / ".claude/rules",
             user_doc=cchome / "CLAUDE.md", user_rules=cchome / "rules",
             proj_skills=ws / ".claude/skills", user_skills=cchome / "skills",
@@ -1350,8 +1348,9 @@ def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
             user_memory=cchome / "memory",
             legacy=[("instructions", "project", ws / ".claude/CLAUDE.md"), ("instructions", "project", ws / "CLAUDE.local.md")],
             rule_glob_style="paths", rule_manual_style="manual_skill", hooks_in_settings=True,
-        ),
-        "codex": ProfilePaths(
+        )
+    elif p == "codex":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", user_doc=chome / "AGENTS.md",
             proj_skills=ws / ".agents/skills", user_skills=home / ".agents/skills",
             user_cmds=chome / "prompts",
@@ -1361,8 +1360,9 @@ def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
             user_mcp=chome / "config.toml", user_mcp_key="mcp_servers", user_mcp_style="codex_toml",
             legacy=[("skills", "project", ws / ".codex/skills"), ("skills", "user", chome / "skills")],
             skip_hidden_skills=True,
-        ),
-        "vscode": ProfilePaths(
+        )
+    elif p == "vscode":
+        paths = ProfilePaths(
             p, proj_doc=ws / ".github/copilot-instructions.md", proj_rules=ws / ".github/instructions",
             proj_skills=ws / ".github/skills", user_skills=home / ".copilot/skills",
             proj_cmds=ws / ".github/prompts", proj_agents=ws / ".github/agents",
@@ -1370,8 +1370,9 @@ def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
             proj_mcp=ws / ".vscode/mcp.json", proj_mcp_key="servers", proj_mcp_style="vscode",
             legacy=[("skills", "project", ws / ".agents/skills")],
             rule_glob_style="apply_to",
-        ),
-        "copilot-cli": ProfilePaths(
+        )
+    elif p == "copilot-cli":
+        paths = ProfilePaths(
             p, proj_doc=ws / ".github/copilot-instructions.md", proj_rules=ws / ".github/instructions",
             user_doc=home / ".copilot/copilot-instructions.md",
             proj_skills=ws / ".github/skills", user_skills=home / ".copilot/skills",
@@ -1380,8 +1381,9 @@ def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
             user_mcp=home / ".copilot/mcp-config.json", user_mcp_style="copilot-cli",
             legacy=[("skills", "project", ws / ".agents/skills")],
             rule_glob_style="apply_to",
-        ),
-        "gemini-cli": ProfilePaths(
+        )
+    elif p == "gemini-cli":
+        paths = ProfilePaths(
             p, proj_doc=ws / "GEMINI.md", user_doc=home / ".gemini/GEMINI.md",
             proj_skills=ws / ".gemini/skills", user_skills=home / ".gemini/skills",
             proj_cmds=ws / ".gemini/commands", user_cmds=home / ".gemini/commands",
@@ -1391,8 +1393,9 @@ def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
             user_mcp=home / ".gemini/settings.json", user_mcp_style="gemini-cli",
             legacy=[("skills", "user", home / ".agents/skills")],
             hooks_in_settings=True,
-        ),
-        "antigravity": ProfilePaths(
+        )
+    elif p == "antigravity":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", proj_rules=ws / ".agents/rules",
             user_doc=home / ".gemini/config/AGENTS.md", user_rules=home / ".gemini/config/rules",
             proj_skills=ws / ".agents/skills", user_skills=ag_sk,
@@ -1419,8 +1422,9 @@ def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
                 ("mcp", "user", home / ".gemini/antigravity/mcp_config.json"),
             ],
             rule_glob_style="trigger_glob", rule_model_style="trigger_model", rule_manual_style="trigger_manual",
-        ),
-        "windsurf": ProfilePaths(
+        )
+    elif p == "windsurf":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", proj_rules=ws / ".windsurf/rules",
             user_doc=home / ".codeium/windsurf/memories/global_rules.md",
             proj_skills=ws / ".windsurf/skills", user_skills=home / ".codeium/windsurf/skills",
@@ -1432,8 +1436,12 @@ def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
                 ("mcp", "project", ws / ".devin/mcp_config.json"),
             ],
             rule_glob_style="trigger_glob", rule_model_style="trigger_model",
-        ),
-        "cline": ProfilePaths(
+        )
+    elif p == "cline":
+        cline_has_legacy_rules = (ws / ".clinerules").exists() or (ws / ".clinerules").is_symlink()
+        cline_proj_rules = (ws / ".clinerules") if cline_has_legacy_rules else (ws / ".cline/rules")
+        cline_alt_rules = (ws / ".cline/rules") if cline_has_legacy_rules else (ws / ".clinerules")
+        paths = ProfilePaths(
             p, proj_rules=cline_proj_rules, user_rules=home / ".cline/rules",
             proj_skills=ws / ".cline/skills", user_skills=home / ".cline/skills",
             proj_workflows=ws / ".cline/workflows", user_workflows=home / ".cline/workflows",
@@ -1445,22 +1453,25 @@ def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
                 ("hooks", "project", ws / ".clinerules/hooks"),
                 ("skills", "project", ws / ".agents/skills"),
             ],
-        ),
-        "kilocode": ProfilePaths(
+        )
+    elif p == "kilocode":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", proj_rules=ws / ".kilo/rules", user_rules=home / ".kilo/rules",
             proj_skills=ws / ".kilo/skills", user_skills=home / ".kilo/skills",
             proj_agents=ws / ".kilo/agents", user_agents=home / ".kilo/agents",
             proj_workflows=ws / ".kilo/workflows", user_workflows=home / ".kilo/workflows",
             proj_mcp=ws / ".kilo/mcp.json", user_mcp=home / ".kilo/mcp.json",
             legacy=[("skills", "project", ws / ".kilocode/skills"), ("instructions", "project", ws / ".kilocode/rules"), ("mcp", "project", ws / ".kilocode/mcp.json")],
-        ),
-        "zed": ProfilePaths(
+        )
+    elif p == "zed":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", user_doc=home / ".config/zed/AGENTS.md",
             proj_skills=ws / ".agents/skills", user_skills=home / ".agents/skills",
             proj_mcp=ws / ".zed/settings.json", proj_mcp_key="context_servers", proj_mcp_style="zed",
             user_mcp=home / ".config/zed/settings.json", user_mcp_key="context_servers", user_mcp_style="zed",
-        ),
-        "opencode": ProfilePaths(
+        )
+    elif p == "opencode":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", user_doc=home / ".config/opencode/AGENTS.md",
             proj_skills=ws / ".opencode/skills", user_skills=home / ".config/opencode/skills",
             proj_cmds=ws / ".opencode/commands", user_cmds=home / ".config/opencode/commands",
@@ -1468,30 +1479,34 @@ def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
             proj_mcp=ws / "opencode.json", proj_mcp_key="mcp", proj_mcp_style="opencode",
             user_mcp=home / ".config/opencode/opencode.json", user_mcp_key="mcp", user_mcp_style="opencode",
             legacy=[("mcp", "project", ws / ".opencode/opencode.json")],
-        ),
-        "kimi-code": ProfilePaths(
+        )
+    elif p == "kimi-code":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", user_doc=khome / "AGENTS.md",
             proj_skills=ws / ".kimi-code/skills", user_skills=khome / "skills",
             proj_mcp=ws / ".kimi-code/mcp.json", user_mcp=khome / "mcp.json",
             legacy=[("instructions", "user", home / ".kimi/AGENTS.md"), ("skills", "user", home / ".kimi/skills"), ("mcp", "user", home / ".kimi/mcp.json")],
-        ),
-        "qwen-code": ProfilePaths(
+        )
+    elif p == "qwen-code":
+        paths = ProfilePaths(
             p, proj_doc=ws / "QWEN.md", user_doc=home / ".qwen/QWEN.md",
             proj_skills=ws / ".qwen/skills", user_skills=home / ".qwen/skills",
             proj_cmds=ws / ".qwen/commands", user_cmds=home / ".qwen/commands",
             proj_agents=ws / ".qwen/agents", user_agents=home / ".qwen/agents",
             proj_mcp=ws / ".qwen/settings.json", proj_mcp_style="qwen-code",
             user_mcp=home / ".qwen/settings.json", user_mcp_style="qwen-code",
-        ),
-        "pi": ProfilePaths(
+        )
+    elif p == "pi":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", user_doc=home / ".pi/agent/AGENTS.md",
             proj_skills=ws / ".pi/skills", user_skills=home / ".pi/agent/skills",
             proj_cmds=ws / ".pi/prompts", user_cmds=home / ".pi/agent/prompts",
             proj_mcp=ws / ".pi/mcp.json", proj_mcp_style="pi",
             user_mcp=home / ".pi/agent/mcp.json", user_mcp_style="pi",
             rule_manual_style="manual_skill",
-        ),
-        "trae-cn": ProfilePaths(
+        )
+    elif p == "trae-cn":
+        paths = ProfilePaths(
             p, proj_rules=ws / ".trae/rules",
             user_doc=home / ".trae-cn/user_rules.md", user_rules=home / ".trae-cn/rules",
             proj_skills=ws / ".trae/skills", user_skills=home / ".trae-cn/skills",
@@ -1514,8 +1529,9 @@ def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
                 (".trae-cn/permission", "excluded_state_or_history_dir"),
                 (".trae-cn/memory", "excluded_state_or_history_dir"),
             ),
-        ),
-        "trae": ProfilePaths(
+        )
+    elif p == "trae":
+        paths = ProfilePaths(
             p, proj_rules=ws / ".trae/rules",
             user_doc=home / ".trae/user_rules.md", user_rules=home / ".trae/rules",
             proj_skills=ws / ".trae/skills", user_skills=home / ".trae/skills",
@@ -1536,8 +1552,9 @@ def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
                 (".trae/permission", "excluded_state_or_history_dir"),
                 (".trae/memory", "excluded_state_or_history_dir"),
             ),
-        ),
-        "kiro": ProfilePaths(
+        )
+    elif p == "kiro":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", proj_rules=ws / ".kiro/steering",
             user_rules=home / ".kiro/steering",
             proj_skills=ws / ".kiro/skills", user_skills=home / ".kiro/skills",
@@ -1545,15 +1562,17 @@ def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
             proj_hooks=ws / ".kiro/hooks",
             proj_mcp=ws / ".kiro/settings/mcp.json", user_mcp=home / ".kiro/settings/mcp.json",
             rule_glob_style="kiro_filematch", rule_model_style="kiro_auto", rule_manual_style="kiro_manual",
-        ),
-        "junie": ProfilePaths(
+        )
+    elif p == "junie":
+        paths = ProfilePaths(
             p, proj_doc=ws / ".junie/AGENTS.md", proj_rules=ws / ".junie/rules",
             proj_skills=ws / ".junie/skills", user_skills=home / ".junie/skills",
             proj_agents=ws / ".junie/agents", user_agents=home / ".junie/agents",
             proj_mcp=ws / ".junie/mcp/mcp.json", user_mcp=home / ".junie/mcp/mcp.json",
             legacy=[("instructions", "project", ws / "AGENTS.md"), ("instructions", "project", ws / ".junie/guidelines.md")],
-        ),
-        "codebuddy": ProfilePaths(
+        )
+    elif p == "codebuddy":
+        paths = ProfilePaths(
             p, proj_doc=ws / "CODEBUDDY.md", proj_rules=ws / ".codebuddy/rules",
             user_doc=cbhome / "CODEBUDDY.md", user_rules=cbhome / "rules",
             proj_skills=ws / ".codebuddy/skills", user_skills=cbhome / "skills",
@@ -1563,16 +1582,18 @@ def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
             proj_mcp=ws / ".codebuddy/.mcp.json", user_mcp=cbhome / ".mcp.json",
             legacy=[("instructions", "project", ws / "AGENTS.md"), ("mcp", "project", ws / ".mcp.json")],
             rule_glob_style="globs_md", rule_model_style="desc_md", hooks_in_settings=True,
-        ),
-        "codebuddy-ide": ProfilePaths(
+        )
+    elif p == "codebuddy-ide":
+        paths = ProfilePaths(
             p, proj_rules=ws / ".codebuddy/rules", user_rules=home / ".codebuddy/rules",
             proj_skills=ws / ".codebuddy/skills", user_skills=home / ".codebuddy/skills",
             proj_cmds=ws / ".codebuddy/commands", user_cmds=home / ".codebuddy/commands",
             proj_agents=ws / ".codebuddy/agents", user_agents=home / ".codebuddy/agents",
             proj_mcp=ws / ".codebuddy/mcp.json", user_mcp=home / ".codebuddy/mcp.json",
             rule_glob_style="globs_md", rule_model_style="desc_md",
-        ),
-        "qoder": ProfilePaths(
+        )
+    elif p == "qoder":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", proj_rules=ws / ".qoder/rules", user_rules=home / ".qoder/rules",
             proj_skills=ws / ".qoder/skills", user_skills=home / ".qoder/skills",
             proj_cmds=ws / ".qoder/commands", user_cmds=home / ".qoder/commands",
@@ -1580,21 +1601,24 @@ def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
             proj_hooks=ws / ".qoder/settings.json", user_hooks=home / ".qoder/settings.json",
             proj_mcp=ws / ".qoder/settings.json", user_mcp=home / ".qoder/settings.json",
             rule_glob_style="globs_md", rule_model_style="desc_md", hooks_in_settings=True,
-        ),
-        "qoder-cn": ProfilePaths(
+        )
+    elif p == "qoder-cn":
+        paths = ProfilePaths(
             p, proj_rules=ws / ".lingma/rules", user_rules=home / ".lingma/rules",
             proj_skills=ws / ".lingma/skills", user_skills=home / ".lingma/skills",
             proj_mcp=ws / ".lingma/mcp.json", user_mcp=home / ".lingma/mcp.json",
             legacy=[("skills", "project", ws / ".agents/skills")],
             rule_glob_style="globs_md", rule_model_style="desc_md",
-        ),
-        "roo-code": ProfilePaths(
+        )
+    elif p == "roo-code":
+        paths = ProfilePaths(
             p, proj_rules=ws / ".roo/rules", user_rules=home / ".roo/rules",
             proj_skills=ws / ".roo/skills", user_skills=home / ".roo/skills",
             proj_mcp=ws / ".roo/mcp.json",
             legacy=[("instructions", "project", ws / ".roorules")],
-        ),
-        "augment-code": ProfilePaths(
+        )
+    elif p == "augment-code":
+        paths = ProfilePaths(
             p, proj_rules=ws / ".augment/rules", user_rules=home / ".augment/rules",
             proj_skills=ws / ".augment/skills", user_skills=home / ".augment/skills",
             proj_cmds=ws / ".augment/commands", user_cmds=home / ".augment/commands",
@@ -1602,8 +1626,9 @@ def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
             proj_mcp=ws / ".augment/settings.json", user_mcp=home / ".augment/settings.json",
             legacy=[("instructions", "project", ws / ".augment-guidelines")],
             rule_glob_style="globs_md", user_rules_always_apply=True,
-        ),
-        "factory-droid": ProfilePaths(
+        )
+    elif p == "factory-droid":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md",
             proj_skills=ws / ".factory/skills", user_skills=home / ".factory/skills",
             proj_cmds=ws / ".factory/commands", user_cmds=home / ".factory/commands",
@@ -1611,85 +1636,99 @@ def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
             proj_hooks=ws / ".factory/hooks.json", user_hooks=home / ".factory/hooks.json",
             proj_mcp=ws / ".factory/mcp.json", user_mcp=home / ".factory/mcp.json",
             legacy=[("skills", "project", ws / ".agents/skills"), ("skills", "user", home / ".agents/skills")],
-        ),
-        "continue": ProfilePaths(
+        )
+    elif p == "continue":
+        paths = ProfilePaths(
             p, proj_rules=ws / ".continue/rules", proj_cmds=ws / ".continue/prompts",
             rule_glob_style="globs_md", rule_model_style="desc_md",
-        ),
-        "amp": ProfilePaths(
+        )
+    elif p == "amp":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", proj_skills=ws / ".agents/skills",
             user_skills=home / ".config/agents/skills",
             user_mcp=home / ".config/amp/settings.json", user_mcp_key="amp.mcpServers",
             legacy=[("skills", "project", ws / ".claude/skills")],
-        ),
-        "goose": ProfilePaths(
+        )
+    elif p == "goose":
+        paths = ProfilePaths(
             p, proj_doc=ws / ".goosehints", user_doc=home / ".config/goose/.goosehints",
             proj_skills=ws / ".goose/skills",
             legacy=[("skills", "project", ws / ".agents/skills")],
-        ),
-        "devin": ProfilePaths(
+        )
+    elif p == "devin":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", user_doc=home / ".config/devin/AGENTS.md",
             proj_rules=ws / ".devin/rules", proj_skills=ws / ".devin/skills",
             user_skills=home / ".config/devin/skills", proj_mcp=ws / ".devin/mcp_config.json",
-        ),
-        "warp": ProfilePaths(
+        )
+    elif p == "warp":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", proj_skills=ws / ".agents/skills",
             user_skills=home / ".agents/skills",
             legacy=[("instructions", "project", ws / "WARP.md")],
-        ),
-        "openhands": ProfilePaths(
+        )
+    elif p == "openhands":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", proj_skills=ws / ".agents/skills",
             user_skills=home / ".openhands/skills",
             legacy=[("skills", "project", ws / ".openhands/skills")],
-        ),
-        "aider": ProfilePaths(
+        )
+    elif p == "aider":
+        paths = ProfilePaths(
             p, proj_doc=ws / "CONVENTIONS.md",
-        ),
-        "comate": ProfilePaths(
+        )
+    elif p == "comate":
+        paths = ProfilePaths(
             p, proj_rules=ws / ".comate/rules", user_rules=home / ".comate/rules",
             proj_skills=ws / ".comate/skills", user_skills=home / ".comate/skills",
             proj_agents=ws / ".comate/agents", user_agents=home / ".comate/agents",
             rule_glob_style="globs_md", rule_model_style="desc_md",
-        ),
-        "minimax-code": ProfilePaths(
+        )
+    elif p == "minimax-code":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", user_doc=home / ".minimax/AGENTS.md",
             proj_skills=ws / ".minimax/skills", user_skills=home / ".minimax/skills",
             proj_mcp=ws / ".minimax/mcp.json", user_mcp=home / ".minimax/mcp.json",
-        ),
-        "mistral-vibe": ProfilePaths(
+        )
+    elif p == "mistral-vibe":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", proj_skills=ws / ".vibe/skills",
             user_skills=home / ".vibe/skills", proj_agents=ws / ".vibe/agents",
             user_agents=home / ".vibe/agents",
             proj_mcp=ws / ".vibe/config.toml", proj_mcp_key="mcp_servers", proj_mcp_style="codex_toml",
             user_mcp=home / ".vibe/config.toml", user_mcp_key="mcp_servers", user_mcp_style="codex_toml",
             legacy=[("skills", "project", ws / ".agents/skills")],
-        ),
-        "crush": ProfilePaths(
+        )
+    elif p == "crush":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", proj_skills=ws / ".crush/skills",
             user_skills=home / ".config/crush/skills",
             proj_mcp=ws / "crush.json", proj_mcp_key="mcp", proj_mcp_style="opencode",
             user_mcp=home / ".config/crush/crush.json", user_mcp_key="mcp", user_mcp_style="opencode",
             legacy=[("instructions", "project", ws / "CRUSH.md"), ("mcp", "project", ws / ".crush.json")],
-        ),
-        "forge": ProfilePaths(
+        )
+    elif p == "forge":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", proj_skills=ws / ".forge/skills",
             user_skills=home / ".forge/skills", proj_cmds=ws / ".forge/commands",
             proj_agents=ws / ".forge/agents",
-        ),
-        "codely": ProfilePaths(
+        )
+    elif p == "codely":
+        paths = ProfilePaths(
             p, proj_doc=ws / "CODELY.md", proj_skills=ws / ".codely-cli/skills",
             user_skills=home / ".codely-cli/skills", proj_cmds=ws / ".codely-cli/commands",
             proj_agents=ws / ".codely-cli/agents",
             proj_mcp=ws / ".codely-cli/mcp.json", user_mcp=home / ".codely-cli/mcp.json",
-        ),
-        "zcode": ProfilePaths(
+        )
+    elif p == "zcode":
+        paths = ProfilePaths(
             p, proj_doc=ws / "AGENTS.md", proj_rules=ws / ".zcode/rules",
             user_rules=home / ".zcode/rules", proj_skills=ws / ".zcode/skills",
             user_skills=home / ".zcode/skills",
             proj_mcp=ws / ".zcode/mcp.json", user_mcp=home / ".zcode/mcp.json",
-        ),
-    }
-    paths = table[p]
+        )
+    else:
+        raise KeyError(p)
     paths.user_product_root = configured
     return paths
 
@@ -3838,16 +3877,26 @@ def select_profiles(raw: str, workspace: Path, home: Path, scope: str, categorie
 
 
 def _build_action_totals(actions: list[dict[str, Any]]) -> dict[str, Any]:
+    counts = dict.fromkeys(("migrated", "noop", "conflict", "agent_handoff", "deferred"), 0)
     by_cat: dict[str, dict[str, int]] = {}
-    for a in actions:
-        cat = str(a.get("category", "other"))
-        out = str(a.get("outcome", "other"))
-        bucket = by_cat.setdefault(cat, {})
-        bucket[out] = bucket.get(out, 0) + 1
+    for action in actions:
+        category = str(action.get("category", "other"))
+        outcome = action["outcome"]
+        bucket = by_cat.setdefault(category, {})
+        label = str(outcome)
+        bucket[label] = bucket.get(label, 0) + 1
+        if isinstance(outcome, str) and outcome in counts:
+            counts[outcome] += 1
+    return {"total_actions": len(actions), "by_outcome": counts, "by_category": by_cat}
+
+
+def _migration_action_report(actions: list[dict[str, Any]]) -> dict[str, Any]:
+    totals = _build_action_totals(actions)
     return {
-        "total_actions": len(actions),
-        "by_outcome": {k: sum(1 for a in actions if a["outcome"] == k) for k in ("migrated", "noop", "conflict", "agent_handoff", "deferred")},
-        "by_category": by_cat,
+        "totals": totals, "summary": totals["by_outcome"].copy(), "actions": actions,
+        "conflicts": [a for a in actions if a["outcome"] == "conflict"],
+        "agent_handoff": [a for a in actions if a["outcome"] == "agent_handoff"],
+        "parked_or_deferred": [a for a in actions if a["outcome"] in ("agent_handoff", "deferred")],
     }
 
 
@@ -4034,14 +4083,10 @@ def execute_inventories_to_targets(
                 write_managed_file(dst_env, out_env.encode("utf-8"), has_secrets=hs, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=workspace, backups=backups, warnings=warnings, dry_run=dry_run)
                 actions.append(act("env_secrets", ef.name, "migrated", dst_env, has_secrets=hs, secrets=sec_list))
 
-    unresolved = [a for a in actions if a["outcome"] in ("conflict", "deferred", "agent_handoff")]
-    counts = {k: sum(1 for a in actions if a["outcome"] == k) for k in ("migrated", "noop", "conflict", "agent_handoff", "deferred")}
+    report = _migration_action_report(actions)
+    unresolved = report["conflicts"] or report["parked_or_deferred"]
     return {
-        "ok": True, "dry_run": dry_run, "redact_secrets": redact_secrets,
-        "totals": _build_action_totals(actions), "summary": counts,
-        "actions": actions, "conflicts": [a for a in actions if a["outcome"] == "conflict"],
-        "agent_handoff": [a for a in actions if a["outcome"] == "agent_handoff"],
-        "parked_or_deferred": [a for a in actions if a["outcome"] in ("agent_handoff", "deferred")],
+        "ok": True, "dry_run": dry_run, "redact_secrets": redact_secrets, **report,
         "backups": [str(p) for p in backups.backed_up.values()], "warnings": warnings, "excluded": excluded_all,
         "verification": {"level": "structural_and_syntax_only", "native_ide_runtime": "not-run"},
     }, (3 if (strict_conflicts and unresolved) else 0)
@@ -4369,14 +4414,10 @@ def cmd_import_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             comb_warn.extend(sp["warnings"])
             comb_bak.extend(b for b in sp["backups"] if b not in comb_bak)
             fcode = max(fcode, sc)
-        counts = {k: sum(1 for a in comb_act if a["outcome"] == k) for k in ("migrated", "noop", "conflict", "agent_handoff", "deferred")}
         return {
             "ok": True, "command": "import-device", "version": SCHEMA_VERSION, "dry_run": args.dry_run,
             "target": "same", "redact_secrets": args.redact_secrets,
-            "totals": _build_action_totals(comb_act), "summary": counts, "actions": comb_act,
-            "conflicts": [a for a in comb_act if a["outcome"] == "conflict"],
-            "agent_handoff": [a for a in comb_act if a["outcome"] == "agent_handoff"],
-            "parked_or_deferred": [a for a in comb_act if a["outcome"] in ("agent_handoff", "deferred")],
+            **_migration_action_report(comb_act),
             "backups": comb_bak, "warnings": comb_warn,
             "verification": {"manifest_sha256": "verified", "native_ide_runtime": "not-run"},
         }, fcode

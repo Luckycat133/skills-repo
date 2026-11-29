@@ -13,20 +13,12 @@
 
 `skills/agent-skills-setup/` ships concise instructions (`SKILL.md`), progressive references (`references/`), templates (`assets/`), and a zero-dependency Python 3.11+ stdlib script (`scripts/migrate_context.py`). It does **not** use proprietary `.acb` bundles, signing keys, SQLite stores, or background daemons, and never claims blanket `100%` runtime certification across IDEs.
 
-| Profile | Skills | Rules / Instructions | MCP Config & Container Key |
-| :--- | :--- | :--- | :--- |
-| **Cursor** | `.cursor/skills` | `.cursor/rules/*.mdc`, `AGENTS.md` | `.cursor/mcp.json` (`mcpServers`) |
-| **Claude Code** | `.claude/skills` | `CLAUDE.md`, `.claude/rules/*.md` | `.mcp.json`, `~/.claude.json` (`mcpServers`) |
-| **Codex** | `.agents/skills` | `AGENTS.md` (`AGENTS.override.md`) | `.codex/config.toml` (`[mcp_servers.<name>]`) |
-| **VS Code** | `.github/skills` | `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md` | `.vscode/mcp.json` (`servers`) |
-| **Copilot CLI** | `.github/skills`, `~/.copilot/skills` | `~/.copilot/copilot-instructions.md` | `~/.copilot/mcp-config.json` (`mcpServers`) |
-| **Gemini CLI** | `.gemini/skills` | `GEMINI.md` | `.gemini/settings.json` (`mcpServers`, `httpUrl`) |
-| **Antigravity / Windsurf** | `.agents/skills`, `.windsurf/skills` | `GEMINI.md`, `.windsurf/rules/*.md` | `mcp_config.json` (`mcpServers`, `serverUrl`) |
-| **Cline / Kilo** | `.cline/skills`, `.kilo/skills` | `.clinerules`, `.kilo/rules` | `cline_mcp_settings.json`, `.kilo/mcp.json` |
-| **Zed / OpenCode / Pi** | `.agents/skills`, `.opencode/skills`, `.pi/skills` | `AGENTS.md` | `.zed/settings.json` (`context_servers`), `opencode.json` (`mcp`/`mcp.servers`), `.pi/mcp.json` |
-| **Kimi / Qwen** | `.kimi-code/skills`, `.qwen/skills` | `AGENTS.md`, `QWEN.md` | `.kimi-code/mcp.json`, `.qwen/settings.json` |
-
-75+ additional clients are routed on demand via `references/products.md` and `migrate_context.py patch-mcp`.
+Run `inspect --list-profiles` to list the built-in profiles in the installed
+helper. Use the [product catalog](https://raw.githubusercontent.com/Luckycat133/skills-repo/main/skills/agent-skills-setup/references/products.md)
+to find the source and target by ID or alias. It links to separate references for
+each client's Skills, instructions, hooks and MCP configuration where documented.
+For transport fields and configuration examples, consult the
+[MCP reference](https://raw.githubusercontent.com/Luckycat133/skills-repo/main/skills/agent-skills-setup/references/mcp.md) and the selected product guides.
 
 ---
 

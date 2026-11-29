@@ -17,17 +17,9 @@
   文件与私有备份 `0600`）迁移 MCP `env`/`headers` 与 `.env*` 密钥，拦截向 Git 已追踪文件静默写入明文密钥，
   并在 `stdout` / `MIGRATION.md` 中**仅输出变量名、`has_secrets` 与 8 位 SHA-256 指纹前缀（`sha256[:8]`）**。
   若用户要求不复制密钥，传入 `--redact-secrets` 即可自动转为环境变量占位符。
-- **90 个独立分体 IDE 参考文档 + 按类别渐进加载子文档（40 个声明式内置档案）**：将全部 90 个 IDE/CLI
-  的路径与注意事项拆分为独立文档（`references/products/<id>.md`），并为主要多面体 IDE
-  进一步拆分按类别按需读取的子文档（`references/products/<id>/<topic>.md`）；在脚本中以
-  声明式配置驱动 **40** 个主流工具档案（通过 `inspect --list-profiles` 实时查看，
-  包含 `antigravity`、`claude-code`、`codex`、`trae-cn`、`trae`、`kiro`、`junie`、
-  `codebuddy`、`codebuddy-ide`、`qoder`、`qoder-cn`、`roo-code`、`augment-code`、
-  `factory-droid`、`cursor`、`vscode`、`copilot-cli`、`gemini-cli`、`windsurf`、`cline`、
-  `kilocode`、`zed`、`opencode`、`kimi-code`、`qwen-code`、`pi`、`continue`、`amp`、
-  `goose`、`devin`、`warp`、`openhands`、`aider`、`comate`、`minimax-code`、
-  `mistral-vibe`、`crush`、`forge`、`codely`、`zcode`），并配以通用原语 `sync-skills`、
-  `patch-mcp`、`copy-files` 覆盖其余全部产品（目录收录仅代表文档路由，**不等同于真机运行时认证**）。
+- **内置档案与产品参考**：运行 `inspect --list-profiles` 可查看当前脚本支持的档案。
+  [产品目录](skills/agent-skills-setup/references/products.md) 列出每个客户端的参考资料，
+  并按需指向规则、hook 和 MCP 等专题。原生客户端验收另有记录。
 - **默认完整复制与零边界污染**：默认按值完整拷贝文件和目录（除非用户明确要求，绝不创建软链接），
   严格隔离未指定的 IDE，不自动生成 `.migration-review/` 或默认备份目录；对无法无损直转的
   配置输出 `agent_handoff` 交给宿主 Agent 结合对应 IDE 参考文档语义改写。

@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   validate:
-    name: Validate (${{ matrix.os }})
+    name: ${{ matrix.check-name }}
     runs-on: ${{ matrix.os }}
     env:
       PYTHONUTF8: '1'
@@ -16,35 +16,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Set up validation Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-      - name: Structural and example checks, not IDE certification
-        run: python -B -m unittest discover -s tests -p 'test_*.py' -v
-      - name: Migration CLI help smoke check
-        run: python -B skills/agent-skills-setup/scripts/migrate_context.py --help
-
-  validate-python-matrix:
-    name: Validate python matrix (py${{ matrix.python-version }})
-    runs-on: ubuntu-latest
-    env:
-      PYTHONUTF8: '1'
-      PYTHONDONTWRITEBYTECODE: '1'
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ['3.11', '3.13']
+        include:
+          - {os: ubuntu-latest, python-version: '3.12', check-name: 'Validate (ubuntu-latest)'}
+          - {os: macos-latest, python-version: '3.12', check-name: 'Validate (macos-latest)'}
+          - {os: windows-latest, python-version: '3.12', check-name: 'Validate (windows-latest)'}
+          - {os: ubuntu-latest, python-version: '3.11', check-name: 'Validate python matrix (py3.11)'}
+          - {os: ubuntu-latest, python-version: '3.13', check-name: 'Validate python matrix (py3.13)'}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up validation Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Structural and script checks
+      - name: Structural and example checks, not IDE certification
         run: python -B -m unittest discover -s tests -p 'test_*.py' -v
       - name: Migration CLI help smoke check
         run: python -B skills/agent-skills-setup/scripts/migrate_context.py --help

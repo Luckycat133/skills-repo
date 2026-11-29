@@ -23,20 +23,10 @@ prompt context**.
   leaks, and prints **only** variable names, `has_secrets`, and 8-char SHA-256 prefixes
   (`sha256[:8]`) on `stdout`. Pass `--redact-secrets` whenever you want placeholders
   instead of copying keys.
-- **90 Per-IDE Reference Files & Progressive Category Sub-files (40 Declarative Profiles)**:
-  Splits per-IDE paths and cautions into 90 standalone files
-  (`skills/agent-skills-setup/references/products/<id>.md`), with focused category
-  sub-files (`references/products/<id>/<topic>.md`) for major multi-surface IDEs so
-  agents load only what each task needs. Drives **40** built-in profiles declaratively
-  (`inspect --list-profiles` lists canonical IDs including `antigravity`, `claude-code`,
-  `codex`, `trae-cn`, `trae`, `kiro`, `junie`, `codebuddy`, `codebuddy-ide`, `qoder`,
-  `qoder-cn`, `roo-code`, `augment-code`, `factory-droid`, `cursor`, `vscode`,
-  `copilot-cli`, `gemini-cli`, `windsurf`, `cline`, `kilocode`, `zed`, `opencode`,
-  `kimi-code`, `qwen-code`, `pi`, `continue`, `amp`, `goose`, `devin`, `warp`,
-  `openhands`, `aider`, `comate`, `minimax-code`, `mistral-vibe`, `crush`, `forge`,
-  `codely`, `zcode`) alongside generic `sync-skills`, `patch-mcp`, and `copy-files`
-  primitives for all 90+ cataloged clients. Listing a product is documentation routing,
-  **not** runtime certification.
+- **Profiles and product references**: Run `inspect --list-profiles` for the helper's
+  built-in profiles. The [product index](skills/agent-skills-setup/references/products.md)
+  routes the source and target to their own references, including category guides
+  for rules, hooks and MCP. Native client checks are tracked separately.
 - **Full Copy Default & Zero Stray Dirs**: Copies complete files/folders by value (never
   creates symlinks unless requested), enforces strict `--source`/`--target`/`--profiles`
   boundaries, creates no default backup or `.migration-review/` folders, and emits

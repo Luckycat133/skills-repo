@@ -37,23 +37,20 @@ class ValidationCI(unittest.TestCase):
     def test_individual_commands_preserve_failure_exit_codes(self):
         shell = shutil.which('pwsh' if os.name == 'nt' else 'bash')
         self.assertIsNotNone(shell, 'The CI runner must provide its native workflow shell')
-        commands = [
-            f'"{sys.executable}" -c "import os, sys; sys.exit(int(os.environ[\'VALIDATOR_STATUS\']))"'
-        ]
+        command = f'"{sys.executable}" -c "import os, sys; sys.exit(int(os.environ[\'VALIDATOR_STATUS\']))"'
         with tempfile.TemporaryDirectory() as temp:
-            for command in commands:
-                for status in (0, 7):
-                    with self.subTest(command=command, status=status):
-                        env = dict(os.environ, VALIDATOR_STATUS=str(status))
-                        if os.name == 'nt':
-                            script = Path(temp) / 'step.ps1'
-                            script.write_text(
-                                '$ErrorActionPreference = \'stop\'\n' + command + '\n'
-                                'if (Test-Path -LiteralPath variable:LASTEXITCODE) '
-                                '{ exit $LASTEXITCODE }\n', encoding='utf-8')
-                            argv = [shell, '-NoLogo', '-NoProfile', '-NonInteractive',
-                                    '-ExecutionPolicy', 'Bypass', '-File', str(script)]
-                        else:
-                            argv = [shell, '--noprofile', '--norc', '-e', '-c', command]
-                        result = subprocess.run(argv, env=env, capture_output=True, timeout=30)
-                        self.assertEqual(result.returncode, status, result.stderr)
+            for status in (0, 7):
+                with self.subTest(status=status):
+                    env = dict(os.environ, VALIDATOR_STATUS=str(status))
+                    if os.name == 'nt':
+                        script = Path(temp) / 'step.ps1'
+                        script.write_text(
+                            '$ErrorActionPreference = \'stop\'\n& ' + command + '\n'
+                            'if (Test-Path -LiteralPath variable:LASTEXITCODE) '
+                            '{ exit $LASTEXITCODE }\n', encoding='utf-8')
+                        argv = [shell, '-NoLogo', '-NoProfile', '-NonInteractive',
+                                '-ExecutionPolicy', 'Bypass', '-File', str(script)]
+                    else:
+                        argv = [shell, '--noprofile', '--norc', '-e', '-c', command]
+                    result = subprocess.run(argv, env=env, capture_output=True, timeout=30)
+                    self.assertEqual(result.returncode, status, result.stderr)

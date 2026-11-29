@@ -18,9 +18,9 @@ IDE・CLI・PC 間で移行・変換します。
   ディスク間で直接 `0600` 権限で書き込み（変更前バックアップも `0600`）、Git 管理下ファイルへの
   意図しない秘密値書き込みを拒否し、`stdout` や `MIGRATION.md` には変数名と `sha256[:8]`
   のみを出力します。秘密値を伏せる場合は `--redact-secrets` を指定します。
-- **90 プロファイルの段階的カタログ**: 15 の組み込みプロファイルに加え、75 以上のツールを
-  `references/products.md` と `patch-mcp` でルーティングします（調査日: 2026-11-07。
-  ドキュメント上の整理であり、全 IDE の実機動作保証ではありません）。
+- **プロファイルと製品別ガイド**：`inspect --list-profiles` で組み込みプロファイルを
+  確認できます。[製品一覧](skills/agent-skills-setup/references/products.md) から、
+  対象クライアントのガイドとカテゴリ別の資料を参照できます。
 
 クライアントの公式 Skills ディレクトリには `skills/agent-skills-setup/` のみを配置してください。
 未公開の `0.11.0-dev` の検証状況は [docs/validation-status.md](docs/validation-status.md) を参照してください。
