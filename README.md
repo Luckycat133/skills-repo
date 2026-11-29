@@ -73,7 +73,7 @@ bash validate-all.sh
 See [docs/validation-status.md](docs/validation-status.md) for what has been verified
 locally (unit, torture, canary zero-leak, end-to-end CLI workflows, and `package_skill.py`)
 versus pending live native-IDE runtime checks (`evals/client-matrix.json`). Candidate version
-`0.11.0-dev` is unpublished.
+`0.11.1-dev` is unpublished.
 
 ## License
 

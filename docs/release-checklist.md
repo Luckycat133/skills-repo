@@ -1,6 +1,6 @@
 # Release and publication gate
 
-Target candidate: **`0.11.0-dev` (unpublished)**. Do not tag, create a GitHub release,
+Target candidate: **`0.11.1-dev` (unpublished)**. Do not tag, create a GitHub release,
 upload a marketplace archive, or announce compatibility until the owner separately
 authorizes publication and the items below are reviewed.
 

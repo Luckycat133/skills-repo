@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — `0.11.1-dev`
+
+- Windows private writes now verify the directory and temporary file ACLs before writing data. An existing shared target returns `unsafe_windows_acl` and keeps its permissions.
+
 ## Unreleased — Antigravity / Claude Code / Codex completeness & 3-way equivalence (2026-11-25)
 
 - The maintainer packager now records Unix permission metadata and orders archive entries consistently across build hosts.

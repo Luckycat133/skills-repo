@@ -457,8 +457,54 @@ class TraeCnAndSyncSkillsTests(unittest.TestCase):
             deploy_dst = dst_dir / "deploy.md"
             self.assertTrue(deploy_dst.is_file() and not deploy_dst.is_symlink())
             self.assertIn(canary, deploy_dst.read_text(encoding="utf-8"))
-            self.assertEqual(deploy_dst.stat().st_mode & 0o777, 0o600)
-            self.assertTrue((dst_dir / "run.sh").stat().st_mode & 0o100)
+            copied_script = dst_dir / "run.sh"
+            self.assertEqual(copied_script.read_bytes(), (src_dir / "run.sh").read_bytes())
+            if os.name == "nt":
+                # Query the result independently of the helper, using native NTFS ACLs.
+                permissions = subprocess.check_output(
+                    ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                     "$ErrorActionPreference = 'Stop'; "
+                     "$acl = Get-Acl -LiteralPath $env:FIXTURE_FILE; "
+                     "$sid = [System.Security.Principal.SecurityIdentifier]; "
+                     "$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
+                     "$allowed = @($acl.GetAccessRules($true, $true, $sid) | "
+                     "Where-Object AccessControlType -eq Allow | ForEach-Object { $_.IdentityReference.Value }); "
+                     "@{ user = $user; allowed = $allowed } | ConvertTo-Json -Compress"],
+                    env={**os.environ, "FIXTURE_FILE": str(deploy_dst)}, text=True,
+                )
+                acl = json.loads(permissions)
+                self.assertTrue(acl["allowed"])
+                self.assertLessEqual(set(acl["allowed"]), {acl["user"], "S-1-3-4", "S-1-5-18", "S-1-5-32-544"})
+
+                # An existing shared directory must never receive the private payload.
+                shared = home / "shared"
+                shared.mkdir()
+                subprocess.run(["icacls.exe", str(shared), "/grant", "*S-1-1-0:(OI)(CI)R"],
+                               check=True, capture_output=True)
+                c_shared, d_shared, e_shared = run_cli(
+                    "copy-files", "--src", str(src_dir / "deploy.md"), "--dst", str(shared),
+                    "--workspace", str(ws), "--home", str(home),
+                )
+                self.assertEqual(c_shared, 2, e_shared)
+                self.assertEqual(d_shared["error"], "unsafe_windows_acl")
+                self.assertNotIn(canary, json.dumps(d_shared) + e_shared)
+                self.assertEqual(list(shared.iterdir()), [])
+
+                # A matching existing file with broader permissions cannot pass as a safe no-op.
+                exposed = home / "existing.md"
+                exposed.write_bytes((src_dir / "deploy.md").read_bytes())
+                subprocess.run(["icacls.exe", str(exposed), "/grant", "*S-1-1-0:R"],
+                               check=True, capture_output=True)
+                c_noop, d_noop, e_noop = run_cli(
+                    "copy-files", "--src", str(src_dir / "deploy.md"), "--dst", str(exposed),
+                    "--workspace", str(ws), "--home", str(home),
+                )
+                self.assertEqual(c_noop, 2, e_noop)
+                self.assertEqual(d_noop["error"], "unsafe_windows_acl")
+                self.assertNotIn(canary, json.dumps(d_noop) + e_noop)
+            else:
+                self.assertEqual(deploy_dst.stat().st_mode & 0o777, 0o600)
+                self.assertTrue(copied_script.stat().st_mode & 0o100)
 
             # 2) Divergent file causes conflict without overwriting; identical is noop
             deploy_dst.write_text("custom\n", encoding="utf-8")

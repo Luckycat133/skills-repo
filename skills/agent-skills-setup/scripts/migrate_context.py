@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import cache
 import hashlib
 import json
 import os
@@ -69,7 +70,7 @@ _ensure_python_311()
 import tomllib
 
 D = chr(36)  # "$" placeholder prefix to keep template syntax intact
-SCHEMA_VERSION = "0.11.0-dev"
+SCHEMA_VERSION = "0.11.1-dev"
 
 PROFILE_ALIASES: dict[str, str] = {
     "claude": "claude-code", "claude-code": "claude-code", "cursor": "cursor",
@@ -330,6 +331,68 @@ def is_inside_autoload_dir(candidate: Path, workspace: Path, home: Path, product
     return False
 
 
+@cache
+def _windows_user_sid() -> str:
+    whoami = Path(os.environ["SystemRoot"]) / "System32" / "whoami.exe"
+    result = subprocess.check_output([str(whoami), "/user", "/fo", "csv", "/nh"], timeout=10)
+    match = re.search(rb'"(S-1-[0-9-]+)"\s*$', result)
+    if not match:
+        raise ValueError("Windows account SID unavailable")
+    return match.group(1).decode("ascii")
+
+
+def _require_private_windows_path(path: Path) -> None:
+    """Accept only an owner, SYSTEM and administrators DACL. Never rewrite shared ACLs."""
+    import ctypes
+
+    descriptor = ctypes.c_void_p()
+    sddl = ctypes.c_wchar_p()
+    security = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    # SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION
+    info = 0x1 | 0x4
+    try:
+        error = security.GetNamedSecurityInfoW(
+            str(path), 1, info, None, None, None, None, ctypes.byref(descriptor),
+        )
+        if error:
+            raise ctypes.WinError(error)
+        if not security.ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            descriptor, 1, info, ctypes.byref(sddl), None,
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        user = _windows_user_sid()
+        text = sddl.value or ""
+        # Unknown ACE forms, null DACLs and unfamiliar trustees all fail closed.
+        owner, separator, dacl = text.removeprefix("O:").partition("D:")
+        approved = {user, "SY", "BA"}
+        entries = re.fullmatch(r"[A-Z]*((?:\([^()]+\))+)", dacl)
+        if separator and owner in approved and entries:
+            for ace in re.findall(r"\(([^()]+)\)", entries[1]):
+                kind, *fields = ace.split(";")
+                if len(fields) != 5 or kind not in {"A", "D"}:
+                    break
+                if kind == "A" and fields[-1] not in approved | {"OW"}:
+                    break
+            else:
+                return
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise SafetyRefusalError("unsafe_windows_acl", f"Cannot verify private access to {path.name}") from error
+    finally:
+        if sddl:
+            kernel.LocalFree(ctypes.cast(sddl, ctypes.c_void_p))
+        if descriptor:
+            kernel.LocalFree(descriptor)
+    raise SafetyRefusalError("unsafe_windows_acl", f"Private Windows ACL required for {path.name}")
+
+
+def apply_private_mode(path: Path, mode: int) -> None:
+    if os.name == "nt":
+        _require_private_windows_path(path)
+    else:
+        os.chmod(path, mode)
+
+
 def ensure_dir(path: Path, private: bool = False, dry_run: bool = False) -> None:
     if dry_run:
         return
@@ -345,9 +408,9 @@ def ensure_dir(path: Path, private: bool = False, dry_run: bool = False) -> None
         cur = cur.parent
     for d in reversed(missing):
         d.mkdir(mode=0o700, exist_ok=True)
-        os.chmod(d, 0o700)
+        apply_private_mode(d, 0o700)
     if path.is_dir():
-        os.chmod(path, 0o700)
+        apply_private_mode(path, 0o700)
 
 
 def atomic_write_bytes(dst: Path, data: bytes, *, mode: int = 0o644, private_parent: bool = False, dry_run: bool = False) -> None:
@@ -358,6 +421,8 @@ def atomic_write_bytes(dst: Path, data: bytes, *, mode: int = 0o644, private_par
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
     fd = os.open(str(tmp), flags, mode)
     try:
+        if os.name == "nt" and mode & 0o077 == 0:
+            _require_private_windows_path(tmp)
         os.write(fd, data)
         os.fsync(fd)
     except Exception:
@@ -2723,7 +2788,7 @@ def write_managed_file(
             warn_err(msg)
     if dst.exists() and dst.is_file() and dst.read_bytes() == data:
         if not dry_run and has_secrets:
-            os.chmod(dst, 0o600)
+            apply_private_mode(dst, 0o600)
         return None
     bpath = backups.backup_if_exists(dst)
     mode = (0o700 if executable else 0o600) if has_secrets else (0o755 if executable else 0o644)
@@ -3379,7 +3444,7 @@ def _merge_json_settings_file(
             return act(cat, item_id, "conflict", dst_path, reason=f"conflicting_keys: {', '.join(conflicts)}", has_secrets=has_secrets)
         if not changed:
             if not dry_run and has_secrets and dst_path.exists():
-                os.chmod(dst_path, 0o600)
+                apply_private_mode(dst_path, 0o600)
             return act(cat, item_id, "noop", dst_path, has_secrets=has_secrets)
         if container_key is not None:
             doc[container_key] = target
@@ -3467,7 +3532,7 @@ def _merge_toml_settings_file(
         if conflicts:
             return act(cat, item_id, "conflict", dst_path, reason=f"conflicting_toml_keys: {', '.join(conflicts)}", has_secrets=has_secrets)
         if not dry_run and has_secrets and dst_path.exists():
-            os.chmod(dst_path, 0o600)
+            apply_private_mode(dst_path, 0o600)
         return act(cat, item_id, "noop", dst_path, has_secrets=has_secrets)
     final_toml = _insert_toml_scalars_and_tables(ex_text, scalar_lines, table_blocks)
     parsed = tomllib.loads(final_toml)
@@ -4075,7 +4140,7 @@ def execute_inventories_to_targets(
             hs = bool(sec_list) and not redact_secrets
             if dst_env.resolve(strict=False) == ef.path.resolve(strict=False):
                 if not dry_run and hs and dst_env.exists():
-                    os.chmod(dst_env, 0o600)
+                    apply_private_mode(dst_env, 0o600)
                 actions.append(act("env_secrets", ef.name, "noop", dst_env, has_secrets=hs, secrets=sec_list))
             elif dst_env.exists() and dst_env.read_text(encoding="utf-8") != out_env:
                 actions.append(act("env_secrets", ef.name, "conflict", dst_env, has_secrets=bool(sec_list), secrets=sec_list))
@@ -4594,6 +4659,8 @@ def cmd_copy_files(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             if dst_file.is_dir():
                 return act("files", item_name, "conflict", dst_file, reason="destination_is_directory")
             if dst_file.read_bytes() == data:
+                if os.name == "nt" and has_sec and not args.dry_run:
+                    _require_private_windows_path(dst_file)
                 return act("files", item_name, "noop", dst_file)
             return act("files", item_name, "conflict", dst_file, reason="existing_target_file_differs")
         write_managed_file(

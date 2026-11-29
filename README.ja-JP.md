@@ -23,6 +23,6 @@ IDE・CLI・PC 間で移行・変換します。
   対象クライアントのガイドとカテゴリ別の資料を参照できます。
 
 クライアントの公式 Skills ディレクトリには `skills/agent-skills-setup/` のみを配置してください。
-未公開の `0.11.0-dev` の検証状況は [docs/validation-status.md](docs/validation-status.md) を参照してください。
+未公開の `0.11.1-dev` の検証状況は [docs/validation-status.md](docs/validation-status.md) を参照してください。
 
 [コントリビュート](CONTRIBUTING.md) · [セキュリティ](SECURITY.md) · [ライセンス (MIT)](LICENSE)
