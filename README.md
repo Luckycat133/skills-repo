@@ -78,6 +78,10 @@ locally (unit, torture, canary zero-leak, end-to-end CLI workflows, and `package
 versus pending live native-IDE runtime checks (`evals/client-matrix.json`). Candidate version
 `0.11.2` is unpublished.
 
+The refactor-branch CodeQL workflow saves Python and Actions SARIF as run artifacts
+for explicit findings review; a successful run does not mean zero findings or a
+Security-tab upload. GitHub default setup continues to cover `main` independently.
+
 ## License
 
 [MIT](LICENSE)
