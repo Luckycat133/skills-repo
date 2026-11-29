@@ -15,7 +15,7 @@ metadata:
 The owner's scope reset is binding. Use host-agent tools to research, edit and
 verify context migrations. Do not reintroduce an orchestration CLI, ACB engine,
 auto-installer, signing service, background sync, telemetry or commercial platform.
-The user package contains only Markdown guidance/templates and LICENSE.
+The user package includes Markdown guidance and templates, LICENSE, and the single standard-library migration helper at `scripts/migrate_context.py`.
 
 ## Read first
 

@@ -592,11 +592,12 @@ def parse_frontmatter(text: str) -> tuple[dict[str, Any], str]:
         if not stripped or stripped.startswith("#"):
             continue
         indent = len(raw_line) - len(raw_line.lstrip(" "))
-        if indent > 0 and cur_folded is not None and cur_key is not None:
-            cur_folded.append(stripped)
+        if cur_folded is not None and cur_key is not None:
+            if indent > 0:
+                cur_folded.append(stripped)
+                continue
             meta[cur_key] = " ".join(cur_folded)
-            continue
-        cur_folded = None
+            cur_folded = None
         if indent > 0 and stripped.startswith("- ") and cur_key is not None:
             if cur_list is None:
                 cur_list = []
@@ -614,6 +615,8 @@ def parse_frontmatter(text: str) -> tuple[dict[str, Any], str]:
                 meta[cur_key] = cur_list
             else:
                 meta[cur_key] = parse_scalar_yaml(rs)
+    if cur_folded is not None and cur_key is not None:
+        meta[cur_key] = " ".join(cur_folded)
     return meta, body
 
 
@@ -643,16 +646,19 @@ def render_frontmatter(meta: dict[str, Any], body: str) -> str:
 
 
 def merge_markdown_section(existing: str, section_id: str, body: str) -> tuple[str, str]:
-    norm_body = body.strip() + "\n"
+    stripped = body.strip()
+    norm_body = stripped + "\n"
     digest = sha256_bytes(norm_body.encode("utf-8"))[:12]
-    block = f"<!-- agent-skills-setup:begin id={section_id} sha256={digest} -->\n{norm_body}<!-- agent-skills-setup:end id={section_id} -->\n"
     for match in SECTION_RE.finditer(existing):
-        fid, fsha, finner = match.group(1), match.group(2), match.group(3)
-        if fid == section_id:
-            actual = sha256_bytes((finner.strip() + "\n").encode("utf-8"))[:12]
-            return (existing, "noop") if (fsha == digest and actual == digest) else (existing, "conflict")
-    if norm_body.strip() and norm_body.strip() == existing.strip():
+        if match.group(1) != section_id:
+            continue
+        if match.group(2) != digest:
+            return existing, "conflict"
+        actual = sha256_bytes((match.group(3).strip() + "\n").encode("utf-8"))[:12]
+        return existing, "noop" if actual == digest else "conflict"
+    if stripped and stripped == existing.strip():
         return existing, "noop"
+    block = f"<!-- agent-skills-setup:begin id={section_id} sha256={digest} -->\n{norm_body}<!-- agent-skills-setup:end id={section_id} -->\n"
     if not existing:
         return block, "added"
     sep = "" if existing.endswith("\n\n") else ("\n" if existing.endswith("\n") else "\n\n")
@@ -1813,16 +1819,25 @@ def parse_rule_files(path: Path, scope: str, profile: str, *, native_rule: bool 
     claude_rule = profile == "claude-code" and native_rule
     if not claude_rule and (path.name in root_names or zed_native or (path.name == ".clinerules" and path.is_file())):
         base_id = slugify(f"{scope}-{path.name}")
-        found_sections = list(SECTION_RE.finditer(text))
-        if found_sections:
-            out_rules: list[DiscoveredRule] = []
-            outside = SECTION_RE.sub("", text).strip()
-            if outside:
-                out_rules.append(DiscoveredRule(base_id, scope, "always_on", outside + "\n", source_path=path, source_profile=profile, is_override=is_override))
-            for m in found_sections:
-                out_rules.append(DiscoveredRule(m.group(1), scope, "always_on", m.group(3).strip() + "\n", source_path=path, source_profile=profile, is_override=is_override))
-            return out_rules
-        return [DiscoveredRule(base_id, scope, "always_on", text, source_path=path, source_profile=profile, is_override=is_override)]
+
+        def root_rule(rule_id: str, body: str) -> DiscoveredRule:
+            return DiscoveredRule(rule_id, scope, "always_on", body, source_path=path,
+                                  source_profile=profile, is_override=is_override)
+
+        sections: list[DiscoveredRule] = []
+        outside_parts: list[str] = []
+        end = 0
+        for match in SECTION_RE.finditer(text):
+            outside_parts.append(text[end:match.start()])
+            sections.append(root_rule(match.group(1), match.group(3).strip() + "\n"))
+            end = match.end()
+        if not sections:
+            return [root_rule(base_id, text)]
+        outside_parts.append(text[end:])
+        outside = "".join(outside_parts).strip()
+        if outside:
+            sections.insert(0, root_rule(base_id, outside + "\n"))
+        return sections
 
     meta, body = parse_frontmatter(text)
     if not meta and not text.startswith("---"):

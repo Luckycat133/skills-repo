@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,24 +67,22 @@ def build(output: Path, skill: Path = SKILL) -> str:
         raise ValueError("Refusing to replace an existing output; choose a new path")
     if not output.parent.is_dir():
         raise ValueError("Output parent must already exist")
-    created = False
-    try:
-        stream = output.open("xb")
-        created = True
-        with stream, zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+    with TemporaryDirectory(dir=output.parent) as directory:
+        candidate = Path(directory) / "package.zip"
+        with zipfile.ZipFile(candidate, "w") as archive:
             for path in files:
                 rel = path.relative_to(skill).as_posix()
-                info = zipfile.ZipInfo("agent-skills-setup/" + rel)
-                info.date_time = (2026, 11, 7, 0, 0, 0)
+                info = zipfile.ZipInfo("agent-skills-setup/" + rel, (2026, 11, 7, 0, 0, 0))
                 info.compress_type = zipfile.ZIP_DEFLATED
                 mode = 0o100755 if rel in EXECUTABLE_REL_PATHS else 0o100644
                 info.external_attr = mode << 16
-                archive.writestr(info, path.read_bytes())
-    except Exception:
-        if created and output.is_file():
-            output.unlink()
-        raise
-    return hashlib.sha256(output.read_bytes()).hexdigest()
+                info.file_size = path.stat().st_size
+                with path.open("rb") as source, archive.open(info, "w") as entry:
+                    shutil.copyfileobj(source, entry)
+        with candidate.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        os.link(candidate, output)
+    return digest
 
 
 def main() -> int:
