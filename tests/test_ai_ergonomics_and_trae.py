@@ -464,17 +464,16 @@ class TraeCnAndSyncSkillsTests(unittest.TestCase):
                 permissions = subprocess.check_output(
                     ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
                      "$ErrorActionPreference = 'Stop'; "
-                     "$acl = Get-Acl -LiteralPath $env:FIXTURE_FILE; "
+                     "$acl = [System.IO.File]::GetAccessControl($env:FIXTURE_FILE); "
                      "$sid = [System.Security.Principal.SecurityIdentifier]; "
-                     "$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
-                     "$allowed = @($acl.GetAccessRules($true, $true, $sid) | "
-                     "Where-Object AccessControlType -eq Allow | ForEach-Object { $_.IdentityReference.Value }); "
-                     "@{ user = $user; allowed = $allowed } | ConvertTo-Json -Compress"],
+                     "[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
+                     "foreach ($rule in $acl.GetAccessRules($true, $true, $sid)) { "
+                     "if ($rule.AccessControlType -eq 'Allow') { $rule.IdentityReference.Value } }"],
                     env={**os.environ, "FIXTURE_FILE": str(deploy_dst)}, text=True,
                 )
-                acl = json.loads(permissions)
-                self.assertTrue(acl["allowed"])
-                self.assertLessEqual(set(acl["allowed"]), {acl["user"], "S-1-3-4", "S-1-5-18", "S-1-5-32-544"})
+                user, *allowed = permissions.splitlines()
+                self.assertTrue(allowed)
+                self.assertLessEqual(set(allowed), {user, "S-1-3-4", "S-1-5-18", "S-1-5-32-544"})
 
                 # An existing shared directory must never receive the private payload.
                 shared = home / "shared"
