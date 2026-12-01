@@ -2,6 +2,8 @@
 
 ## [0.11.2] — Unreleased
 
+- Pin the macOS validation job to the supported macOS 26 image while retaining all five OS/Python combinations and their full checks.
+
 - Scan existing JSON target settings for secrets once per MCP batch, rather than once per added server. Preserve permission checks, unrelated settings, conflicts, redaction and dry-run behavior.
 
 - Windows private writes now verify the directory and temporary file ACLs before writing data. An existing shared target returns `unsafe_windows_acl` and keeps its permissions.

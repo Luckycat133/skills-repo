@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           - {os: ubuntu-latest, python-version: '3.12', check-name: 'Validate (ubuntu-latest)'}
-          - {os: macos-latest, python-version: '3.12', check-name: 'Validate (macos-latest)'}
+          - {os: macos-26, python-version: '3.12', check-name: 'Validate (macos-26)'}
           - {os: windows-latest, python-version: '3.12', check-name: 'Validate (windows-latest)'}
           - {os: ubuntu-latest, python-version: '3.11', check-name: 'Validate python matrix (py3.11)'}
           - {os: ubuntu-latest, python-version: '3.13', check-name: 'Validate python matrix (py3.13)'}
