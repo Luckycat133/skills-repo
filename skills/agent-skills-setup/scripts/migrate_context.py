@@ -3258,9 +3258,12 @@ def apply_mcp_servers_to_file(
         container[srv.name] = ed
         changed = True
         wrote_s = hs and not redact_secrets
-        any_sec = any_sec or wrote_s or _document_has_secrets(doc)
+        any_sec = any_sec or wrote_s
         results.append(act("mcp", srv.name, "migrated", dst_path, has_secrets=wrote_s, secrets=sl, note="; ".join(notes) if notes else None))
     if changed:
+        # The target document is unchanged throughout the loop. Scan its
+        # non-MCP settings once, not once for every incoming plain server.
+        any_sec = any_sec or _document_has_secrets(doc)
         set_nested_dict(doc, parts, container)
         serialized = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
         json.loads(serialized)
