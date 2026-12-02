@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.11.3] — Unreleased
+
+- Complete partial OS writes before atomically replacing configuration or backup files. Reject zero-progress writes, preserve the previous target on failure, and remove temporary files when replacement fails.
+
 ## [0.11.2] — Unreleased
 
 - Pin the macOS validation job to the supported macOS 26 image while retaining all five OS/Python combinations and their full checks.

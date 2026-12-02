@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills/agent-skills-setup/scripts/migrate_context.py"
 _SPEC = importlib.util.spec_from_file_location("review_migrate_context", SCRIPT)
@@ -45,6 +46,27 @@ class MigrationReviewSafety(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
         return path
+
+    def test_atomic_write_handles_short_writes(self):
+        target = self.root / "settings.json"
+        payload = b'{"complete":true}'
+        write = os.write
+        with patch.object(migrate.os, "write", side_effect=lambda fd, data: write(fd, data[:3])):
+            migrate.atomic_write_bytes(target, payload)
+        self.assertEqual(target.read_bytes(), payload)
+        self.assertEqual(list(self.root.glob(".*.tmp-*")), [])
+
+    def test_atomic_write_failure_preserves_target_and_removes_temporary_file(self):
+        for failure in ("zero", "write", "replace"):
+            with self.subTest(failure=failure):
+                target = self.root / "settings.json"
+                target.write_bytes(b"original")
+                name = "replace" if failure == "replace" else "write"
+                kwargs = {"return_value": 0} if failure == "zero" else {"side_effect": OSError("fixture failure")}
+                with patch.object(migrate.os, name, **kwargs), self.assertRaises(OSError):
+                    migrate.atomic_write_bytes(target, b"replacement")
+                self.assertEqual(target.read_bytes(), b"original")
+                self.assertEqual(list(self.root.glob(".*.tmp-*")), [])
 
     def test_zed_discovers_only_the_first_native_project_instruction(self):
         native = self.write(self.work / ".rules", "---\ndescription: Plain native instruction\n---\nUse the fixture.\n")

@@ -24,7 +24,7 @@ secretos en el contexto del modelo (LLM)**.
 
 Comprueba la revisión inmutable de la última versión estable en el registro oficial.
 Instala únicamente `skills/agent-skills-setup/` en el directorio de Skills de tu
-cliente. Consulta el estado actual (`0.11.2`, aún sin publicar) en
+cliente. Consulta el estado actual (`0.11.3`, aún sin publicar) en
 [docs/validation-status.md](docs/validation-status.md).
 
 [Contribuir](CONTRIBUTING.md) · [Seguridad](SECURITY.md) · [Licencia (MIT)](LICENSE)

@@ -70,7 +70,7 @@ _ensure_python_311()
 import tomllib
 
 D = chr(36)  # "$" placeholder prefix to keep template syntax intact
-SCHEMA_VERSION = "0.11.2"
+SCHEMA_VERSION = "0.11.3"
 
 PROFILE_ALIASES: dict[str, str] = {
     "claude": "claude-code", "claude-code": "claude-code", "cursor": "cursor",
@@ -421,19 +421,22 @@ def atomic_write_bytes(dst: Path, data: bytes, *, mode: int = 0o644, private_par
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
     fd = os.open(str(tmp), flags, mode)
     try:
-        if os.name == "nt" and mode & 0o077 == 0:
-            _require_private_windows_path(tmp)
-        os.write(fd, data)
-        os.fsync(fd)
-    except Exception:
-        os.close(fd)
-        if tmp.exists():
-            tmp.unlink()
-        raise
-    os.close(fd)
-    os.chmod(tmp, mode)
-    os.replace(tmp, dst)
-    os.chmod(dst, mode)
+        try:
+            if os.name == "nt" and mode & 0o077 == 0:
+                _require_private_windows_path(tmp)
+            remaining = memoryview(data)
+            while remaining:
+                written = os.write(fd, remaining)
+                if written <= 0:
+                    raise OSError("atomic write made no progress")
+                remaining = remaining[written:]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.chmod(tmp, mode)
+        os.replace(tmp, dst)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def git_path_status(target: Path) -> str:
