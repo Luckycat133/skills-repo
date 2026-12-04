@@ -741,8 +741,36 @@ BENIGN_ENV_KEYS = frozenset({
 })
 
 
+def _env_var_token(raw: str) -> str:
+    return slugify(raw).upper().replace("-", "_")
+
+
+def _is_env_or_input_placeholder(value: str) -> bool:
+    return bool(ENV_PLACEHOLDER_RE.match(value) or INPUT_PLACEHOLDER_RE.match(value))
+
+
+def _looks_like_placeholder(v: Any) -> bool:
+    return isinstance(v, str) and bool(_is_env_or_input_placeholder(v) or BEARER_ENV_RE.match(v))
+
+
+def _format_env_ref(var_name: str, *, vscode: bool = False) -> str:
+    return f"${{env:{var_name}}}" if vscode else f"${{{var_name}}}"
+
+
+def _normalize_placeholder_ref(value: str, *, vscode: bool = False, allow_bearer: bool = False) -> str | None:
+    if allow_bearer and (bm := BEARER_ENV_RE.match(value)):
+        return f"Bearer {_format_env_ref(bm.group(1), vscode=vscode)}"
+    if em := ENV_PLACEHOLDER_RE.match(value):
+        return _format_env_ref(em.group(1), vscode=vscode)
+    return None
+
+
+def _str_dict(mapping: Any) -> dict[str, str]:
+    return {str(k): str(v) for k, v in (mapping or {}).items()}
+
+
 def is_secret_kv(key: str, value: str) -> bool:
-    if not value or ENV_PLACEHOLDER_RE.match(value) or INPUT_PLACEHOLDER_RE.match(value) or BEARER_ENV_RE.match(value):
+    if not value or _looks_like_placeholder(value):
         return False
     if SENSITIVE_KEY_RE.search(key) or SECRET_VALUE_RE.search(value):
         return True
@@ -763,7 +791,7 @@ def inspect_url_secrets(url: str) -> tuple[str, list[dict[str, str]]]:
 
     def _q_repl(match: re.Match[str]) -> str:
         prefix, val = match.group(1), match.group(2)
-        if ENV_PLACEHOLDER_RE.match(val) or INPUT_PLACEHOLDER_RE.match(val):
+        if _is_env_or_input_placeholder(val):
             return match.group(0)
         pname = prefix[1:-1]
         found.append({"name": f"url_query:{pname}", "sha256_prefix": sha256_prefix(val)})
@@ -778,32 +806,27 @@ def inspect_args_secrets(args: list[str]) -> tuple[list[str], list[dict[str, str
     pending_flag: str | None = None
     for idx, arg in enumerate(args):
         if pending_flag is not None:
-            fk = slugify(pending_flag).upper().replace("-", "_")
-            if not (ENV_PLACEHOLDER_RE.match(arg) or INPUT_PLACEHOLDER_RE.match(arg)):
+            fk = _env_var_token(pending_flag)
+            if not _is_env_or_input_placeholder(arg):
                 found.append({"name": f"arg:{fk}", "sha256_prefix": sha256_prefix(arg)})
                 redacted_args.append(f"${{{fk}}}")
             else:
                 redacted_args.append(arg)
             pending_flag = None
             continue
-        if re.fullmatch(
-            r"--?(?:api[-_]?key|token|secret|password|auth[-_]?token|authorization|auth|header|headers)",
-            arg, re.IGNORECASE,
-        ):
+        if re.fullmatch(r"--?(?:api[-_]?key|token|secret|password|auth[-_]?token|authorization|auth|header|headers)", arg, re.IGNORECASE):
             pending_flag = arg.lstrip("-")
             redacted_args.append(arg)
             continue
         header_like = HEADER_LITERAL_RE.match(arg)
-        if header_like and header_like.group(1).lower() in HEADER_SECRET_KEYS:
-            value = header_like.group(2)
-            if not (ENV_PLACEHOLDER_RE.match(value) or INPUT_PLACEHOLDER_RE.match(value)):
-                fk = slugify(header_like.group(1)).upper().replace("-", "_")
-                found.append({"name": f"arg:{fk}", "sha256_prefix": sha256_prefix(value)})
-                redacted_args.append(f"{header_like.group(1)}:{D}{{{fk}}}")
-                continue
+        if header_like and header_like.group(1).lower() in HEADER_SECRET_KEYS and not _is_env_or_input_placeholder(header_like.group(2)):
+            fk = _env_var_token(header_like.group(1))
+            found.append({"name": f"arg:{fk}", "sha256_prefix": sha256_prefix(header_like.group(2))})
+            redacted_args.append(f"{header_like.group(1)}:{D}{{{fk}}}")
+            continue
         m = ARG_SECRET_RE.match(arg)
-        if m and not (ENV_PLACEHOLDER_RE.match(m.group(2)) or INPUT_PLACEHOLDER_RE.match(m.group(2))):
-            fk = slugify(m.group(1).rstrip("=").lstrip("-")).upper().replace("-", "_")
+        if m and not _is_env_or_input_placeholder(m.group(2)):
+            fk = _env_var_token(m.group(1).rstrip("=").lstrip("-"))
             found.append({"name": f"arg:{fk}", "sha256_prefix": sha256_prefix(m.group(2))})
             redacted_args.append(f"{m.group(1)}${{{fk}}}")
             continue
@@ -834,10 +857,7 @@ def parse_dotenv_secrets(text: str, redact: bool = False) -> tuple[str, list[dic
     for raw in text.splitlines(keepends=True):
         s = raw.strip()
         if pending_quote is not None:
-            if redact:
-                out_lines.append("\n" if raw.endswith("\n") else "")
-            else:
-                out_lines.append(raw)
+            out_lines.append(("\n" if raw.endswith("\n") else "") if redact else raw)
             if pending_quote in raw:
                 pending_quote = None
             continue
@@ -845,19 +865,16 @@ def parse_dotenv_secrets(text: str, redact: bool = False) -> tuple[str, list[dic
             out_lines.append(raw)
             continue
         lhs, rhs = raw.split("=", 1)
-        key = lhs.strip()
-        key = re.sub(r"^export[ \t]+", "", key)
-        # Publish dotenv identifiers, not arbitrary text.
+        key = re.sub(r"^export[ \t]+", "", lhs.strip())
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
             out_lines.append(raw)
             continue
         val = rhs.strip()
-        unq = val[1:-1] if ((val.startswith('"') and val.endswith('"')) or (val.startswith("'") and val.endswith("'"))) else re.split(r"\s+#", val, maxsplit=1)[0].strip()
-        is_dotenv_secret = (
-            SENSITIVE_KEY_RE.search(key)
-            or SECRET_VALUE_RE.search(unq)
-            or key.upper().endswith(("_KEY", "_SECRET", "_TOKEN", "_PASSWORD", "_PWD"))
+        unq = (
+            val[1:-1] if ((val.startswith('"') and val.endswith('"')) or (val.startswith("'") and val.endswith("'")))
+            else re.split(r"\s+#", val, maxsplit=1)[0].strip()
         )
+        is_dotenv_secret = SENSITIVE_KEY_RE.search(key) or SECRET_VALUE_RE.search(unq) or key.upper().endswith(("_KEY", "_SECRET", "_TOKEN", "_PASSWORD", "_PWD"))
         if unq and not (ENV_PLACEHOLDER_RE.match(unq) or PY_ENV_LOOKUP_RE.fullmatch(unq)) and is_dotenv_secret:
             secrets.append({"name": key, "sha256_prefix": sha256_prefix(unq)})
             if redact:
@@ -894,8 +911,7 @@ class NormalizedMcp:
     source_profile: str = ""
 
     def header_binding(self, key: str, value: str) -> str:
-        name = self.name + "-" + key
-        token = slugify(name).upper().replace("-", "_")
+        token = _env_var_token(f"{self.name}-{key}")
         return ("Bearer " if value.lower().startswith("bearer ") else "") + f"${{{token}}}"
 
     def deferred_reason(self) -> str | None:
@@ -916,7 +932,7 @@ class NormalizedMcp:
             if is_secret_kv(k, v):
                 items.append({"name": k, "sha256_prefix": sha256_prefix(v)})
         for k, v in sorted(self.headers.items()):
-            if v and not (ENV_PLACEHOLDER_RE.match(v) or BEARER_ENV_RE.match(v) or INPUT_PLACEHOLDER_RE.match(v)):
+            if v and not _looks_like_placeholder(v):
                 items.append({"name": f"header:{k}", "sha256_prefix": sha256_prefix(v)})
         return bool(items), items
 
@@ -924,21 +940,21 @@ class NormalizedMcp:
         url_val = inspect_url_secrets(self.url)[0] if (redact_secrets and self.url) else self.url
         args_val = inspect_args_secrets(self.args)[0] if redact_secrets else list(self.args)
         norm_env = {
-            k: (f"${{{ENV_PLACEHOLDER_RE.match(v).group(1)}}}" if ENV_PLACEHOLDER_RE.match(v) else (f"${{{k}}}" if (redact_secrets and is_secret_kv(k, v)) else f"val:{sha256_prefix(v)}"))  # type: ignore[union-attr]
+            k: (_normalize_placeholder_ref(v) or (f"${{{k}}}" if (redact_secrets and is_secret_kv(k, v)) else f"val:{sha256_prefix(v)}"))
             for k, v in sorted(self.env.items())
         }
         norm_hdr = {
-            k: (
-                f"Bearer ${{{BEARER_ENV_RE.match(v).group(1)}}}" if BEARER_ENV_RE.match(v)  # type: ignore[union-attr]
-                else (f"${{{ENV_PLACEHOLDER_RE.match(v).group(1)}}}" if ENV_PLACEHOLDER_RE.match(v) else (self.header_binding(k, v) if redact_secrets else f"val:{sha256_prefix(v)}"))  # type: ignore[union-attr]
-            )
+            k: (_normalize_placeholder_ref(v, allow_bearer=True) or (self.header_binding(k, v) if redact_secrets else f"val:{sha256_prefix(v)}"))
             for k, v in sorted(self.headers.items())
         }
+        norm_url: str | None = None
+        if url_val:
+            r_url, u_sec = inspect_url_secrets(url_val)
+            norm_url = f"{r_url}#{sha256_prefix(url_val)}" if u_sec else vscode_env(url_val)
         return {
             "transport": self.transport, "command": self.command, "cwd": self.cwd,
             "args": [vscode_env(f"sec:{sha256_prefix(a)}" if SECRET_VALUE_RE.search(a) else a) for a in args_val],
-            "url": (f"{inspect_url_secrets(url_val)[0]}#{sha256_prefix(url_val)}" if (url_val and inspect_url_secrets(url_val)[1]) else vscode_env(url_val) if url_val else None),
-            "env": norm_env, "headers": norm_hdr, "disabled": self.disabled, "knob_only": self.knob_only,
+            "url": norm_url, "env": norm_env, "headers": norm_hdr, "disabled": self.disabled, "knob_only": self.knob_only,
             "tool_allow": sorted(self.tool_allow), "tool_deny": sorted(self.tool_deny),
             "startup_timeout_sec": self.startup_timeout_sec,
             "tool_timeout_sec": self.tool_timeout_sec if self.tool_timeout_sec is not None else self.timeout,
@@ -953,33 +969,29 @@ def normalize_mcp_entry(name: str, raw: dict[str, Any], source_style: str = "mcp
         cl = raw.get("command") or []
         cmd, args = (str(cl[0]), [str(x) for x in cl[1:]]) if cl else (None, [])
         url = raw.get("url")
-        env_raw = raw.get("environment") or raw.get("env") or {}
         return NormalizedMcp(
             name=name, transport="http" if (raw.get("type") == "remote" or url) else "stdio",
             command=cmd, args=args, url=str(url) if url else None, cwd=raw.get("cwd"),
-            env={str(k): str(v) for k, v in env_raw.items()},
-            headers={str(k): str(v) for k, v in (raw.get("headers") or {}).items()},
+            env=_str_dict(raw.get("environment") or raw.get("env")), headers=_str_dict(raw.get("headers")),
             disabled=disabled, timeout=raw.get("timeout"), stripped_grants=grants, knob_only=not cmd and not url,
-            source_profile=source_style if source_style == "opencode" else "",
+            source_profile="opencode" if source_style == "opencode" else "",
         )
 
     if isinstance(raw.get("command"), dict):
         cd = raw["command"]
         cmd = cd.get("path")
-        env_raw = cd.get("env") or raw.get("env") or {}
         return NormalizedMcp(
             name=name, transport="stdio", command=str(cmd) if cmd else None,
             args=[str(x) for x in (cd.get("args") or [])], cwd=raw.get("cwd"),
-            env={str(k): str(v) for k, v in env_raw.items()},
-            headers={str(k): str(v) for k, v in (raw.get("headers") or {}).items()},
+            env=_str_dict(cd.get("env") or raw.get("env")), headers=_str_dict(raw.get("headers")),
             disabled=disabled, stripped_grants=grants, knob_only=not cmd,
         )
 
     if source_style == "codex_toml":
         cmd, url = raw.get("command"), raw.get("url")
         env_d = {str(ev): f"${{{ev}}}" for ev in (raw.get("env_vars") or [])}
-        env_d.update({str(k): str(v) for k, v in (raw.get("env") or {}).items()})
-        hdrs = {str(k): str(v) for k, v in (raw.get("http_headers") or raw.get("headers") or {}).items()}
+        env_d.update(_str_dict(raw.get("env")))
+        hdrs = _str_dict(raw.get("http_headers") or raw.get("headers"))
         if raw.get("bearer_token_env_var"):
             hdrs.setdefault("Authorization", f"Bearer ${{{raw['bearer_token_env_var']}}}")
         for hk, ev_n in (raw.get("env_http_headers") or {}).items():
@@ -998,12 +1010,8 @@ def normalize_mcp_entry(name: str, raw: dict[str, Any], source_style: str = "mcp
     url = raw.get("httpUrl") or raw.get("serverUrl") or raw.get("url")
     rt = str(raw.get("type") or raw.get("transport") or "").lower()
     transport = ("sse" if (rt == "sse" or (not rt and "httpUrl" not in raw and str(url).rstrip("/").endswith("/sse"))) else "http") if url else "stdio"
-    env_map = {str(k): (f"${{{ENV_PLACEHOLDER_RE.match(str(v)).group(1)}}}" if ENV_PLACEHOLDER_RE.match(str(v)) else str(v)) for k, v in (raw.get("env") or {}).items()}  # type: ignore[union-attr]
-    hdr_map: dict[str, str] = {}
-    for k, v in (raw.get("headers") or {}).items():
-        sv = str(v)
-        bm, em = BEARER_ENV_RE.match(sv), ENV_PLACEHOLDER_RE.match(sv)
-        hdr_map[str(k)] = f"Bearer ${{{bm.group(1)}}}" if bm else (f"${{{em.group(1)}}}" if em else sv)
+    env_map = {str(k): (_normalize_placeholder_ref(str(v)) or str(v)) for k, v in (raw.get("env") or {}).items()}
+    hdr_map = {str(k): (_normalize_placeholder_ref(str(v), allow_bearer=True) or str(v)) for k, v in (raw.get("headers") or {}).items()}
     knob_only = not cmd and not url and any(k in raw for k in ("enabled", "disabled", "exposeTools"))
     timeout_val = raw.get("timeout") if raw.get("timeout") is not None else raw.get("timeoutSeconds")
     return NormalizedMcp(
@@ -1025,6 +1033,42 @@ def vscode_env(value: str) -> str:
     return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", r"${env:\1}", value)
 
 
+def _serialize_zed_mcp_entry(srv: NormalizedMcp, url: str | None, args: list[str], env_out: dict[str, str], hdr_out: dict[str, str]) -> dict[str, Any]:
+    if srv.url:
+        entry: dict[str, Any] = {"url": url}
+        if hdr_out:
+            entry["headers"] = hdr_out
+    else:
+        if srv.cwd:
+            raise UnrepresentableMcpServer("Zed cannot preserve an explicit MCP working directory")
+        cobj: dict[str, Any] = {"path": srv.command or "", "args": args}
+        if env_out:
+            cobj["env"] = env_out
+        entry = {"command": cobj}
+    if srv.disabled:
+        entry["disabled"] = True
+    return entry
+
+
+def _serialize_opencode_mcp_entry(srv: NormalizedMcp, url: str | None, args: list[str], env_out: dict[str, str], hdr_out: dict[str, str]) -> dict[str, Any]:
+    if srv.url:
+        entry: dict[str, Any] = {"type": "remote", "url": url, "enabled": not srv.disabled}
+        if hdr_out:
+            entry["headers"] = hdr_out
+        return entry
+    entry = {"type": "local", "command": ([srv.command] if srv.command else []) + args, "enabled": not srv.disabled}
+    if env_out:
+        entry["environment"] = env_out
+    if srv.cwd:
+        cwd = srv.cwd
+        if "${" in cwd or "{env:" in cwd or cwd.startswith("~") or (
+            srv.source_profile != "opencode" and not (Path(cwd).is_absolute() or PureWindowsPath(cwd).is_absolute())
+        ):
+            raise UnrepresentableMcpServer("OpenCode needs a verified MCP working-directory base")
+        entry["cwd"] = cwd
+    return entry
+
+
 def serialize_mcp_for_json_style(srv: NormalizedMcp, target_style: str, redact_secrets: bool) -> tuple[dict[str, Any], list[str]]:
     notes = [f"Excluded non-portable grants: {', '.join(sorted(srv.stripped_grants))}"] if srv.stripped_grants else []
     if srv.knob_only and target_style == "pi":
@@ -1041,25 +1085,21 @@ def serialize_mcp_for_json_style(srv: NormalizedMcp, target_style: str, redact_s
 
     env_out: dict[str, str] = {}
     for k, v in srv.env.items():
-        m = ENV_PLACEHOLDER_RE.match(v)
-        if m:
-            env_out[k] = f"${{env:{m.group(1)}}}" if vs else f"${{{m.group(1)}}}"
+        if ref := _normalize_placeholder_ref(v, vscode=vs):
+            env_out[k] = ref
         elif INPUT_PLACEHOLDER_RE.match(v):
             if not vs:
                 notes.append(f"VS Code ${{input:...}} in '{k}' requires rebinding on {target_style}")
             env_out[k] = v
         elif redact_secrets and is_secret_kv(k, v):
-            env_out[k] = f"${{env:{k}}}" if vs else f"${{{k}}}"
+            env_out[k] = _format_env_ref(k, vscode=vs)
         else:
             env_out[k] = v
 
     hdr_out: dict[str, str] = {}
     for k, v in srv.headers.items():
-        bm, em = BEARER_ENV_RE.match(v), ENV_PLACEHOLDER_RE.match(v)
-        if bm:
-            hdr_out[k] = f"Bearer ${{env:{bm.group(1)}}}" if vs else f"Bearer ${{{bm.group(1)}}}"
-        elif em:
-            hdr_out[k] = f"${{env:{em.group(1)}}}" if vs else f"${{{em.group(1)}}}"
+        if ref := _normalize_placeholder_ref(v, vscode=vs, allow_bearer=True):
+            hdr_out[k] = ref
         elif redact_secrets and "${input:" not in v:
             binding = srv.header_binding(k, v)
             hdr_out[k] = vscode_env(binding) if vs else binding
@@ -1070,42 +1110,10 @@ def serialize_mcp_for_json_style(srv: NormalizedMcp, target_style: str, redact_s
         raise UnrepresentableMcpServer(f"{target_style}: cannot preserve MCP tool allow/deny lists")
     if target_style == "antigravity" and srv.url and srv.transport == "sse":
         raise UnrepresentableMcpServer("antigravity does not support legacy HTTP+SSE transport; use Streamable HTTP or bridge via 'npx -y mcp-remote <url>'")
-
     if target_style == "zed":
-        if srv.url:
-            entry: dict[str, Any] = {"url": url}
-            if hdr_out:
-                entry["headers"] = hdr_out
-            if srv.disabled:
-                entry["disabled"] = True
-            return entry, notes
-        if srv.cwd:
-            raise UnrepresentableMcpServer("Zed cannot preserve an explicit MCP working directory")
-        cobj: dict[str, Any] = {"path": srv.command or "", "args": args}
-        if env_out:
-            cobj["env"] = env_out
-        entry = {"command": cobj}
-        if srv.disabled:
-            entry["disabled"] = True
-        return entry, notes
-
+        return _serialize_zed_mcp_entry(srv, url, args, env_out, hdr_out), notes
     if target_style == "opencode":
-        if srv.url:
-            e: dict[str, Any] = {"type": "remote", "url": url, "enabled": not srv.disabled}
-            if hdr_out:
-                e["headers"] = hdr_out
-            return e, notes
-        e = {"type": "local", "command": ([srv.command] if srv.command else []) + args, "enabled": not srv.disabled}
-        if env_out:
-            e["environment"] = env_out
-        if srv.cwd:
-            cwd = srv.cwd
-            if "${" in cwd or "{env:" in cwd or cwd.startswith("~") or (
-                srv.source_profile != "opencode" and not (Path(cwd).is_absolute() or PureWindowsPath(cwd).is_absolute())
-            ):
-                raise UnrepresentableMcpServer("OpenCode needs a verified MCP working-directory base")
-            e["cwd"] = cwd
-        return e, notes
+        return _serialize_opencode_mcp_entry(srv, url, args, env_out, hdr_out), notes
 
     entry: dict[str, Any] = {}
     if srv.url:
@@ -1357,453 +1365,303 @@ class ProfilePaths:
         return root
 
 
+_PRODUCT_ROOT_ENV_VARS: dict[str, str] = {
+    "claude-code": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME", "kimi-code": "KIMI_CODE_HOME",
+    "antigravity": "ANTIGRAVITY_SKILLS_DIR", "codebuddy": "CODEBUDDY_CONFIG_DIR",
+}
+
+_STATIC_PROFILE_SPECS: dict[str, dict[str, Any]] = {
+    "cursor": dict(
+        pdir=".cursor", udir=".cursor", pdoc="AGENTS.md", prules=True, urules=True,
+        pskills=True, uskills=True, pcmds=True, ucmds=True, pagents=True, uagents=True,
+        phooks="hooks.json", uhooks="hooks.json", pmcp="mcp.json", umcp="mcp.json",
+        legacy=[("instructions", "project", ".cursorrules")],
+        rule_glob_style="globs_mdc", rule_model_style="desc_mdc", rule_manual_style="manual_skill",
+    ),
+    "vscode": dict(
+        pdir=".github", udir=".copilot", pdoc=".github/copilot-instructions.md", prules="instructions",
+        pskills=True, uskills=True, pcmds="prompts", pagents=True, phooks=True,
+        pmcp=("ws", ".vscode/mcp.json"), pmcp_key="servers", pmcp_style="vscode",
+        legacy=[("skills", "project", ".agents/skills")], rule_glob_style="apply_to",
+    ),
+    "copilot-cli": dict(
+        pdir=".github", udir=".copilot", pdoc=".github/copilot-instructions.md", prules="instructions",
+        udoc="copilot-instructions.md", pskills=True, uskills=True, pagents=True, uagents=True,
+        phooks=True, umcp="mcp-config.json", umcp_style="copilot-cli",
+        legacy=[("skills", "project", ".agents/skills")], rule_glob_style="apply_to",
+    ),
+    "gemini-cli": dict(
+        pdir=".gemini", udir=".gemini", pdoc="GEMINI.md", udoc="GEMINI.md",
+        pskills=True, uskills=True, pcmds=True, ucmds=True, pagents=True, uagents=True,
+        phooks="settings.json", uhooks="settings.json", pmcp="settings.json", umcp="settings.json", mcp_style="gemini-cli",
+        legacy=[("skills", "user", ".agents/skills")], hooks_in_settings=True,
+    ),
+    "windsurf": dict(
+        pdir=".windsurf", udir=".codeium/windsurf", pdoc="AGENTS.md", prules=True, udoc="memories/global_rules.md",
+        pskills=True, uskills=True, pworkflows=True, uworkflows=True, umcp="mcp_config.json", umcp_style="windsurf",
+        legacy=[("instructions", "project", ".windsurfrules"), ("instructions", "project", ".devin/rules"), ("mcp", "project", ".devin/mcp_config.json")],
+        rule_glob_style="trigger_glob", rule_model_style="trigger_model",
+    ),
+    "kilocode": dict(
+        pdir=".kilo", udir=".kilo", pdoc="AGENTS.md", prules=True, urules=True, pskills=True, uskills=True,
+        pagents=True, uagents=True, pworkflows=True, uworkflows=True, pmcp="mcp.json", umcp="mcp.json",
+        legacy=[("skills", "project", ".kilocode/skills"), ("instructions", "project", ".kilocode/rules"), ("mcp", "project", ".kilocode/mcp.json")],
+    ),
+    "zed": dict(
+        pdir=".zed", udir=".config/zed", pdoc="AGENTS.md", udoc="AGENTS.md",
+        pskills=("ws", ".agents/skills"), uskills=("home", ".agents/skills"),
+        pmcp="settings.json", umcp="settings.json", mcp_key="context_servers", mcp_style="zed",
+    ),
+    "opencode": dict(
+        pdir=".opencode", udir=".config/opencode", pdoc="AGENTS.md", udoc="AGENTS.md",
+        pskills=True, uskills=True, pcmds=True, ucmds=True, pagents=True, uagents=True,
+        pmcp=("ws", "opencode.json"), umcp="opencode.json", mcp_key="mcp", mcp_style="opencode",
+        legacy=[("mcp", "project", ".opencode/opencode.json")],
+    ),
+    "kimi-code": dict(
+        pdir=".kimi-code", udir=".kimi-code", configured_udir=True, pdoc="AGENTS.md", udoc="AGENTS.md",
+        pskills=True, uskills=True, pmcp="mcp.json", umcp="mcp.json",
+        legacy=[("instructions", "user", ".kimi/AGENTS.md"), ("skills", "user", ".kimi/skills"), ("mcp", "user", ".kimi/mcp.json")],
+    ),
+    "qwen-code": dict(
+        pdir=".qwen", udir=".qwen", pdoc="QWEN.md", udoc="QWEN.md",
+        pskills=True, uskills=True, pcmds=True, ucmds=True, pagents=True, uagents=True,
+        pmcp="settings.json", umcp="settings.json", mcp_style="qwen-code",
+    ),
+    "pi": dict(
+        pdir=".pi", udir=".pi/agent", pdoc="AGENTS.md", udoc="AGENTS.md",
+        pskills=True, uskills=True, pcmds="prompts", ucmds="prompts",
+        pmcp="mcp.json", umcp="mcp.json", mcp_style="pi", rule_manual_style="manual_skill",
+    ),
+    "kiro": dict(
+        pdir=".kiro", udir=".kiro", pdoc="AGENTS.md", prules="steering", urules="steering",
+        pskills=True, uskills=True, pagents=True, uagents=True, phooks=True, pmcp="settings/mcp.json", umcp="settings/mcp.json",
+        rule_glob_style="kiro_filematch", rule_model_style="kiro_auto", rule_manual_style="kiro_manual",
+    ),
+    "junie": dict(
+        pdir=".junie", udir=".junie", pdoc=".junie/AGENTS.md", prules=True,
+        pskills=True, uskills=True, pagents=True, uagents=True, pmcp="mcp/mcp.json", umcp="mcp/mcp.json",
+        legacy=[("instructions", "project", "AGENTS.md"), ("instructions", "project", ".junie/guidelines.md")],
+    ),
+    "codebuddy": dict(
+        pdir=".codebuddy", udir=".codebuddy", configured_udir=True, pdoc="CODEBUDDY.md", prules=True,
+        udoc="CODEBUDDY.md", urules=True, pskills=True, uskills=True, pcmds=True, ucmds=True,
+        pagents=True, uagents=True, phooks="settings.json", uhooks="settings.json", pmcp=".mcp.json", umcp=".mcp.json",
+        legacy=[("instructions", "project", "AGENTS.md"), ("mcp", "project", ".mcp.json")],
+        rule_glob_style="globs_md", rule_model_style="desc_md", hooks_in_settings=True,
+    ),
+    "codebuddy-ide": dict(
+        pdir=".codebuddy", udir=".codebuddy", prules=True, urules=True, pskills=True, uskills=True,
+        pcmds=True, ucmds=True, pagents=True, uagents=True, pmcp="mcp.json", umcp="mcp.json",
+        rule_glob_style="globs_md", rule_model_style="desc_md",
+    ),
+    "qoder": dict(
+        pdir=".qoder", udir=".qoder", pdoc="AGENTS.md", prules=True, urules=True, pskills=True, uskills=True,
+        pcmds=True, ucmds=True, pagents=True, uagents=True, phooks="settings.json", uhooks="settings.json",
+        pmcp="settings.json", umcp="settings.json", rule_glob_style="globs_md", rule_model_style="desc_md", hooks_in_settings=True,
+    ),
+    "qoder-cn": dict(
+        pdir=".lingma", udir=".lingma", prules=True, urules=True, pskills=True, uskills=True,
+        pmcp="mcp.json", umcp="mcp.json", legacy=[("skills", "project", ".agents/skills")],
+        rule_glob_style="globs_md", rule_model_style="desc_md",
+    ),
+    "roo-code": dict(
+        pdir=".roo", udir=".roo", prules=True, urules=True, pskills=True, uskills=True, pmcp="mcp.json",
+        legacy=[("instructions", "project", ".roorules")],
+    ),
+    "augment-code": dict(
+        pdir=".augment", udir=".augment", prules=True, urules=True, pskills=True, uskills=True,
+        pcmds=True, ucmds=True, pagents=True, pmcp="settings.json", umcp="settings.json",
+        legacy=[("instructions", "project", ".augment-guidelines")], rule_glob_style="globs_md", user_rules_always_apply=True,
+    ),
+    "factory-droid": dict(
+        pdir=".factory", udir=".factory", pdoc="AGENTS.md", pskills=True, uskills=True, pcmds=True, ucmds=True,
+        pagents="droids", uagents="droids", phooks="hooks.json", uhooks="hooks.json", pmcp="mcp.json", umcp="mcp.json",
+        legacy=[("skills", "project", ".agents/skills"), ("skills", "user", ".agents/skills")],
+    ),
+    "continue": dict(pdir=".continue", prules=True, pcmds="prompts", rule_glob_style="globs_md", rule_model_style="desc_md"),
+    "amp": dict(
+        pdir=".agents", udir=".config/amp", pdoc="AGENTS.md", pskills=True, uskills=("home", ".config/agents/skills"),
+        umcp="settings.json", umcp_key="amp.mcpServers", legacy=[("skills", "project", ".claude/skills")],
+    ),
+    "goose": dict(pdir=".goose", udir=".config/goose", pdoc=".goosehints", udoc=".goosehints", pskills=True, legacy=[("skills", "project", ".agents/skills")]),
+    "devin": dict(pdir=".devin", udir=".config/devin", pdoc="AGENTS.md", udoc="AGENTS.md", prules=True, pskills=True, uskills=True, pmcp="mcp_config.json"),
+    "warp": dict(pdir=".agents", udir=".agents", pdoc="AGENTS.md", pskills=True, uskills=True, legacy=[("instructions", "project", "WARP.md")]),
+    "openhands": dict(pdir=".agents", udir=".openhands", pdoc="AGENTS.md", pskills=True, uskills=True, legacy=[("skills", "project", ".openhands/skills")]),
+    "aider": dict(pdoc="CONVENTIONS.md"),
+    "comate": dict(
+        pdir=".comate", udir=".comate", prules=True, urules=True, pskills=True, uskills=True,
+        pagents=True, uagents=True, rule_glob_style="globs_md", rule_model_style="desc_md",
+    ),
+    "minimax-code": dict(pdir=".minimax", udir=".minimax", pdoc="AGENTS.md", udoc="AGENTS.md", pskills=True, uskills=True, pmcp="mcp.json", umcp="mcp.json"),
+    "mistral-vibe": dict(
+        pdir=".vibe", udir=".vibe", pdoc="AGENTS.md", pskills=True, uskills=True, pagents=True, uagents=True,
+        pmcp="config.toml", umcp="config.toml", mcp_key="mcp_servers", mcp_style="codex_toml",
+        legacy=[("skills", "project", ".agents/skills")],
+    ),
+    "crush": dict(
+        pdir=".crush", udir=".config/crush", pdoc="AGENTS.md", pskills=True, uskills=True,
+        pmcp=("ws", "crush.json"), umcp="crush.json", mcp_key="mcp", mcp_style="opencode",
+        legacy=[("instructions", "project", "CRUSH.md"), ("mcp", "project", ".crush.json")],
+    ),
+    "forge": dict(pdir=".forge", udir=".forge", pdoc="AGENTS.md", pskills=True, uskills=True, pcmds=True, pagents=True),
+    "codely": dict(pdir=".codely-cli", udir=".codely-cli", pdoc="CODELY.md", pskills=True, uskills=True, pcmds=True, pagents=True, pmcp="mcp.json", umcp="mcp.json"),
+    "zcode": dict(pdir=".zcode", udir=".zcode", pdoc="AGENTS.md", prules=True, urules=True, pskills=True, uskills=True, pmcp="mcp.json", umcp="mcp.json"),
+}
+
+
+def _resolve_env_override_path(var: str, *, require_dir: bool = True) -> Path:
+    expanded = Path(os.environ[var]).expanduser()
+    label = "product directory" if require_dir else "file path"
+    if not expanded.is_absolute() or ".." in expanded.parts:
+        raise SafetyRefusalError("invalid_product_root", f"{var} must be an absolute {label}")
+    if require_dir:
+        physical = expanded.resolve(strict=False)
+        if physical == Path(physical.anchor) or (physical.exists() and not physical.is_dir()):
+            raise SafetyRefusalError("invalid_product_root", f"{var} must be an absolute product directory")
+    return expanded
+
+
+def _trae_user_mcp_path(home: Path, app_name: str) -> Path:
+    if sys.platform == "darwin":
+        return home / "Library/Application Support" / app_name / "User/mcp.json"
+    if os.name == "nt":
+        return home / "AppData/Roaming" / app_name / "User/mcp.json"
+    return home / ".config" / app_name / "User/mcp.json"
+
+
+def _trae_excluded_user_paths(dot_dir: str) -> tuple[tuple[str, str], ...]:
+    return (
+        (f"{dot_dir}/trae-jwt-token", "excluded_auth_token"),
+        (f"{dot_dir}/builtin_skills", "excluded_builtin_assets"),
+        (f"{dot_dir}/builtin", "excluded_builtin_assets"),
+        (f"{dot_dir}/hub_event_cache", "excluded_state_or_history_dir"),
+        (f"{dot_dir}/permission", "excluded_state_or_history_dir"),
+        (f"{dot_dir}/memory", "excluded_state_or_history_dir"),
+    )
+
+
+def _subpath(base: Path, spec: str | Path | tuple[str, str] | bool | None, default: str = "", *, ws: Path, home: Path) -> Path | None:
+    if spec is False or spec is None:
+        return None
+    if spec is True:
+        return base / default
+    if isinstance(spec, tuple):
+        anchor, rel = spec
+        return (ws if anchor == "ws" else home) / rel
+    return spec if isinstance(spec, Path) else (base / spec)
+
+
+def _make_profile_paths(
+    profile: str, ws: Path, home: Path, *,
+    pdir: str | None = None, udir: str | Path | None = None,
+    configured: Path | None = None, configured_udir: bool = False,
+    pdoc: str | Path | None = None, udoc: str | Path | None = None,
+    prules: Any = False, urules: Any = False, pskills: Any = False, uskills: Any = False,
+    pcmds: Any = False, ucmds: Any = False, pagents: Any = False, uagents: Any = False,
+    pworkflows: Any = False, uworkflows: Any = False, phooks: Any = False, uhooks: Any = False,
+    pmcp: Any = None, umcp: Any = None, mcp_key: str = "mcpServers", mcp_style: str = "mcpServers",
+    pmcp_key: str | None = None, pmcp_style: str | None = None,
+    umcp_key: str | None = None, umcp_style: str | None = None,
+    legacy: Iterable[tuple[str, str, str | Path]] = (),
+    **extra: Any,
+) -> ProfilePaths:
+    pbase = (ws / pdir) if pdir else ws
+    eff_udir = configured if (configured_udir and configured is not None) else udir
+    ubase = (eff_udir if isinstance(eff_udir, Path) else (home / eff_udir)) if eff_udir else home
+    sp = partial(_subpath, ws=ws, home=home)
+    norm_legacy = [(cat, sc, lp if isinstance(lp, Path) else ((ws if sc == "project" else home) / lp)) for cat, sc, lp in legacy]
+    return ProfilePaths(
+        profile,
+        proj_doc=sp(ws, pdoc), proj_rules=sp(pbase, prules, "rules"),
+        user_doc=sp(ubase, udoc), user_rules=sp(ubase, urules, "rules"),
+        proj_skills=sp(pbase, pskills, "skills"), user_skills=sp(ubase, uskills, "skills"),
+        proj_cmds=sp(pbase, pcmds, "commands"), user_cmds=sp(ubase, ucmds, "commands"),
+        proj_agents=sp(pbase, pagents, "agents"), user_agents=sp(ubase, uagents, "agents"),
+        proj_workflows=sp(pbase, pworkflows, "workflows"), user_workflows=sp(ubase, uworkflows, "workflows"),
+        proj_hooks=sp(pbase, phooks, "hooks"), user_hooks=sp(ubase, uhooks, "hooks"),
+        proj_mcp=sp(pbase, pmcp), proj_mcp_key=pmcp_key or mcp_key, proj_mcp_style=pmcp_style or mcp_style,
+        user_mcp=sp(ubase, umcp), user_mcp_key=umcp_key or mcp_key, user_mcp_style=umcp_style or mcp_style,
+        legacy=norm_legacy, user_product_root=configured, **extra,
+    )
+
+
 def get_profile_paths(profile: str, ws: Path, home: Path) -> ProfilePaths:
     p = resolve_profile(profile)
     use_env = home == Path.home().resolve()
-    overrides = {
-        "claude-code": "CLAUDE_CONFIG_DIR",
-        "codex": "CODEX_HOME", "kimi-code": "KIMI_CODE_HOME",
-        "antigravity": "ANTIGRAVITY_SKILLS_DIR", "codebuddy": "CODEBUDDY_CONFIG_DIR",
-    }
-    var = overrides.get(p)
-    configured = None
-    raw = os.environ.get(var) if (use_env and var) else None
-    if raw:
-        configured = Path(raw).expanduser()
-        if not configured.is_absolute() or ".." in configured.parts:
-            raise SafetyRefusalError("invalid_product_root", f"{var} must be an absolute product directory")
-        physical = configured.resolve(strict=False)
-        if physical == Path(physical.anchor) or (physical.exists() and not physical.is_dir()):
-            raise SafetyRefusalError("invalid_product_root", f"{var} must be an absolute product directory")
-    cchome = (configured if p == "claude-code" else None) or (home / ".claude")
-    claude_user_mcp = (cchome / ".claude.json") if (p == "claude-code" and configured) else (home / ".claude.json")
-    chome = (configured if p == "codex" else None) or (home / ".codex")
-    khome = (configured if p == "kimi-code" else None) or (home / ".kimi-code")
-    cbhome = (configured if p == "codebuddy" else None) or (home / ".codebuddy")
-    ag_sk = (configured if p == "antigravity" else None) or (home / ".gemini/config/skills")
-    cline_user_mcp = home / ".cline/data/settings/cline_mcp_settings.json"
-    if use_env and p == "cline" and os.environ.get("CLINE_MCP_SETTINGS_PATH"):
-        cm = Path(os.environ["CLINE_MCP_SETTINGS_PATH"]).expanduser()
-        if not cm.is_absolute() or ".." in cm.parts:
-            raise SafetyRefusalError("invalid_product_root", "CLINE_MCP_SETTINGS_PATH must be an absolute file path")
-        cline_user_mcp = cm
-    if sys.platform == "darwin":
-        trae_cn_mcp = home / "Library/Application Support/Trae CN/User/mcp.json"
-        trae_intl_mcp = home / "Library/Application Support/Trae/User/mcp.json"
-    elif os.name == "nt":
-        trae_cn_mcp = home / "AppData/Roaming/Trae CN/User/mcp.json"
-        trae_intl_mcp = home / "AppData/Roaming/Trae/User/mcp.json"
-    else:
-        trae_cn_mcp = home / ".config/Trae CN/User/mcp.json"
-        trae_intl_mcp = home / ".config/Trae/User/mcp.json"
+    var = _PRODUCT_ROOT_ENV_VARS.get(p)
+    configured = _resolve_env_override_path(var, require_dir=True) if (use_env and var and os.environ.get(var)) else None
+    mp = partial(_make_profile_paths, p, ws, home, configured=configured)
 
-    if p == "cursor":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", proj_rules=ws / ".cursor/rules", user_rules=home / ".cursor/rules",
-            proj_skills=ws / ".cursor/skills", user_skills=home / ".cursor/skills",
-            proj_cmds=ws / ".cursor/commands", user_cmds=home / ".cursor/commands",
-            proj_agents=ws / ".cursor/agents", user_agents=home / ".cursor/agents",
-            proj_hooks=ws / ".cursor/hooks.json", user_hooks=home / ".cursor/hooks.json",
-            proj_mcp=ws / ".cursor/mcp.json", user_mcp=home / ".cursor/mcp.json",
-            legacy=[("instructions", "project", ws / ".cursorrules")],
-            rule_glob_style="globs_mdc", rule_model_style="desc_mdc", rule_manual_style="manual_skill",
-        )
-    elif p == "claude-code":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "CLAUDE.md", proj_rules=ws / ".claude/rules",
-            user_doc=cchome / "CLAUDE.md", user_rules=cchome / "rules",
-            proj_skills=ws / ".claude/skills", user_skills=cchome / "skills",
-            proj_cmds=ws / ".claude/commands", user_cmds=cchome / "commands",
-            proj_agents=ws / ".claude/agents", user_agents=cchome / "agents",
-            proj_hooks=ws / ".claude/settings.json", user_hooks=cchome / "settings.json",
-            proj_mcp=ws / ".mcp.json", proj_mcp_style="claude-code",
-            user_mcp=claude_user_mcp, user_mcp_style="claude-code",
-            user_memory=cchome / "memory",
-            legacy=[("instructions", "project", ws / ".claude/CLAUDE.md"), ("instructions", "project", ws / "CLAUDE.local.md")],
+    if spec := _STATIC_PROFILE_SPECS.get(p):
+        return mp(**spec)
+    if p == "claude-code":
+        cchome = configured or (home / ".claude")
+        return mp(
+            pdir=".claude", udir=cchome, pdoc="CLAUDE.md", prules=True, udoc="CLAUDE.md", urules=True,
+            pskills=True, uskills=True, pcmds=True, ucmds=True, pagents=True, uagents=True,
+            phooks="settings.json", uhooks="settings.json",
+            pmcp=("ws", ".mcp.json"), umcp=(cchome / ".claude.json") if configured else (home / ".claude.json"),
+            mcp_style="claude-code", user_memory=cchome / "memory",
+            legacy=[("instructions", "project", ".claude/CLAUDE.md"), ("instructions", "project", "CLAUDE.local.md")],
             rule_glob_style="paths", rule_manual_style="manual_skill", hooks_in_settings=True,
         )
-    elif p == "codex":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", user_doc=chome / "AGENTS.md",
-            proj_skills=ws / ".agents/skills", user_skills=home / ".agents/skills",
-            user_cmds=chome / "prompts",
-            proj_agents=ws / ".codex/agents", user_agents=chome / "agents",
-            proj_hooks=ws / ".codex/hooks.json", user_hooks=chome / "hooks.json",
-            proj_mcp=ws / ".codex/config.toml", proj_mcp_key="mcp_servers", proj_mcp_style="codex_toml",
-            user_mcp=chome / "config.toml", user_mcp_key="mcp_servers", user_mcp_style="codex_toml",
-            legacy=[("skills", "project", ws / ".codex/skills"), ("skills", "user", chome / "skills")],
+    if p == "codex":
+        chome = configured or (home / ".codex")
+        return mp(
+            pdir=".codex", udir=chome, pdoc="AGENTS.md", udoc="AGENTS.md",
+            pskills=("ws", ".agents/skills"), uskills=("home", ".agents/skills"), ucmds="prompts",
+            pagents=True, uagents=True, phooks="hooks.json", uhooks="hooks.json",
+            pmcp="config.toml", umcp="config.toml", mcp_key="mcp_servers", mcp_style="codex_toml",
+            legacy=[("skills", "project", ".codex/skills"), ("skills", "user", chome / "skills")],
             skip_hidden_skills=True,
         )
-    elif p == "vscode":
-        paths = ProfilePaths(
-            p, proj_doc=ws / ".github/copilot-instructions.md", proj_rules=ws / ".github/instructions",
-            proj_skills=ws / ".github/skills", user_skills=home / ".copilot/skills",
-            proj_cmds=ws / ".github/prompts", proj_agents=ws / ".github/agents",
-            proj_hooks=ws / ".github/hooks",
-            proj_mcp=ws / ".vscode/mcp.json", proj_mcp_key="servers", proj_mcp_style="vscode",
-            legacy=[("skills", "project", ws / ".agents/skills")],
-            rule_glob_style="apply_to",
-        )
-    elif p == "copilot-cli":
-        paths = ProfilePaths(
-            p, proj_doc=ws / ".github/copilot-instructions.md", proj_rules=ws / ".github/instructions",
-            user_doc=home / ".copilot/copilot-instructions.md",
-            proj_skills=ws / ".github/skills", user_skills=home / ".copilot/skills",
-            proj_agents=ws / ".github/agents", user_agents=home / ".copilot/agents",
-            proj_hooks=ws / ".github/hooks",
-            user_mcp=home / ".copilot/mcp-config.json", user_mcp_style="copilot-cli",
-            legacy=[("skills", "project", ws / ".agents/skills")],
-            rule_glob_style="apply_to",
-        )
-    elif p == "gemini-cli":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "GEMINI.md", user_doc=home / ".gemini/GEMINI.md",
-            proj_skills=ws / ".gemini/skills", user_skills=home / ".gemini/skills",
-            proj_cmds=ws / ".gemini/commands", user_cmds=home / ".gemini/commands",
-            proj_agents=ws / ".gemini/agents", user_agents=home / ".gemini/agents",
-            proj_hooks=ws / ".gemini/settings.json", user_hooks=home / ".gemini/settings.json",
-            proj_mcp=ws / ".gemini/settings.json", proj_mcp_style="gemini-cli",
-            user_mcp=home / ".gemini/settings.json", user_mcp_style="gemini-cli",
-            legacy=[("skills", "user", home / ".agents/skills")],
-            hooks_in_settings=True,
-        )
-    elif p == "antigravity":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", proj_rules=ws / ".agents/rules",
-            user_doc=home / ".gemini/config/AGENTS.md", user_rules=home / ".gemini/config/rules",
-            proj_skills=ws / ".agents/skills", user_skills=ag_sk,
-            proj_agents=ws / ".agents/agents", user_agents=home / ".gemini/config/agents",
-            proj_workflows=ws / ".agents/workflows", user_workflows=home / ".gemini/config/workflows",
-            proj_hooks=ws / ".agents/hooks.json", user_hooks=home / ".gemini/config/hooks.json",
-            proj_mcp=ws / ".agents/mcp_config.json", proj_mcp_style="antigravity",
-            user_mcp=home / ".gemini/config/mcp_config.json", user_mcp_style="antigravity",
+    if p == "antigravity":
+        return mp(
+            pdir=".agents", udir=".gemini/config", pdoc="AGENTS.md", prules=True, udoc="AGENTS.md", urules=True,
+            pskills=True, uskills=configured or (home / ".gemini/config/skills"),
+            pagents=True, uagents=True, pworkflows=True, uworkflows=True, phooks="hooks.json", uhooks="hooks.json",
+            pmcp="mcp_config.json", umcp="mcp_config.json", mcp_style="antigravity",
             legacy=[
-                ("instructions", "project", ws / "GEMINI.md"),
-                ("instructions", "project", ws / ".agents/AGENTS.md"),
-                ("instructions", "project", ws / ".agents/GEMINI.md"),
-                ("instructions", "project", ws / ".agent/rules"),
-                ("instructions", "user", home / ".gemini/config/GEMINI.md"),
-                ("instructions", "user", home / ".gemini/AGENTS.md"),
-                ("instructions", "user", home / ".gemini/GEMINI.md"),
-                ("skills", "project", ws / ".agent/skills"),
-                ("skills", "project", ws / "_agents/skills"),
-                ("skills", "project", ws / "_agent/skills"),
-                ("skills", "user", home / ".gemini/antigravity/skills"),
-                ("skills", "user", home / ".gemini/antigravity-cli/skills"),
-                ("skills", "user", home / ".gemini/skills"),
-                ("workflows", "project", ws / ".agent/workflows"),
-                ("mcp", "user", home / ".gemini/antigravity/mcp_config.json"),
+                ("instructions", "project", "GEMINI.md"), ("instructions", "project", ".agents/AGENTS.md"),
+                ("instructions", "project", ".agents/GEMINI.md"), ("instructions", "project", ".agent/rules"),
+                ("instructions", "user", ".gemini/config/GEMINI.md"), ("instructions", "user", ".gemini/AGENTS.md"),
+                ("instructions", "user", ".gemini/GEMINI.md"), ("skills", "project", ".agent/skills"),
+                ("skills", "project", "_agents/skills"), ("skills", "project", "_agent/skills"),
+                ("skills", "user", ".gemini/antigravity/skills"), ("skills", "user", ".gemini/antigravity-cli/skills"),
+                ("skills", "user", ".gemini/skills"), ("workflows", "project", ".agent/workflows"),
+                ("mcp", "user", ".gemini/antigravity/mcp_config.json"),
             ],
             rule_glob_style="trigger_glob", rule_model_style="trigger_model", rule_manual_style="trigger_manual",
         )
-    elif p == "windsurf":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", proj_rules=ws / ".windsurf/rules",
-            user_doc=home / ".codeium/windsurf/memories/global_rules.md",
-            proj_skills=ws / ".windsurf/skills", user_skills=home / ".codeium/windsurf/skills",
-            proj_workflows=ws / ".windsurf/workflows", user_workflows=home / ".codeium/windsurf/workflows",
-            user_mcp=home / ".codeium/windsurf/mcp_config.json", user_mcp_style="windsurf",
-            legacy=[
-                ("instructions", "project", ws / ".windsurfrules"),
-                ("instructions", "project", ws / ".devin/rules"),
-                ("mcp", "project", ws / ".devin/mcp_config.json"),
-            ],
-            rule_glob_style="trigger_glob", rule_model_style="trigger_model",
+    if p == "cline":
+        cline_umcp = (
+            _resolve_env_override_path("CLINE_MCP_SETTINGS_PATH", require_dir=False)
+            if (use_env and os.environ.get("CLINE_MCP_SETTINGS_PATH"))
+            else (home / ".cline/data/settings/cline_mcp_settings.json")
         )
-    elif p == "cline":
-        cline_has_legacy_rules = (ws / ".clinerules").exists() or (ws / ".clinerules").is_symlink()
-        cline_proj_rules = (ws / ".clinerules") if cline_has_legacy_rules else (ws / ".cline/rules")
-        cline_alt_rules = (ws / ".cline/rules") if cline_has_legacy_rules else (ws / ".clinerules")
-        paths = ProfilePaths(
-            p, proj_rules=cline_proj_rules, user_rules=home / ".cline/rules",
-            proj_skills=ws / ".cline/skills", user_skills=home / ".cline/skills",
-            proj_workflows=ws / ".cline/workflows", user_workflows=home / ".cline/workflows",
-            proj_hooks=ws / ".cline/hooks", user_hooks=home / ".cline/hooks",
-            user_mcp=cline_user_mcp, user_mcp_style="cline",
-            legacy=[
-                ("instructions", "project", cline_alt_rules),
-                ("workflows", "project", ws / ".clinerules/workflows"),
-                ("hooks", "project", ws / ".clinerules/hooks"),
-                ("skills", "project", ws / ".agents/skills"),
-            ],
+        has_legacy = (ws / ".clinerules").exists() or (ws / ".clinerules").is_symlink()
+        pr, alt = ((ws / ".clinerules"), (ws / ".cline/rules")) if has_legacy else ((ws / ".cline/rules"), (ws / ".clinerules"))
+        return mp(
+            pdir=".cline", udir=".cline", prules=pr, urules=True, pskills=True, uskills=True,
+            pworkflows=True, uworkflows=True, phooks=True, uhooks=True, umcp=cline_umcp, umcp_style="cline",
+            legacy=[("instructions", "project", alt), ("workflows", "project", ".clinerules/workflows"), ("hooks", "project", ".clinerules/hooks"), ("skills", "project", ".agents/skills")],
         )
-    elif p == "kilocode":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", proj_rules=ws / ".kilo/rules", user_rules=home / ".kilo/rules",
-            proj_skills=ws / ".kilo/skills", user_skills=home / ".kilo/skills",
-            proj_agents=ws / ".kilo/agents", user_agents=home / ".kilo/agents",
-            proj_workflows=ws / ".kilo/workflows", user_workflows=home / ".kilo/workflows",
-            proj_mcp=ws / ".kilo/mcp.json", user_mcp=home / ".kilo/mcp.json",
-            legacy=[("skills", "project", ws / ".kilocode/skills"), ("instructions", "project", ws / ".kilocode/rules"), ("mcp", "project", ws / ".kilocode/mcp.json")],
+    if p in ("trae-cn", "trae"):
+        user_dot = ".trae-cn" if p == "trae-cn" else ".trae"
+        app_name = "Trae CN" if p == "trae-cn" else "Trae"
+        extra_legacy = (
+            [("instructions", "user", ".trae/user_rules.md"), ("instructions", "user", ".trae/user_rules"), ("hooks", "user", ".trae/hooks.json")]
+            if p == "trae-cn" else [("instructions", "user", ".trae/user_rules")]
         )
-    elif p == "zed":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", user_doc=home / ".config/zed/AGENTS.md",
-            proj_skills=ws / ".agents/skills", user_skills=home / ".agents/skills",
-            proj_mcp=ws / ".zed/settings.json", proj_mcp_key="context_servers", proj_mcp_style="zed",
-            user_mcp=home / ".config/zed/settings.json", user_mcp_key="context_servers", user_mcp_style="zed",
+        return mp(
+            pdir=".trae", udir=user_dot, prules=True, udoc="user_rules.md", urules=True,
+            pskills=True, uskills=True, pcmds=True, ucmds=True, pagents=True, uagents=True,
+            phooks="hooks.json", uhooks="hooks.json", pmcp="mcp.json", umcp=_trae_user_mcp_path(home, app_name),
+            legacy=[("skills", "project", ".agents/skills"), *extra_legacy],
+            rule_glob_style="globs_md", rule_model_style="desc_md", excluded_user_paths=_trae_excluded_user_paths(user_dot),
         )
-    elif p == "opencode":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", user_doc=home / ".config/opencode/AGENTS.md",
-            proj_skills=ws / ".opencode/skills", user_skills=home / ".config/opencode/skills",
-            proj_cmds=ws / ".opencode/commands", user_cmds=home / ".config/opencode/commands",
-            proj_agents=ws / ".opencode/agents", user_agents=home / ".config/opencode/agents",
-            proj_mcp=ws / "opencode.json", proj_mcp_key="mcp", proj_mcp_style="opencode",
-            user_mcp=home / ".config/opencode/opencode.json", user_mcp_key="mcp", user_mcp_style="opencode",
-            legacy=[("mcp", "project", ws / ".opencode/opencode.json")],
-        )
-    elif p == "kimi-code":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", user_doc=khome / "AGENTS.md",
-            proj_skills=ws / ".kimi-code/skills", user_skills=khome / "skills",
-            proj_mcp=ws / ".kimi-code/mcp.json", user_mcp=khome / "mcp.json",
-            legacy=[("instructions", "user", home / ".kimi/AGENTS.md"), ("skills", "user", home / ".kimi/skills"), ("mcp", "user", home / ".kimi/mcp.json")],
-        )
-    elif p == "qwen-code":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "QWEN.md", user_doc=home / ".qwen/QWEN.md",
-            proj_skills=ws / ".qwen/skills", user_skills=home / ".qwen/skills",
-            proj_cmds=ws / ".qwen/commands", user_cmds=home / ".qwen/commands",
-            proj_agents=ws / ".qwen/agents", user_agents=home / ".qwen/agents",
-            proj_mcp=ws / ".qwen/settings.json", proj_mcp_style="qwen-code",
-            user_mcp=home / ".qwen/settings.json", user_mcp_style="qwen-code",
-        )
-    elif p == "pi":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", user_doc=home / ".pi/agent/AGENTS.md",
-            proj_skills=ws / ".pi/skills", user_skills=home / ".pi/agent/skills",
-            proj_cmds=ws / ".pi/prompts", user_cmds=home / ".pi/agent/prompts",
-            proj_mcp=ws / ".pi/mcp.json", proj_mcp_style="pi",
-            user_mcp=home / ".pi/agent/mcp.json", user_mcp_style="pi",
-            rule_manual_style="manual_skill",
-        )
-    elif p == "trae-cn":
-        paths = ProfilePaths(
-            p, proj_rules=ws / ".trae/rules",
-            user_doc=home / ".trae-cn/user_rules.md", user_rules=home / ".trae-cn/rules",
-            proj_skills=ws / ".trae/skills", user_skills=home / ".trae-cn/skills",
-            proj_cmds=ws / ".trae/commands", user_cmds=home / ".trae-cn/commands",
-            proj_agents=ws / ".trae/agents", user_agents=home / ".trae-cn/agents",
-            proj_hooks=ws / ".trae/hooks.json", user_hooks=home / ".trae-cn/hooks.json",
-            proj_mcp=ws / ".trae/mcp.json", user_mcp=trae_cn_mcp,
-            legacy=[
-                ("skills", "project", ws / ".agents/skills"),
-                ("instructions", "user", home / ".trae/user_rules.md"),
-                ("instructions", "user", home / ".trae/user_rules"),
-                ("hooks", "user", home / ".trae/hooks.json"),
-            ],
-            rule_glob_style="globs_md", rule_model_style="desc_md",
-            excluded_user_paths=(
-                (".trae-cn/trae-jwt-token", "excluded_auth_token"),
-                (".trae-cn/builtin_skills", "excluded_builtin_assets"),
-                (".trae-cn/builtin", "excluded_builtin_assets"),
-                (".trae-cn/hub_event_cache", "excluded_state_or_history_dir"),
-                (".trae-cn/permission", "excluded_state_or_history_dir"),
-                (".trae-cn/memory", "excluded_state_or_history_dir"),
-            ),
-        )
-    elif p == "trae":
-        paths = ProfilePaths(
-            p, proj_rules=ws / ".trae/rules",
-            user_doc=home / ".trae/user_rules.md", user_rules=home / ".trae/rules",
-            proj_skills=ws / ".trae/skills", user_skills=home / ".trae/skills",
-            proj_cmds=ws / ".trae/commands", user_cmds=home / ".trae/commands",
-            proj_agents=ws / ".trae/agents", user_agents=home / ".trae/agents",
-            proj_hooks=ws / ".trae/hooks.json", user_hooks=home / ".trae/hooks.json",
-            proj_mcp=ws / ".trae/mcp.json", user_mcp=trae_intl_mcp,
-            legacy=[
-                ("skills", "project", ws / ".agents/skills"),
-                ("instructions", "user", home / ".trae/user_rules"),
-            ],
-            rule_glob_style="globs_md", rule_model_style="desc_md",
-            excluded_user_paths=(
-                (".trae/trae-jwt-token", "excluded_auth_token"),
-                (".trae/builtin_skills", "excluded_builtin_assets"),
-                (".trae/builtin", "excluded_builtin_assets"),
-                (".trae/hub_event_cache", "excluded_state_or_history_dir"),
-                (".trae/permission", "excluded_state_or_history_dir"),
-                (".trae/memory", "excluded_state_or_history_dir"),
-            ),
-        )
-    elif p == "kiro":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", proj_rules=ws / ".kiro/steering",
-            user_rules=home / ".kiro/steering",
-            proj_skills=ws / ".kiro/skills", user_skills=home / ".kiro/skills",
-            proj_agents=ws / ".kiro/agents", user_agents=home / ".kiro/agents",
-            proj_hooks=ws / ".kiro/hooks",
-            proj_mcp=ws / ".kiro/settings/mcp.json", user_mcp=home / ".kiro/settings/mcp.json",
-            rule_glob_style="kiro_filematch", rule_model_style="kiro_auto", rule_manual_style="kiro_manual",
-        )
-    elif p == "junie":
-        paths = ProfilePaths(
-            p, proj_doc=ws / ".junie/AGENTS.md", proj_rules=ws / ".junie/rules",
-            proj_skills=ws / ".junie/skills", user_skills=home / ".junie/skills",
-            proj_agents=ws / ".junie/agents", user_agents=home / ".junie/agents",
-            proj_mcp=ws / ".junie/mcp/mcp.json", user_mcp=home / ".junie/mcp/mcp.json",
-            legacy=[("instructions", "project", ws / "AGENTS.md"), ("instructions", "project", ws / ".junie/guidelines.md")],
-        )
-    elif p == "codebuddy":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "CODEBUDDY.md", proj_rules=ws / ".codebuddy/rules",
-            user_doc=cbhome / "CODEBUDDY.md", user_rules=cbhome / "rules",
-            proj_skills=ws / ".codebuddy/skills", user_skills=cbhome / "skills",
-            proj_cmds=ws / ".codebuddy/commands", user_cmds=cbhome / "commands",
-            proj_agents=ws / ".codebuddy/agents", user_agents=cbhome / "agents",
-            proj_hooks=ws / ".codebuddy/settings.json", user_hooks=cbhome / "settings.json",
-            proj_mcp=ws / ".codebuddy/.mcp.json", user_mcp=cbhome / ".mcp.json",
-            legacy=[("instructions", "project", ws / "AGENTS.md"), ("mcp", "project", ws / ".mcp.json")],
-            rule_glob_style="globs_md", rule_model_style="desc_md", hooks_in_settings=True,
-        )
-    elif p == "codebuddy-ide":
-        paths = ProfilePaths(
-            p, proj_rules=ws / ".codebuddy/rules", user_rules=home / ".codebuddy/rules",
-            proj_skills=ws / ".codebuddy/skills", user_skills=home / ".codebuddy/skills",
-            proj_cmds=ws / ".codebuddy/commands", user_cmds=home / ".codebuddy/commands",
-            proj_agents=ws / ".codebuddy/agents", user_agents=home / ".codebuddy/agents",
-            proj_mcp=ws / ".codebuddy/mcp.json", user_mcp=home / ".codebuddy/mcp.json",
-            rule_glob_style="globs_md", rule_model_style="desc_md",
-        )
-    elif p == "qoder":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", proj_rules=ws / ".qoder/rules", user_rules=home / ".qoder/rules",
-            proj_skills=ws / ".qoder/skills", user_skills=home / ".qoder/skills",
-            proj_cmds=ws / ".qoder/commands", user_cmds=home / ".qoder/commands",
-            proj_agents=ws / ".qoder/agents", user_agents=home / ".qoder/agents",
-            proj_hooks=ws / ".qoder/settings.json", user_hooks=home / ".qoder/settings.json",
-            proj_mcp=ws / ".qoder/settings.json", user_mcp=home / ".qoder/settings.json",
-            rule_glob_style="globs_md", rule_model_style="desc_md", hooks_in_settings=True,
-        )
-    elif p == "qoder-cn":
-        paths = ProfilePaths(
-            p, proj_rules=ws / ".lingma/rules", user_rules=home / ".lingma/rules",
-            proj_skills=ws / ".lingma/skills", user_skills=home / ".lingma/skills",
-            proj_mcp=ws / ".lingma/mcp.json", user_mcp=home / ".lingma/mcp.json",
-            legacy=[("skills", "project", ws / ".agents/skills")],
-            rule_glob_style="globs_md", rule_model_style="desc_md",
-        )
-    elif p == "roo-code":
-        paths = ProfilePaths(
-            p, proj_rules=ws / ".roo/rules", user_rules=home / ".roo/rules",
-            proj_skills=ws / ".roo/skills", user_skills=home / ".roo/skills",
-            proj_mcp=ws / ".roo/mcp.json",
-            legacy=[("instructions", "project", ws / ".roorules")],
-        )
-    elif p == "augment-code":
-        paths = ProfilePaths(
-            p, proj_rules=ws / ".augment/rules", user_rules=home / ".augment/rules",
-            proj_skills=ws / ".augment/skills", user_skills=home / ".augment/skills",
-            proj_cmds=ws / ".augment/commands", user_cmds=home / ".augment/commands",
-            proj_agents=ws / ".augment/agents",
-            proj_mcp=ws / ".augment/settings.json", user_mcp=home / ".augment/settings.json",
-            legacy=[("instructions", "project", ws / ".augment-guidelines")],
-            rule_glob_style="globs_md", user_rules_always_apply=True,
-        )
-    elif p == "factory-droid":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md",
-            proj_skills=ws / ".factory/skills", user_skills=home / ".factory/skills",
-            proj_cmds=ws / ".factory/commands", user_cmds=home / ".factory/commands",
-            proj_agents=ws / ".factory/droids", user_agents=home / ".factory/droids",
-            proj_hooks=ws / ".factory/hooks.json", user_hooks=home / ".factory/hooks.json",
-            proj_mcp=ws / ".factory/mcp.json", user_mcp=home / ".factory/mcp.json",
-            legacy=[("skills", "project", ws / ".agents/skills"), ("skills", "user", home / ".agents/skills")],
-        )
-    elif p == "continue":
-        paths = ProfilePaths(
-            p, proj_rules=ws / ".continue/rules", proj_cmds=ws / ".continue/prompts",
-            rule_glob_style="globs_md", rule_model_style="desc_md",
-        )
-    elif p == "amp":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", proj_skills=ws / ".agents/skills",
-            user_skills=home / ".config/agents/skills",
-            user_mcp=home / ".config/amp/settings.json", user_mcp_key="amp.mcpServers",
-            legacy=[("skills", "project", ws / ".claude/skills")],
-        )
-    elif p == "goose":
-        paths = ProfilePaths(
-            p, proj_doc=ws / ".goosehints", user_doc=home / ".config/goose/.goosehints",
-            proj_skills=ws / ".goose/skills",
-            legacy=[("skills", "project", ws / ".agents/skills")],
-        )
-    elif p == "devin":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", user_doc=home / ".config/devin/AGENTS.md",
-            proj_rules=ws / ".devin/rules", proj_skills=ws / ".devin/skills",
-            user_skills=home / ".config/devin/skills", proj_mcp=ws / ".devin/mcp_config.json",
-        )
-    elif p == "warp":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", proj_skills=ws / ".agents/skills",
-            user_skills=home / ".agents/skills",
-            legacy=[("instructions", "project", ws / "WARP.md")],
-        )
-    elif p == "openhands":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", proj_skills=ws / ".agents/skills",
-            user_skills=home / ".openhands/skills",
-            legacy=[("skills", "project", ws / ".openhands/skills")],
-        )
-    elif p == "aider":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "CONVENTIONS.md",
-        )
-    elif p == "comate":
-        paths = ProfilePaths(
-            p, proj_rules=ws / ".comate/rules", user_rules=home / ".comate/rules",
-            proj_skills=ws / ".comate/skills", user_skills=home / ".comate/skills",
-            proj_agents=ws / ".comate/agents", user_agents=home / ".comate/agents",
-            rule_glob_style="globs_md", rule_model_style="desc_md",
-        )
-    elif p == "minimax-code":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", user_doc=home / ".minimax/AGENTS.md",
-            proj_skills=ws / ".minimax/skills", user_skills=home / ".minimax/skills",
-            proj_mcp=ws / ".minimax/mcp.json", user_mcp=home / ".minimax/mcp.json",
-        )
-    elif p == "mistral-vibe":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", proj_skills=ws / ".vibe/skills",
-            user_skills=home / ".vibe/skills", proj_agents=ws / ".vibe/agents",
-            user_agents=home / ".vibe/agents",
-            proj_mcp=ws / ".vibe/config.toml", proj_mcp_key="mcp_servers", proj_mcp_style="codex_toml",
-            user_mcp=home / ".vibe/config.toml", user_mcp_key="mcp_servers", user_mcp_style="codex_toml",
-            legacy=[("skills", "project", ws / ".agents/skills")],
-        )
-    elif p == "crush":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", proj_skills=ws / ".crush/skills",
-            user_skills=home / ".config/crush/skills",
-            proj_mcp=ws / "crush.json", proj_mcp_key="mcp", proj_mcp_style="opencode",
-            user_mcp=home / ".config/crush/crush.json", user_mcp_key="mcp", user_mcp_style="opencode",
-            legacy=[("instructions", "project", ws / "CRUSH.md"), ("mcp", "project", ws / ".crush.json")],
-        )
-    elif p == "forge":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", proj_skills=ws / ".forge/skills",
-            user_skills=home / ".forge/skills", proj_cmds=ws / ".forge/commands",
-            proj_agents=ws / ".forge/agents",
-        )
-    elif p == "codely":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "CODELY.md", proj_skills=ws / ".codely-cli/skills",
-            user_skills=home / ".codely-cli/skills", proj_cmds=ws / ".codely-cli/commands",
-            proj_agents=ws / ".codely-cli/agents",
-            proj_mcp=ws / ".codely-cli/mcp.json", user_mcp=home / ".codely-cli/mcp.json",
-        )
-    elif p == "zcode":
-        paths = ProfilePaths(
-            p, proj_doc=ws / "AGENTS.md", proj_rules=ws / ".zcode/rules",
-            user_rules=home / ".zcode/rules", proj_skills=ws / ".zcode/skills",
-            user_skills=home / ".zcode/skills",
-            proj_mcp=ws / ".zcode/mcp.json", user_mcp=home / ".zcode/mcp.json",
-        )
-    else:
-        raise KeyError(p)
-    paths.user_product_root = configured
-    return paths
+    raise KeyError(p)
 
 
 def configured_product_roots(profiles: Iterable[str], ws: Path, home: Path) -> tuple[Path, ...]:
@@ -1919,7 +1777,7 @@ def parse_rule_files(path: Path, scope: str, profile: str, *, native_rule: bool 
             bname = bname[: -len(suf)]
             break
     slug = slugify(bname)
-    is_override = (path.name == "AGENTS.override.md")
+    is_override = path.name == "AGENTS.override.md"
     root_names = {
         "AGENTS.md", "AGENTS.override.md", "CLAUDE.md", "CLAUDE.local.md", "GEMINI.md",
         "QWEN.md", "CODEBUDDY.md", "guidelines.md", "copilot-instructions.md",
@@ -1933,8 +1791,7 @@ def parse_rule_files(path: Path, scope: str, profile: str, *, native_rule: bool 
         base_id = slugify(f"{scope}-{path.name}")
 
         def root_rule(rule_id: str, body: str) -> DiscoveredRule:
-            return DiscoveredRule(rule_id, scope, "always_on", body, source_path=path,
-                                  source_profile=profile, is_override=is_override)
+            return DiscoveredRule(rule_id, scope, "always_on", body, source_path=path, source_profile=profile, is_override=is_override)
 
         sections: list[DiscoveredRule] = []
         outside_parts: list[str] = []
@@ -1946,45 +1803,36 @@ def parse_rule_files(path: Path, scope: str, profile: str, *, native_rule: bool 
         if not sections:
             return [root_rule(base_id, text)]
         outside_parts.append(text[end:])
-        outside = "".join(outside_parts).strip()
-        if outside:
+        if outside := "".join(outside_parts).strip():
             sections.insert(0, root_rule(base_id, outside + "\n"))
         return sections
 
     meta, body = parse_frontmatter(text)
     if not meta and not text.startswith("---"):
         return [DiscoveredRule(slug, scope, "always_on", text, source_path=path, source_profile=profile)]
+    eff_body = body if body.strip() else text
+
+    def _single_rule(kind: str, globs: list[str] | None = None, desc: str = "") -> list[DiscoveredRule]:
+        return [DiscoveredRule(slug, scope, kind, eff_body, globs=globs or [], description=desc, source_path=path, source_profile=profile)]
+
     if claude_rule:
         globs = split_globs(meta.get("paths"))
-        kind = "glob_scoped" if globs else "always_on"
-        return [DiscoveredRule(slug, scope, kind, body if body.strip() else text, globs=globs,
-                               source_path=path, source_profile=profile)]
+        return _single_rule("glob_scoped" if globs else "always_on", globs=globs)
     if profile == "kiro" and native_rule:
         inc = str(meta.get("inclusion") or "").strip().lower()
         fpat = split_globs(meta.get("fileMatchPattern"))
         kdesc = str(meta.get("description") or "").strip()
         if inc == "filematch" and fpat:
-            return [DiscoveredRule(slug, scope, "glob_scoped", body if body.strip() else text, globs=fpat, description=kdesc, source_path=path, source_profile=profile)]
-        if inc == "auto":
-            return [DiscoveredRule(slug, scope, "model_selected", body if body.strip() else text, description=kdesc, source_path=path, source_profile=profile)]
-        if inc == "manual":
-            return [DiscoveredRule(slug, scope, "manual", body if body.strip() else text, description=kdesc, source_path=path, source_profile=profile)]
-        if inc == "always":
-            return [DiscoveredRule(slug, scope, "always_on", body if body.strip() else text, description=kdesc, source_path=path, source_profile=profile)]
+            return _single_rule("glob_scoped", globs=fpat, desc=kdesc)
+        if inc in ("auto", "manual", "always"):
+            return _single_rule({"auto": "model_selected", "manual": "manual", "always": "always_on"}[inc], desc=kdesc)
     always = meta.get("alwaysApply") is True or str(meta.get("trigger", "")).lower() == "always_on"
     globs = split_globs(meta.get("globs") or meta.get("glob") or meta.get("paths") or meta.get("applyTo"))
     desc = str(meta.get("description") or "").strip()
     trigger = str(meta.get("trigger", "")).lower()
     if profile == "antigravity" and native_rule and trigger in ("always_on", "glob", "model_decision", "manual"):
-        if trigger == "always_on":
-            kind = "always_on"
-        elif trigger == "glob":
-            kind = "glob_scoped" if globs else "manual"
-        elif trigger == "model_decision":
-            kind = "model_selected"
-        else:
-            kind = "manual"
-        return [DiscoveredRule(slug, scope, kind, body if body.strip() else text, globs=globs, description=desc, source_path=path, source_profile=profile)]
+        kind = "always_on" if trigger == "always_on" else (("glob_scoped" if globs else "manual") if trigger == "glob" else ("model_selected" if trigger == "model_decision" else "manual"))
+        return _single_rule(kind, globs=globs, desc=desc)
     if always:
         kind = "always_on"
     elif globs:
@@ -1997,7 +1845,7 @@ def parse_rule_files(path: Path, scope: str, profile: str, *, native_rule: bool 
         kind = "manual"
     else:
         kind = "always_on"
-    return [DiscoveredRule(slug, scope, kind, body if body.strip() else text, globs=globs, description=desc, source_path=path, source_profile=profile)]
+    return _single_rule(kind, globs=globs, desc=desc)
 
 
 def _record_broken_symlink(p: Path, workspace: Path, home: Path, excluded: list[dict[str, str]]) -> bool:
@@ -2009,15 +1857,80 @@ def _record_broken_symlink(p: Path, workspace: Path, home: Path, excluded: list[
     return False
 
 
-def compute_skill_digest(skill_dir: Path, auth_root: Path) -> str:
-    h = hashlib.sha256()
+def _probe_contained_path(
+    path: Path | None, auth_root: Path, label: str, *, workspace: Path, home: Path, excluded: list[dict[str, str]],
+) -> Path | None:
+    if path is None or not (path.exists() or path.is_symlink()):
+        return None
+    if _record_broken_symlink(path, workspace, home, excluded):
+        return None
+    validate_contained(path, auth_root, label)
+    return path
+
+
+def _iter_contained_files(
+    base_dir: Path, auth_root: Path, label_prefix: str, *, workspace: Path, home: Path,
+    excluded: list[dict[str, str]], record_excluded_assets: bool = False,
+) -> Iterable[Path]:
+    for f in sorted(base_dir.rglob("*")):
+        if _record_broken_symlink(f, workspace, home, excluded):
+            continue
+        validate_contained(f, auth_root, f"{label_prefix}:{f.name}")
+        if not f.is_file():
+            continue
+        if is_excluded_asset(f, base_dir):
+            if record_excluded_assets:
+                _append_excluded(excluded, f, workspace, home, "excluded_history_or_db_file")
+            continue
+        yield f
+
+
+def _iter_skill_files(skill_dir: Path, auth_root: Path, skill_name: str | None = None) -> Iterable[tuple[Path, Path, bool]]:
+    label = f"skill:{skill_name or skill_dir.name}"
     for p in sorted(skill_dir.rglob("*")):
         if p.is_symlink() and not p.exists():
             continue
-        validate_contained(p, auth_root, f"skill:{skill_dir.name}")
+        validate_contained(p, auth_root, label)
         if p.is_file() and not is_excluded_asset(p, skill_dir):
-            h.update(p.relative_to(skill_dir).as_posix().encode("utf-8") + b"\0" + p.read_bytes() + b"\0")
+            rel = p.relative_to(skill_dir)
+            is_exec = bool(p.stat().st_mode & stat.S_IXUSR) or ("scripts" in rel.parts and p.suffix in (".py", ".sh"))
+            yield p, rel, is_exec
+
+
+def compute_skill_digest(skill_dir: Path, auth_root: Path) -> str:
+    h = hashlib.sha256()
+    for p, rel, _ in _iter_skill_files(skill_dir, auth_root):
+        h.update(rel.as_posix().encode("utf-8") + b"\0" + p.read_bytes() + b"\0")
     return h.hexdigest()
+
+
+def _discover_skills_in_dir(
+    sroot: Path, auth_root: Path, *, scope: str, profile: str, skip_hidden: bool,
+    workspace: Path, home: Path, excluded: list[dict[str, str]],
+    seen: set[tuple[str, str]] | None = None, dir_label: str = "skills_dir",
+) -> list[DiscoveredSkill]:
+    probed = _probe_contained_path(sroot, auth_root, dir_label, workspace=workspace, home=home, excluded=excluded)
+    if probed is None or not probed.is_dir():
+        return []
+    found: list[DiscoveredSkill] = []
+    for entry in sorted(probed.iterdir()):
+        if _probe_contained_path(entry, auth_root, f"skill:{entry.name}", workspace=workspace, home=home, excluded=excluded) is None:
+            continue
+        if (skip_hidden and entry.name.startswith(".")) or entry.name == "agent-skills-setup":
+            continue
+        smd = entry / "SKILL.md"
+        if _record_broken_symlink(smd, workspace, home, excluded):
+            continue
+        if not entry.is_dir() or not (smd.exists() or smd.is_symlink()):
+            continue
+        validate_contained(smd, auth_root, f"skill_md:{entry.name}")
+        if seen is not None:
+            if (scope, entry.name) in seen:
+                continue
+            seen.add((scope, entry.name))
+        meta, body = parse_frontmatter(smd.read_text(encoding="utf-8"))
+        found.append(DiscoveredSkill(entry.name, scope, entry, meta, body, compute_skill_digest(entry, auth_root), profile, auth_root=auth_root))
+    return found
 
 
 def read_mcp_file(path: Path, key_path: str, style: str, fmt: str = "auto") -> dict[str, NormalizedMcp]:
@@ -2052,13 +1965,8 @@ ANTIGRAVITY_STRIP_USER_SETTINGS = frozenset({
     "permissionGrantsV2Migrated", "sandboxEnabledAtV2Migration",
     "remoteControlEnabled", "remoteControlHostname", "resolvedPermissions",
 })
-ANTIGRAVITY_STRIP_CLI_SETTINGS = frozenset({
-    "toolPermission", "agentMode", "enableTerminalSandbox", "allowNonWorkspaceAccess",
-})
-CODEX_STRIP_SETTINGS_KEYS = frozenset({
-    "approval_policy", "approvals_reviewer", "sandbox_mode",
-    "projects", "notify", "mcp_servers",
-})
+ANTIGRAVITY_STRIP_CLI_SETTINGS = frozenset({"toolPermission", "agentMode", "enableTerminalSandbox", "allowNonWorkspaceAccess"})
+CODEX_STRIP_SETTINGS_KEYS = frozenset({"approval_policy", "approvals_reviewer", "sandbox_mode", "projects", "notify", "mcp_servers"})
 
 
 def claude_project_slug(path: Path) -> str:
@@ -2071,13 +1979,19 @@ def _append_excluded(out: list[dict[str, str]], path: Path, workspace: Path, hom
         out.append({"path": lp, "reason": reason})
 
 
+def _strip_settings_keys(
+    mapping: dict[str, Any], strip_keys: frozenset[str], *, src_path: Path,
+    workspace: Path, home: Path, excluded: list[dict[str, str]], record_stripped: bool = True,
+) -> dict[str, Any]:
+    if record_stripped:
+        if stripped := [k for k in mapping if k in strip_keys]:
+            _append_excluded(excluded, src_path, workspace, home, f"stripped_non_portable_settings:{','.join(sorted(stripped))}")
+    return {k: v for k, v in mapping.items() if k not in strip_keys}
+
+
 def _strip_secret_keys_from_dict(obj: Any) -> Any:
     if isinstance(obj, dict):
-        return {
-            k: _strip_secret_keys_from_dict(v)
-            for k, v in obj.items()
-            if not SENSITIVE_KEY_RE.search(str(k))
-        }
+        return {k: _strip_secret_keys_from_dict(v) for k, v in obj.items() if not SENSITIVE_KEY_RE.search(str(k))}
     if isinstance(obj, list):
         return [_strip_secret_keys_from_dict(v) for v in obj]
     return obj
@@ -2095,8 +2009,7 @@ def _toml_inline_value(val: Any) -> str:
     if isinstance(val, list):
         return "[" + ", ".join(_toml_inline_value(x) for x in val if x is not None) + "]"
     if isinstance(val, dict):
-        items = ", ".join(f"{toml_key(str(k))} = {_toml_inline_value(v)}" for k, v in val.items() if v is not None)
-        return "{ " + items + " }"
+        return "{ " + ", ".join(f"{toml_key(str(k))} = {_toml_inline_value(v)}" for k, v in val.items() if v is not None) + " }"
     return toml_str(str(val))
 
 
@@ -2104,9 +2017,7 @@ def render_toml_document(doc: dict[str, Any]) -> str:
     lines: list[str] = []
 
     def _emit_table(tbl: dict[str, Any], prefix: list[str]) -> None:
-        scalars: list[tuple[str, Any]] = []
-        subtables: list[tuple[str, dict[str, Any]]] = []
-        arrays_of_tables: list[tuple[str, list[dict[str, Any]]]] = []
+        scalars, subtables, arrays_of_tables = [], [], []
         for k, v in tbl.items():
             if v is None:
                 continue
@@ -2120,9 +2031,7 @@ def render_toml_document(doc: dict[str, Any]) -> str:
             lines.append("[" + ".".join(toml_key(p) for p in prefix) + "]")
         for k, v in scalars:
             lines.append(f"{toml_key(k)} = {_toml_inline_value(v)}")
-        if prefix and scalars:
-            lines.append("")
-        elif not prefix and scalars and (subtables or arrays_of_tables):
+        if (prefix and scalars) or (not prefix and scalars and (subtables or arrays_of_tables)):
             lines.append("")
         for k, aot in arrays_of_tables:
             for item in aot:
@@ -2150,7 +2059,7 @@ def _scan_and_redact_dict_secrets(obj: Any, *, prefix: str = "", redact: bool = 
             sk = f"{prefix}.{k}" if prefix else str(k)
             if isinstance(v, str) and is_secret_kv(str(k), v) and (SENSITIVE_KEY_RE.search(str(k)) or SECRET_VALUE_RE.search(v)):
                 secrets.append({"name": sk, "sha256_prefix": sha256_prefix(v)})
-                out[k] = f"${{{slugify(str(k)).upper().replace('-', '_')}}}" if redact else v
+                out[k] = f"${{{_env_var_token(str(k))}}}" if redact else v
             elif isinstance(v, (dict, list)):
                 nv, ns = _scan_and_redact_dict_secrets(v, prefix=sk, redact=redact)
                 secrets.extend(ns)
@@ -2172,46 +2081,34 @@ def _collect_dir_doc_items(
     base_dir: Path, *, category: str, scope: str, profile: str, auth_root: Path,
     workspace: Path, home: Path, inv: ProfileInventory, prefix: str = "", subkind: str = "",
 ) -> None:
-    if not (base_dir.exists() or base_dir.is_symlink()):
+    probed = _probe_contained_path(base_dir, auth_root, f"{category}_dir", workspace=workspace, home=home, excluded=inv.excluded)
+    if probed is None or not probed.is_dir():
         return
-    if _record_broken_symlink(base_dir, workspace, home, inv.excluded):
-        return
-    validate_contained(base_dir, auth_root, f"{category}_dir")
-    if not base_dir.is_dir():
-        return
-    for root, dirs, files in os.walk(base_dir, followlinks=False):
+    for root, dirs, files in os.walk(probed, followlinks=False):
         rpath = Path(root)
         kept_dirs: list[str] = []
         for d in sorted(dirs):
             dp = rpath / d
             if d in EXCLUDED_DIR_NAMES:
                 _append_excluded(inv.excluded, dp, workspace, home, "excluded_state_or_history_dir")
-                continue
-            if _record_broken_symlink(dp, workspace, home, inv.excluded):
-                continue
-            validate_contained(dp, auth_root, f"{category}:{d}")
-            kept_dirs.append(d)
+            elif _probe_contained_path(dp, auth_root, f"{category}:{d}", workspace=workspace, home=home, excluded=inv.excluded) is not None:
+                kept_dirs.append(d)
         dirs[:] = kept_dirs
         for fname in sorted(files):
-            fp = rpath / fname
-            if _record_broken_symlink(fp, workspace, home, inv.excluded):
+            fp = _probe_contained_path(rpath / fname, auth_root, f"{category}:{fname}", workspace=workspace, home=home, excluded=inv.excluded)
+            if fp is None:
                 continue
-            validate_contained(fp, auth_root, f"{category}:{fname}")
-            if is_excluded_asset(fp, base_dir):
+            if is_excluded_asset(fp, probed):
                 _append_excluded(inv.excluded, fp, workspace, home, "excluded_history_or_db_file")
                 continue
-            rel = fp.relative_to(base_dir).as_posix()
+            rel = fp.relative_to(probed).as_posix()
             item_name = f"{prefix}/{rel}" if prefix else rel
             is_exec = os.name != "nt" and bool(fp.stat().st_mode & stat.S_IXUSR)
-            inv.doc_items.append(DiscoveredDocItem(
-                category, item_name, scope, fp, fp.read_bytes(), profile,
-                executable=is_exec, subkind=subkind,
-            ))
+            inv.doc_items.append(DiscoveredDocItem(category, item_name, scope, fp, fp.read_bytes(), profile, executable=is_exec, subkind=subkind))
 
 
-def _discover_antigravity_extras(
-    workspace: Path, home: Path, wp: bool, wu: bool, categories: set[str], inv: ProfileInventory,
-) -> None:
+def _discover_antigravity_extras(workspace: Path, home: Path, wp: bool, wu: bool, categories: set[str], inv: ProfileInventory) -> None:
+    probe = partial(_probe_contained_path, workspace=workspace, home=home, excluded=inv.excluded)
     if wu:
         for ex_p, ex_r in (
             (home / ".gemini/antigravity/conversations", "excluded_state_or_history_dir"),
@@ -2225,114 +2122,45 @@ def _discover_antigravity_extras(
         scan_excluded_nearby(home / ".gemini/antigravity", workspace, home, inv.excluded)
 
     if "plugins" in categories:
-        for psc, pdir, proot in (
-            ("project", workspace / ".agents/plugins" if wp else None, workspace),
-            ("user", home / ".gemini/config/plugins" if wu else None, home),
-        ):
-            if pdir is None or not (pdir.exists() or pdir.is_symlink()):
-                continue
-            if _record_broken_symlink(pdir, workspace, home, inv.excluded):
-                continue
-            validate_contained(pdir, proot, "plugins_dir")
-            if pdir.is_dir():
-                for entry in sorted(pdir.iterdir()):
-                    if _record_broken_symlink(entry, workspace, home, inv.excluded):
-                        continue
-                    validate_contained(entry, proot, f"plugin:{entry.name}")
-                    if entry.is_dir():
-                        _collect_dir_doc_items(
-                            entry, category="plugins", scope=psc, profile="antigravity",
-                            auth_root=proot, workspace=workspace, home=home, inv=inv,
-                            prefix=entry.name, subkind="plugin_file",
-                        )
-        if wu:
-            cfg = home / ".gemini/config/config.json"
-            if cfg.exists() or cfg.is_symlink():
-                if not _record_broken_symlink(cfg, workspace, home, inv.excluded):
-                    validate_contained(cfg, home, "antigravity_config_json")
-                    if cfg.is_file():
-                        cdoc = load_jsonc(cfg.read_text(encoding="utf-8"))
-                        if isinstance(cdoc, dict) and isinstance(cdoc.get("plugins"), dict) and cdoc["plugins"]:
-                            san = _strip_secret_keys_from_dict(cdoc["plugins"])
-                            inv.doc_items.append(DiscoveredDocItem(
-                                "plugins", "antigravity-plugins-registry.json", "user", cfg,
-                                (json.dumps({"plugins": san}, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
-                                "antigravity", subkind="antigravity_plugins_registry",
-                            ))
+        for psc, pdir, proot in (("project", workspace / ".agents/plugins" if wp else None, workspace), ("user", home / ".gemini/config/plugins" if wu else None, home)):
+            if (checked_dir := probe(pdir, proot, "plugins_dir")) is not None and checked_dir.is_dir():
+                for entry in sorted(checked_dir.iterdir()):
+                    if (checked_entry := probe(entry, proot, f"plugin:{entry.name}")) is not None and checked_entry.is_dir():
+                        _collect_dir_doc_items(checked_entry, category="plugins", scope=psc, profile="antigravity", auth_root=proot, workspace=workspace, home=home, inv=inv, prefix=checked_entry.name, subkind="plugin_file")
+        if wu and (cfg := probe(home / ".gemini/config/config.json", home, "antigravity_config_json")) is not None and cfg.is_file():
+            cdoc = load_jsonc(cfg.read_text(encoding="utf-8"))
+            if isinstance(cdoc, dict) and isinstance(cdoc.get("plugins"), dict) and cdoc["plugins"]:
+                san = _strip_secret_keys_from_dict(cdoc["plugins"])
+                inv.doc_items.append(DiscoveredDocItem("plugins", "antigravity-plugins-registry.json", "user", cfg, (json.dumps({"plugins": san}, indent=2, ensure_ascii=False) + "\n").encode("utf-8"), "antigravity", subkind="antigravity_plugins_registry"))
 
     if "manifests" in categories:
-        for msc, mdir, mroot in (
-            ("project", workspace / ".agents" if wp else None, workspace),
-            ("user", home / ".gemini/config" if wu else None, home),
-        ):
-            if mdir is None or not mdir.is_dir():
-                continue
-            for mname in ("skills.json", "rules.json", "agents.json", "plugins.json"):
-                mp = mdir / mname
-                if mp.exists() or mp.is_symlink():
-                    if _record_broken_symlink(mp, workspace, home, inv.excluded):
-                        continue
-                    validate_contained(mp, mroot, f"manifest:{mname}")
-                    if mp.is_file():
+        for msc, mdir, mroot in (("project", workspace / ".agents" if wp else None, workspace), ("user", home / ".gemini/config" if wu else None, home)):
+            if mdir is not None and mdir.is_dir():
+                for mname in ("skills.json", "rules.json", "agents.json", "plugins.json"):
+                    if (mp := probe(mdir / mname, mroot, f"manifest:{mname}")) is not None and mp.is_file():
                         inv.doc_items.append(DiscoveredDocItem("manifests", mname, msc, mp, mp.read_bytes(), "antigravity"))
 
-    if "scripts" in categories and wu:
-        _collect_dir_doc_items(
-            home / ".gemini/config/scripts", category="scripts", scope="user",
-            profile="antigravity", auth_root=home, workspace=workspace, home=home, inv=inv,
-        )
-
-    if "sidecars" in categories and wu:
-        _collect_dir_doc_items(
-            home / ".gemini/config/sidecars", category="sidecars", scope="user",
-            profile="antigravity", auth_root=home, workspace=workspace, home=home, inv=inv,
-        )
+    for extra_cat in ("scripts", "sidecars"):
+        if extra_cat in categories and wu:
+            _collect_dir_doc_items(home / ".gemini/config" / extra_cat, category=extra_cat, scope="user", profile="antigravity", auth_root=home, workspace=workspace, home=home, inv=inv)
 
     if "settings" in categories and wu:
-        cfg = home / ".gemini/config/config.json"
-        if cfg.exists() or cfg.is_symlink():
-            if not _record_broken_symlink(cfg, workspace, home, inv.excluded):
-                validate_contained(cfg, home, "antigravity_config_json")
-                if cfg.is_file():
-                    cdoc = load_jsonc(cfg.read_text(encoding="utf-8"))
-                    us = cdoc.get("userSettings") if isinstance(cdoc, dict) else None
-                    if isinstance(us, dict) and us:
-                        stripped = [k for k in us if k in ANTIGRAVITY_STRIP_USER_SETTINGS]
-                        if stripped:
-                            _append_excluded(inv.excluded, cfg, workspace, home, f"stripped_non_portable_settings:{','.join(sorted(stripped))}")
-                        kept = {k: v for k, v in us.items() if k not in ANTIGRAVITY_STRIP_USER_SETTINGS}
-                        if kept:
-                            inv.doc_items.append(DiscoveredDocItem(
-                                "settings", "config-user-settings.json", "user", cfg,
-                                (json.dumps({"userSettings": kept}, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
-                                "antigravity", subkind="antigravity_config_settings",
-                            ))
-        cli_st = home / ".gemini/antigravity-cli/settings.json"
-        if (cli_st.exists() or cli_st.is_symlink()) and not _record_broken_symlink(cli_st, workspace, home, inv.excluded):
-            validate_contained(cli_st, home, "antigravity_cli_settings")
-            if cli_st.is_file():
-                sdoc = load_jsonc(cli_st.read_text(encoding="utf-8"))
-                if isinstance(sdoc, dict) and sdoc:
-                    kept = {k: v for k, v in sdoc.items() if k not in ANTIGRAVITY_STRIP_CLI_SETTINGS}
-                    if kept:
-                        inv.doc_items.append(DiscoveredDocItem(
-                            "settings", "cli-settings.json", "user", cli_st,
-                            (json.dumps(kept, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
-                            "antigravity", subkind="antigravity_cli_settings",
-                        ))
-        cli_kb = home / ".gemini/antigravity-cli/keybindings.json"
-        if (cli_kb.exists() or cli_kb.is_symlink()) and not _record_broken_symlink(cli_kb, workspace, home, inv.excluded):
-            validate_contained(cli_kb, home, "antigravity_cli_keybindings")
-            if cli_kb.is_file() and cli_kb.read_text(encoding="utf-8").strip():
-                inv.doc_items.append(DiscoveredDocItem(
-                    "settings", "cli-keybindings.json", "user", cli_kb, cli_kb.read_bytes(),
-                    "antigravity", subkind="antigravity_cli_keybindings",
-                ))
+        if (cfg := probe(home / ".gemini/config/config.json", home, "antigravity_config_json")) is not None and cfg.is_file():
+            cdoc = load_jsonc(cfg.read_text(encoding="utf-8"))
+            if isinstance(us := (cdoc.get("userSettings") if isinstance(cdoc, dict) else None), dict) and us:
+                if kept := _strip_settings_keys(us, ANTIGRAVITY_STRIP_USER_SETTINGS, src_path=cfg, workspace=workspace, home=home, excluded=inv.excluded):
+                    inv.doc_items.append(DiscoveredDocItem("settings", "config-user-settings.json", "user", cfg, (json.dumps({"userSettings": kept}, indent=2, ensure_ascii=False) + "\n").encode("utf-8"), "antigravity", subkind="antigravity_config_settings"))
+        if (cli_st := probe(home / ".gemini/antigravity-cli/settings.json", home, "antigravity_cli_settings")) is not None and cli_st.is_file():
+            sdoc = load_jsonc(cli_st.read_text(encoding="utf-8"))
+            if isinstance(sdoc, dict) and sdoc:
+                if kept := _strip_settings_keys(sdoc, ANTIGRAVITY_STRIP_CLI_SETTINGS, src_path=cli_st, workspace=workspace, home=home, excluded=inv.excluded, record_stripped=False):
+                    inv.doc_items.append(DiscoveredDocItem("settings", "cli-settings.json", "user", cli_st, (json.dumps(kept, indent=2, ensure_ascii=False) + "\n").encode("utf-8"), "antigravity", subkind="antigravity_cli_settings"))
+        if (cli_kb := probe(home / ".gemini/antigravity-cli/keybindings.json", home, "antigravity_cli_keybindings")) is not None and cli_kb.is_file() and cli_kb.read_text(encoding="utf-8").strip():
+            inv.doc_items.append(DiscoveredDocItem("settings", "cli-keybindings.json", "user", cli_kb, cli_kb.read_bytes(), "antigravity", subkind="antigravity_cli_keybindings"))
 
 
-def _discover_claude_extras(
-    pp: ProfilePaths, workspace: Path, home: Path, wp: bool, wu: bool, categories: set[str], inv: ProfileInventory,
-) -> None:
+def _discover_claude_extras(pp: ProfilePaths, workspace: Path, home: Path, wp: bool, wu: bool, categories: set[str], inv: ProfileInventory) -> None:
+    probe = partial(_probe_contained_path, workspace=workspace, home=home, excluded=inv.excluded)
     cchome = pp.user_product_root or (home / ".claude")
     croot = pp.contained_root(cchome, "user", workspace, home)
     if wu:
@@ -2344,79 +2172,39 @@ def _discover_claude_extras(
             if ex_p.exists():
                 _append_excluded(inv.excluded, ex_p, workspace, home, ex_r)
 
-    if "hooks" in categories and wp:
-        local_st = workspace / ".claude/settings.local.json"
-        if (local_st.exists() or local_st.is_symlink()) and not _record_broken_symlink(local_st, workspace, home, inv.excluded):
-            validate_contained(local_st, workspace, "claude_local_hooks")
-            if local_st.is_file():
-                doc = load_jsonc(local_st.read_text(encoding="utf-8"))
-                if isinstance(doc, dict) and doc.get("hooks"):
-                    inv.doc_items.append(DiscoveredDocItem(
-                        "hooks", "claude-hooks.local.json", "project", local_st,
-                        (json.dumps({"hooks": doc["hooks"]}, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
-                        "claude-code", subkind="claude_local_hooks_json",
-                    ))
+    if "hooks" in categories and wp and (local_st := probe(workspace / ".claude/settings.local.json", workspace, "claude_local_hooks")) is not None and local_st.is_file():
+        doc = load_jsonc(local_st.read_text(encoding="utf-8"))
+        if isinstance(doc, dict) and doc.get("hooks"):
+            inv.doc_items.append(DiscoveredDocItem("hooks", "claude-hooks.local.json", "project", local_st, (json.dumps({"hooks": doc["hooks"]}, indent=2, ensure_ascii=False) + "\n").encode("utf-8"), "claude-code", subkind="claude_local_hooks_json"))
 
     if "settings" in categories:
-        st_cands = [
+        for ssc, spth, sroot in (
             ("project", workspace / ".claude/settings.json" if wp else None, workspace),
             ("project", workspace / ".claude/settings.local.json" if wp else None, workspace),
             ("user", cchome / "settings.json" if wu else None, croot),
-        ]
-        for ssc, spth, sroot in st_cands:
-            if spth is None or not (spth.exists() or spth.is_symlink()):
+        ):
+            if (checked_st := probe(spth, sroot, f"claude_settings:{spth.name}" if spth else "claude_settings")) is None or not checked_st.is_file():
                 continue
-            if _record_broken_symlink(spth, workspace, home, inv.excluded):
-                continue
-            validate_contained(spth, sroot, f"claude_settings:{spth.name}")
-            if not spth.is_file():
-                continue
-            sdoc = load_jsonc(spth.read_text(encoding="utf-8"))
+            sdoc = load_jsonc(checked_st.read_text(encoding="utf-8"))
             if not isinstance(sdoc, dict):
                 continue
-            stripped = [k for k in sdoc if k in CLAUDE_STRIP_SETTINGS_KEYS]
-            if stripped:
-                _append_excluded(inv.excluded, spth, workspace, home, f"stripped_non_portable_settings:{','.join(sorted(stripped))}")
-            kept = {k: v for k, v in sdoc.items() if k not in CLAUDE_STRIP_SETTINGS_KEYS}
-            if not kept:
-                continue
-            _, sec_list = _scan_and_redact_dict_secrets(kept.get("env", {}), prefix="env", redact=False)
-            inv.doc_items.append(DiscoveredDocItem(
-                "settings", spth.name, ssc, spth,
-                (json.dumps(kept, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
-                "claude-code", subkind="claude_settings", secrets=sec_list,
-            ))
+            if kept := _strip_settings_keys(sdoc, CLAUDE_STRIP_SETTINGS_KEYS, src_path=checked_st, workspace=workspace, home=home, excluded=inv.excluded):
+                _, sec_list = _scan_and_redact_dict_secrets(kept.get("env", {}), prefix="env", redact=False)
+                inv.doc_items.append(DiscoveredDocItem("settings", checked_st.name, ssc, checked_st, (json.dumps(kept, indent=2, ensure_ascii=False) + "\n").encode("utf-8"), "claude-code", subkind="claude_settings", secrets=sec_list))
 
     if "plugins" in categories and wu:
         for fname in ("installed_plugins.json", "known_marketplaces.json"):
-            plug_p = cchome / "plugins" / fname
-            if (plug_p.exists() or plug_p.is_symlink()) and not _record_broken_symlink(plug_p, workspace, home, inv.excluded):
-                validate_contained(plug_p, croot, f"claude_plugin:{fname}")
-                if plug_p.is_file():
-                    inv.doc_items.append(DiscoveredDocItem(
-                        "plugins", fname, "user", plug_p, plug_p.read_bytes(),
-                        "claude-code", subkind="claude_plugin_registry",
-                    ))
+            if (plug_p := probe(cchome / "plugins" / fname, croot, f"claude_plugin:{fname}")) is not None and plug_p.is_file():
+                inv.doc_items.append(DiscoveredDocItem("plugins", fname, "user", plug_p, plug_p.read_bytes(), "claude-code", subkind="claude_plugin_registry"))
 
-    if "memory" in categories and wp:
-        mem_dir = cchome / "projects" / claude_project_slug(workspace) / "memory"
-        if (mem_dir.exists() or mem_dir.is_symlink()) and not _record_broken_symlink(mem_dir, workspace, home, inv.excluded):
-            validate_contained(mem_dir, croot, "claude_project_memory")
-            if mem_dir.is_dir():
-                for f in sorted(mem_dir.rglob("*")):
-                    if _record_broken_symlink(f, workspace, home, inv.excluded):
-                        continue
-                    validate_contained(f, home, f"claude_memory:{f.name}")
-                    if f.is_file() and f.suffix == ".md" and not is_excluded_asset(f, mem_dir):
-                        inv.doc_items.append(DiscoveredDocItem(
-                            "memory", f.relative_to(mem_dir).as_posix(), "project", f,
-                            f.read_bytes(), "claude-code", subkind="claude_project_memory",
-                        ))
+    if "memory" in categories and wp and (mem_dir := probe(cchome / "projects" / claude_project_slug(workspace) / "memory", croot, "claude_project_memory")) is not None and mem_dir.is_dir():
+        for f in _iter_contained_files(mem_dir, croot, "claude_memory", workspace=workspace, home=home, excluded=inv.excluded):
+            if f.suffix == ".md":
+                inv.doc_items.append(DiscoveredDocItem("memory", f.relative_to(mem_dir).as_posix(), "project", f, f.read_bytes(), "claude-code", subkind="claude_project_memory"))
 
 
-def _discover_codex_extras(
-    pp: ProfilePaths, workspace: Path, home: Path, wp: bool, wu: bool, categories: set[str], inv: ProfileInventory,
-) -> None:
+def _discover_codex_extras(pp: ProfilePaths, workspace: Path, home: Path, wp: bool, wu: bool, categories: set[str], inv: ProfileInventory) -> None:
+    probe = partial(_probe_contained_path, workspace=workspace, home=home, excluded=inv.excluded)
     chome = pp.user_mcp.parent if pp.user_mcp else (home / ".codex")
     croot = pp.contained_root(chome, "user", workspace, home)
     if wu:
@@ -2430,80 +2218,40 @@ def _discover_codex_extras(
                 _append_excluded(inv.excluded, ex_p, workspace, home, ex_r)
 
     if "scripts" in categories and wu:
-        _collect_dir_doc_items(
-            chome / "scripts", category="scripts", scope="user",
-            profile="codex", auth_root=croot, workspace=workspace, home=home, inv=inv,
-        )
+        _collect_dir_doc_items(chome / "scripts", category="scripts", scope="user", profile="codex", auth_root=croot, workspace=workspace, home=home, inv=inv)
 
     if "hooks" in categories:
-        for rsc, rdir, rroot in (
-            ("project", workspace / ".codex/rules" if wp else None, workspace),
-            ("user", chome / "rules" if wu else None, croot),
-        ):
-            if rdir is None or not (rdir.exists() or rdir.is_symlink()):
-                continue
-            if _record_broken_symlink(rdir, workspace, home, inv.excluded):
-                continue
-            validate_contained(rdir, rroot, "codex_rules_dir")
-            if rdir.is_dir():
-                for f in sorted(rdir.rglob("*")):
-                    if _record_broken_symlink(f, workspace, home, inv.excluded):
-                        continue
-                    validate_contained(f, rroot, f"codex_rule:{f.name}")
-                    if f.is_file() and f.suffix == ".rules" and not is_excluded_asset(f, rdir):
-                        inv.doc_items.append(DiscoveredDocItem(
-                            "hooks", f.relative_to(rdir).as_posix(), rsc, f, f.read_bytes(),
-                            "codex", subkind="codex_policy_rule",
-                        ))
+        for rsc, rdir, rroot in (("project", workspace / ".codex/rules" if wp else None, workspace), ("user", chome / "rules" if wu else None, croot)):
+            if (checked_rdir := probe(rdir, rroot, "codex_rules_dir")) is not None and checked_rdir.is_dir():
+                for f in _iter_contained_files(checked_rdir, rroot, "codex_rule", workspace=workspace, home=home, excluded=inv.excluded):
+                    if f.suffix == ".rules":
+                        inv.doc_items.append(DiscoveredDocItem("hooks", f.relative_to(checked_rdir).as_posix(), rsc, f, f.read_bytes(), "codex", subkind="codex_policy_rule"))
 
     if "settings" in categories:
-        for ssc, cpth, sroot in (
-            ("project", pp.proj_mcp if wp else None, workspace),
-            ("user", pp.user_mcp if wu else None, croot),
-        ):
-            if cpth is None or not (cpth.exists() or cpth.is_symlink()):
+        for ssc, cpth, sroot in (("project", pp.proj_mcp if wp else None, workspace), ("user", pp.user_mcp if wu else None, croot)):
+            if (checked_cfg := probe(cpth, sroot, f"codex_settings:{cpth.name}" if cpth else "codex_settings")) is None or not checked_cfg.is_file():
                 continue
-            if _record_broken_symlink(cpth, workspace, home, inv.excluded):
-                continue
-            validate_contained(cpth, sroot, f"codex_settings:{cpth.name}")
-            if not cpth.is_file():
-                continue
-            text = cpth.read_text(encoding="utf-8")
+            text = checked_cfg.read_text(encoding="utf-8")
             if not text.strip():
                 continue
-            tdoc = tomllib.loads(text)
-            stripped = [k for k in tdoc if k in CODEX_STRIP_SETTINGS_KEYS]
-            if stripped:
-                _append_excluded(inv.excluded, cpth, workspace, home, f"stripped_non_portable_settings:{','.join(sorted(stripped))}")
-            kept = {k: v for k, v in tdoc.items() if k not in CODEX_STRIP_SETTINGS_KEYS}
-            if not kept:
-                continue
-            _, sec_list = _scan_and_redact_dict_secrets(kept, redact=False)
-            rendered = render_toml_document(kept)
-            if rendered:
-                inv.doc_items.append(DiscoveredDocItem(
-                    "settings", "config.toml", ssc, cpth, rendered.encode("utf-8"),
-                    "codex", subkind="codex_toml_settings", secrets=sec_list,
-                ))
+            if kept := _strip_settings_keys(tomllib.loads(text), CODEX_STRIP_SETTINGS_KEYS, src_path=checked_cfg, workspace=workspace, home=home, excluded=inv.excluded):
+                _, sec_list = _scan_and_redact_dict_secrets(kept, redact=False)
+                if rendered := render_toml_document(kept):
+                    inv.doc_items.append(DiscoveredDocItem("settings", "config.toml", ssc, checked_cfg, rendered.encode("utf-8"), "codex", subkind="codex_toml_settings", secrets=sec_list))
 
 
-def _scan_declared_exclusions(
-    pp: ProfilePaths, workspace: Path, home: Path, wp: bool, wu: bool, inv: ProfileInventory,
-) -> None:
+def _scan_declared_exclusions(pp: ProfilePaths, workspace: Path, home: Path, wp: bool, wu: bool, inv: ProfileInventory) -> None:
     """Record excluded auth/cache/built-in paths declared on ProfilePaths without per-IDE code."""
     seen = {x["path"] for x in inv.excluded}
     scan_dirs = [workspace / f".{pp.profile.split('-')[0]}", home / f".{pp.profile.split('-')[0]}"]
     for cand_path in (
-        pp.proj_doc, pp.proj_rules, pp.proj_skills, pp.proj_cmds, pp.proj_agents,
-        pp.proj_workflows, pp.proj_hooks, pp.proj_mcp,
-        pp.user_doc, pp.user_rules, pp.user_skills, pp.user_cmds, pp.user_agents,
-        pp.user_workflows, pp.user_hooks, pp.user_mcp, pp.user_memory,
+        pp.proj_doc, pp.proj_rules, pp.proj_skills, pp.proj_cmds, pp.proj_agents, pp.proj_workflows, pp.proj_hooks, pp.proj_mcp,
+        pp.user_doc, pp.user_rules, pp.user_skills, pp.user_cmds, pp.user_agents, pp.user_workflows, pp.user_hooks, pp.user_mcp, pp.user_memory,
     ):
-        if cand_path is None:
-            continue
-        pdir = cand_path.parent if cand_path.suffix else cand_path
-        if pdir not in scan_dirs and pdir != workspace and pdir != home:
-            scan_dirs.append(pdir)
+        if cand_path is not None:
+            pdir = cand_path.parent if cand_path.suffix else cand_path
+            if pdir not in scan_dirs and pdir != workspace and pdir != home:
+                scan_dirs.append(pdir)
     if pp.user_product_root is not None and pp.user_product_root not in scan_dirs:
         scan_dirs.append(pp.user_product_root)
     if pp.profile == "antigravity":
@@ -2526,231 +2274,182 @@ def _scan_declared_exclusions(
                     seen.add(lp)
 
 
+def _discover_profile_instructions(pp: ProfilePaths, workspace: Path, home: Path, wp: bool, wu: bool, inv: ProfileInventory) -> None:
+    seen_rp: set[Path] = set()
+    cands: list[tuple[str, Path, Path]] = []
+
+    def _collect_rule_path(sc: str, pth: Path | None, root: Path) -> None:
+        probed = _probe_contained_path(pth, root, f"rule:{pth.name}" if pth else "rule", workspace=workspace, home=home, excluded=inv.excluded)
+        if probed is None:
+            return
+        if probed.is_file():
+            cands.append((sc, probed, root))
+        elif probed.is_dir():
+            for f in sorted(probed.rglob("*")):
+                if _record_broken_symlink(f, workspace, home, inv.excluded):
+                    continue
+                validate_contained(f, root, f"rule:{f.name}")
+                if f.is_file() and f.suffix in (".mdc", ".md"):
+                    if is_excluded_asset(f, root):
+                        lp = logical_path_str(f, workspace, home)
+                        if not any(x.get("path") == lp for x in inv.excluded):
+                            inv.excluded.append({"path": lp, "reason": "excluded_history_or_db_file"})
+                        continue
+                    cands.append((sc, f, root))
+
+    if wp:
+        project_doc = next((workspace / n for n in _ZED_PROJECT_INSTRUCTIONS if (workspace / n).is_file()), None) if pp.profile == "zed" else pp.proj_doc
+        _collect_rule_path("project", project_doc, workspace)
+        _collect_rule_path("project", pp.proj_rules, workspace)
+        if pp.profile == "codex":
+            _collect_rule_path("project", workspace / "AGENTS.override.md", workspace)
+            for root, dirs, files in os.walk(workspace):
+                dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in EXCLUDED_DIR_NAMES)
+                folder = Path(root)
+                if folder != workspace:
+                    for name in ("AGENTS.override.md", "AGENTS.md"):
+                        if name in files:
+                            _collect_rule_path("project", folder / name, workspace)
+    if wu:
+        user_doc_root = pp.contained_root(pp.user_doc, "user", workspace, home)
+        _collect_rule_path("user", pp.user_doc, user_doc_root)
+        if pp.profile == "codex" and pp.user_doc is not None:
+            _collect_rule_path("user", pp.user_doc.parent / "AGENTS.override.md", user_doc_root)
+        _collect_rule_path("user", pp.user_rules, home)
+    for lc, ls, lp in pp.legacy:
+        if lc == "instructions" and ((ls == "project" and wp) or (ls == "user" and wu)):
+            _collect_rule_path(ls, lp, workspace if ls == "project" else home)
+
+    for rsc, rpath, aroot in cands:
+        validate_contained(rpath, aroot, f"rule:{rpath.name}")
+        rp = rpath.resolve()
+        if rp in seen_rp:
+            continue
+        seen_rp.add(rp)
+        ex_slugs = {(x.scope, x.kind, x.slug) for x in inv.rules}
+        rel = rpath.relative_to(aroot)
+        rules_root = pp.proj_rules if rsc == "project" else pp.user_rules
+        scoped = pp.profile == "codex" and rsc == "project" and len(rel.parts) > 1
+        native_rule = rules_root is not None and rpath.is_relative_to(rules_root)
+        nested = native_rule and rules_root is not None and rpath.parent != rules_root
+        for pr in parse_rule_files(rpath, rsc, pp.profile, native_rule=native_rule):
+            pr.directory_scoped = scoped
+            if scoped or nested:
+                pr.slug = f"{pr.slug}-{sha256_bytes(rel.as_posix().encode())[:12]}"
+            if (pr.scope, pr.kind, pr.slug) not in ex_slugs:
+                inv.rules.append(pr)
+                ex_slugs.add((pr.scope, pr.kind, pr.slug))
+
+
+def _discover_profile_skills(pp: ProfilePaths, workspace: Path, home: Path, wp: bool, wu: bool, inv: ProfileInventory) -> None:
+    sroots: list[tuple[str, Path, Path]] = []
+    if wp and pp.proj_skills:
+        sroots.append(("project", pp.proj_skills, workspace))
+    if wu and pp.user_skills:
+        sroots.append(("user", pp.user_skills, pp.contained_root(pp.user_skills, "user", workspace, home)))
+    for lc, ls, lp in pp.legacy:
+        if lc == "skills" and ((ls == "project" and wp) or (ls == "user" and wu)):
+            sroots.append((ls, lp, pp.contained_root(lp, ls, workspace, home)))
+    seen_sk: set[tuple[str, str]] = set()
+    for ssc, sroot, aroot in sroots:
+        inv.skills.extend(_discover_skills_in_dir(sroot, aroot, scope=ssc, profile=pp.profile, skip_hidden=pp.skip_hidden_skills, workspace=workspace, home=home, excluded=inv.excluded, seen=seen_sk))
+
+
+def _discover_profile_mcp(pp: ProfilePaths, workspace: Path, home: Path, wp: bool, wu: bool, inv: ProfileInventory) -> None:
+    probe = partial(_probe_contained_path, workspace=workspace, home=home, excluded=inv.excluded)
+
+    def _collect_mcp(scope_name: str, servers: Iterable[NormalizedMcp], *, dedupe: bool = False) -> None:
+        existing_names = {s.name for s in inv.mcp_servers[scope_name]} if dedupe else set()
+        for srv in servers:
+            if dedupe and srv.name in existing_names:
+                continue
+            srv.source_profile = pp.profile
+            inv.mcp_servers[scope_name].append(srv)
+            existing_names.add(srv.name)
+
+    if wp and (pmcp := probe(pp.proj_mcp, workspace, "project_mcp")) is not None:
+        _collect_mcp("project", read_mcp_file(pmcp, pp.proj_mcp_key, pp.proj_mcp_style).values())
+    if wp and pp.profile == "claude-code" and pp.user_mcp and pp.user_mcp.is_file():
+        validate_contained(pp.user_mcp, pp.contained_root(pp.user_mcp, "user", workspace, home), "claude_local_mcp")
+        for ws_cand in dict.fromkeys((str(workspace.resolve()), str(workspace))):
+            ptr = f"/projects/{ws_cand.replace('~', '~0').replace('/', '~1')}/mcpServers"
+            _collect_mcp("project", read_mcp_file(pp.user_mcp, ptr, "claude-code").values(), dedupe=True)
+    if wu and pp.user_mcp and (umcp := probe(pp.user_mcp, pp.contained_root(pp.user_mcp, "user", workspace, home), "user_mcp")) is not None:
+        _collect_mcp("user", read_mcp_file(umcp, pp.user_mcp_key, pp.user_mcp_style).values())
+    for lc, ls, lp in pp.legacy:
+        if lc == "mcp" and ((ls == "project" and wp) or (ls == "user" and wu)):
+            if (lmcp := probe(lp, workspace if ls == "project" else home, "legacy_mcp")) is not None:
+                _collect_mcp(ls, read_mcp_file(lmcp, "mcpServers", pp.profile).values(), dedupe=True)
+
+
+def _discover_profile_documents(pp: ProfilePaths, workspace: Path, home: Path, wp: bool, wu: bool, categories: set[str], inv: ProfileInventory) -> None:
+    document_roots: list[tuple[str, str, Path | None]] = [
+        ("commands", "project", pp.proj_cmds if wp else None), ("commands", "user", pp.user_cmds if wu else None),
+        ("agents", "project", pp.proj_agents if wp else None), ("agents", "user", pp.user_agents if wu else None),
+        ("workflows", "project", pp.proj_workflows if wp else None), ("workflows", "user", pp.user_workflows if wu else None),
+        ("memory", "user", pp.user_memory if wu else None),
+    ]
+    for lc, ls, lroot in pp.legacy:
+        if lc == "workflows" and ((ls == "project" and wp) or (ls == "user" and wu)):
+            document_roots.append((lc, ls, lroot))
+
+    for cat, dsc, dpth in document_roots:
+        if cat not in categories or dpth is None:
+            continue
+        aroot = pp.contained_root(dpth, dsc, workspace, home)
+        probed = _probe_contained_path(dpth, aroot, f"{cat}_dir", workspace=workspace, home=home, excluded=inv.excluded)
+        if probed is None or not probed.is_dir():
+            continue
+        for f in _iter_contained_files(probed, aroot, cat, workspace=workspace, home=home, excluded=inv.excluded, record_excluded_assets=True):
+            rel_name = f.relative_to(probed).as_posix()
+            sk_tag = "agent_nested" if (pp.profile == "antigravity" and cat == "agents" and f.name == "agent.md" and "/" in rel_name) else ""
+            inv.doc_items.append(DiscoveredDocItem(cat, rel_name, dsc, f, f.read_bytes(), pp.profile, subkind=sk_tag))
+
+
+def _discover_profile_hooks(pp: ProfilePaths, workspace: Path, home: Path, wp: bool, wu: bool, inv: ProfileInventory) -> None:
+    hook_sources: list[tuple[str, Path | None, Path]] = [
+        ("project", pp.proj_hooks if wp else None, workspace),
+        ("user", pp.user_hooks if wu else None, pp.contained_root(pp.user_hooks, "user", workspace, home)),
+    ]
+    for lc, ls, lp in pp.legacy:
+        if lc == "hooks" and ((ls == "project" and wp) or (ls == "user" and wu)):
+            hook_sources.append((ls, lp, pp.contained_root(lp, ls, workspace, home)))
+    found_hook_scopes: set[str] = set()
+    for idx, (hsc, hpth, aroot) in enumerate(hook_sources):
+        if idx >= 2 and hsc in found_hook_scopes:
+            continue
+        if (probed := _probe_contained_path(hpth, aroot, "hooks", workspace=workspace, home=home, excluded=inv.excluded)) is None:
+            continue
+        if probed.is_file():
+            found_hook_scopes.add(hsc)
+            if pp.hooks_in_settings and probed.name.startswith("settings"):
+                doc = load_jsonc(probed.read_text(encoding="utf-8"))
+                if isinstance(doc, dict) and doc.get("hooks"):
+                    prefix = pp.profile.split("-")[0]
+                    inv.doc_items.append(DiscoveredDocItem("hooks", f"{prefix}-hooks.json", hsc, probed, (json.dumps({"hooks": doc["hooks"]}, indent=2, ensure_ascii=False) + "\n").encode("utf-8"), pp.profile, subkind=f"{prefix}_hooks_json"))
+            else:
+                inv.doc_items.append(DiscoveredDocItem("hooks", probed.name, hsc, probed, probed.read_bytes(), pp.profile))
+        elif probed.is_dir():
+            found_hook_scopes.add(hsc)
+            for f in _iter_contained_files(probed, aroot, "hook", workspace=workspace, home=home, excluded=inv.excluded):
+                inv.doc_items.append(DiscoveredDocItem("hooks", f.relative_to(probed).as_posix(), hsc, f, f.read_bytes(), pp.profile, executable=(os.name != "nt" and bool(f.stat().st_mode & stat.S_IXUSR))))
+
+
 def discover_profile(profile: str, workspace: Path, home: Path, scope: str, categories: set[str]) -> ProfileInventory:
     pp = get_profile_paths(profile, workspace, home)
     inv = ProfileInventory(profile=pp.profile)
     wp, wu = scope in ("project", "all"), scope in ("user", "all")
 
     _scan_declared_exclusions(pp, workspace, home, wp, wu, inv)
-
     if "instructions" in categories:
-        seen_rp: set[Path] = set()
-        cands: list[tuple[str, Path, Path]] = []
-
-        def _collect_rule_path(sc: str, pth: Path | None, root: Path) -> None:
-            if pth is None or not (pth.exists() or pth.is_symlink()):
-                return
-            if _record_broken_symlink(pth, workspace, home, inv.excluded):
-                return
-            validate_contained(pth, root, f"rule:{pth.name}")
-            if pth.is_file():
-                cands.append((sc, pth, root))
-            elif pth.is_dir():
-                for f in sorted(pth.rglob("*")):
-                    if _record_broken_symlink(f, workspace, home, inv.excluded):
-                        continue
-                    validate_contained(f, root, f"rule:{f.name}")
-                    if f.is_file() and f.suffix in (".mdc", ".md"):
-                        if is_excluded_asset(f, root):
-                            lp = logical_path_str(f, workspace, home)
-                            if not any(x.get("path") == lp for x in inv.excluded):
-                                inv.excluded.append({"path": lp, "reason": "excluded_history_or_db_file"})
-                            continue
-                        cands.append((sc, f, root))
-
-        if wp:
-            project_doc = pp.proj_doc
-            if pp.profile == "zed":
-                project_doc = next((workspace / n for n in _ZED_PROJECT_INSTRUCTIONS if (workspace / n).is_file()), None)
-            _collect_rule_path("project", project_doc, workspace)
-            _collect_rule_path("project", pp.proj_rules, workspace)
-            if pp.profile == "codex":
-                _collect_rule_path("project", workspace / "AGENTS.override.md", workspace)
-                for root, dirs, files in os.walk(workspace):
-                    dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in EXCLUDED_DIR_NAMES)
-                    folder = Path(root)
-                    if folder == workspace:
-                        continue
-                    for name in ("AGENTS.override.md", "AGENTS.md"):
-                        if name in files:
-                            _collect_rule_path("project", folder / name, workspace)
-        if wu:
-            user_doc_root = pp.contained_root(pp.user_doc, "user", workspace, home)
-            _collect_rule_path("user", pp.user_doc, user_doc_root)
-            if pp.profile == "codex" and pp.user_doc is not None:
-                _collect_rule_path("user", pp.user_doc.parent / "AGENTS.override.md", user_doc_root)
-            _collect_rule_path("user", pp.user_rules, home)
-        for lc, ls, lp in pp.legacy:
-            if lc == "instructions" and ((ls == "project" and wp) or (ls == "user" and wu)):
-                _collect_rule_path(ls, lp, workspace if ls == "project" else home)
-
-        for rsc, rpath, aroot in cands:
-            validate_contained(rpath, aroot, f"rule:{rpath.name}")
-            rp = rpath.resolve()
-            if rp not in seen_rp:
-                seen_rp.add(rp)
-                ex_slugs = {(x.scope, x.kind, x.slug) for x in inv.rules}
-                rel = rpath.relative_to(aroot)
-                rules_root = pp.proj_rules if rsc == "project" else pp.user_rules
-                scoped = pp.profile == "codex" and rsc == "project" and len(rel.parts) > 1
-                native_rule = rules_root is not None and rpath.is_relative_to(rules_root)
-                nested = native_rule and rules_root is not None and rpath.parent != rules_root
-                for pr in parse_rule_files(rpath, rsc, pp.profile, native_rule=native_rule):
-                    pr.directory_scoped = scoped
-                    if scoped or nested:
-                        pr.slug = f"{pr.slug}-{sha256_bytes(rel.as_posix().encode())[:12]}"
-                    if (pr.scope, pr.kind, pr.slug) not in ex_slugs:
-                        inv.rules.append(pr)
-                        ex_slugs.add((pr.scope, pr.kind, pr.slug))
-
+        _discover_profile_instructions(pp, workspace, home, wp, wu, inv)
     if "skills" in categories:
-        sroots: list[tuple[str, Path, Path]] = []
-        if wp and pp.proj_skills:
-            sroots.append(("project", pp.proj_skills, workspace))
-        if wu and pp.user_skills:
-            sroots.append(("user", pp.user_skills, pp.contained_root(pp.user_skills, "user", workspace, home)))
-        for lc, ls, lp in pp.legacy:
-            if lc == "skills" and ((ls == "project" and wp) or (ls == "user" and wu)):
-                sroots.append((ls, lp, pp.contained_root(lp, ls, workspace, home)))
-        seen_sk: set[tuple[str, str]] = set()
-        for ssc, sroot, aroot in sroots:
-            if not (sroot.exists() or sroot.is_symlink()):
-                continue
-            if _record_broken_symlink(sroot, workspace, home, inv.excluded):
-                continue
-            validate_contained(sroot, aroot, "skills_dir")
-            if not sroot.is_dir():
-                continue
-            for entry in sorted(sroot.iterdir()):
-                if _record_broken_symlink(entry, workspace, home, inv.excluded):
-                    continue
-                validate_contained(entry, aroot, f"skill:{entry.name}")
-                if pp.skip_hidden_skills and entry.name.startswith("."):
-                    continue
-                smd = entry / "SKILL.md"
-                if _record_broken_symlink(smd, workspace, home, inv.excluded):
-                    continue
-                if not entry.is_dir() or entry.name == "agent-skills-setup" or not (smd.exists() or smd.is_symlink()):
-                    continue
-                validate_contained(smd, aroot, f"skill_md:{entry.name}")
-                if (ssc, entry.name) in seen_sk:
-                    continue
-                seen_sk.add((ssc, entry.name))
-                meta, body = parse_frontmatter(smd.read_text(encoding="utf-8"))
-                inv.skills.append(DiscoveredSkill(entry.name, ssc, entry, meta, body, compute_skill_digest(entry, aroot), pp.profile, auth_root=aroot))
-
+        _discover_profile_skills(pp, workspace, home, wp, wu, inv)
     if "mcp" in categories:
-        if wp and pp.proj_mcp and (pp.proj_mcp.exists() or pp.proj_mcp.is_symlink()):
-            if not _record_broken_symlink(pp.proj_mcp, workspace, home, inv.excluded):
-                validate_contained(pp.proj_mcp, workspace, "project_mcp")
-                for srv in read_mcp_file(pp.proj_mcp, pp.proj_mcp_key, pp.proj_mcp_style).values():
-                    srv.source_profile = pp.profile
-                    inv.mcp_servers["project"].append(srv)
-        if wp and pp.profile == "claude-code" and pp.user_mcp and pp.user_mcp.is_file():
-            validate_contained(pp.user_mcp, home, "claude_local_mcp")
-            ex_n = {s.name for s in inv.mcp_servers["project"]}
-            for ws_cand in dict.fromkeys((str(workspace.resolve()), str(workspace))):
-                ptr = f"/projects/{ws_cand.replace('~', '~0').replace('/', '~1')}/mcpServers"
-                for srv in read_mcp_file(pp.user_mcp, ptr, "claude-code").values():
-                    if srv.name not in ex_n:
-                        srv.source_profile = pp.profile
-                        inv.mcp_servers["project"].append(srv)
-                        ex_n.add(srv.name)
-        if wu and pp.user_mcp and (pp.user_mcp.exists() or pp.user_mcp.is_symlink()):
-            if not _record_broken_symlink(pp.user_mcp, workspace, home, inv.excluded):
-                validate_contained(pp.user_mcp, pp.contained_root(pp.user_mcp, "user", workspace, home), "user_mcp")
-                for srv in read_mcp_file(pp.user_mcp, pp.user_mcp_key, pp.user_mcp_style).values():
-                    srv.source_profile = pp.profile
-                    inv.mcp_servers["user"].append(srv)
-        for lc, ls, lp in pp.legacy:
-            if lc == "mcp" and ((ls == "project" and wp) or (ls == "user" and wu)) and (lp.exists() or lp.is_symlink()):
-                if _record_broken_symlink(lp, workspace, home, inv.excluded):
-                    continue
-                validate_contained(lp, workspace if ls == "project" else home, "legacy_mcp")
-                ex_n = {s.name for s in inv.mcp_servers[ls]}
-                for srv in read_mcp_file(lp, "mcpServers", pp.profile).values():
-                    if srv.name not in ex_n:
-                        srv.source_profile = pp.profile
-                        inv.mcp_servers[ls].append(srv)
-
-    document_roots = [
-        ("commands", "project", pp.proj_cmds if wp else None, workspace),
-        ("commands", "user", pp.user_cmds if wu else None, home),
-        ("agents", "project", pp.proj_agents if wp else None, workspace),
-        ("agents", "user", pp.user_agents if wu else None, home),
-        ("workflows", "project", pp.proj_workflows if wp else None, workspace),
-        ("workflows", "user", pp.user_workflows if wu else None, home),
-        ("memory", "user", pp.user_memory if wu else None, home),
-    ]
-    for legacy_category, legacy_scope, legacy_root in pp.legacy:
-        if legacy_category == "workflows" and (
-            (legacy_scope == "project" and wp) or (legacy_scope == "user" and wu)
-        ):
-            document_roots.append((
-                legacy_category, legacy_scope, legacy_root,
-                workspace if legacy_scope == "project" else home,
-            ))
-
-    for cat, dsc, dpth, aroot in document_roots:
-        if cat not in categories or dpth is None or not (dpth.exists() or dpth.is_symlink()):
-            continue
-        aroot = pp.contained_root(dpth, dsc, workspace, home)
-        if _record_broken_symlink(dpth, workspace, home, inv.excluded):
-            continue
-        validate_contained(dpth, aroot, f"{cat}_dir")
-        if not dpth.is_dir():
-            continue
-        for f in sorted(dpth.rglob("*")):
-            if _record_broken_symlink(f, workspace, home, inv.excluded):
-                continue
-            validate_contained(f, aroot, f"{cat}:{f.name}")
-            if not f.is_file():
-                continue
-            if is_excluded_asset(f, dpth):
-                inv.excluded.append({"path": logical_path_str(f, workspace, home), "reason": "excluded_history_or_db_file"})
-                continue
-            rel_name = f.relative_to(dpth).as_posix()
-            sk_tag = "agent_nested" if (pp.profile == "antigravity" and cat == "agents" and f.name == "agent.md" and "/" in rel_name) else ""
-            inv.doc_items.append(DiscoveredDocItem(cat, rel_name, dsc, f, f.read_bytes(), pp.profile, subkind=sk_tag))
-
+        _discover_profile_mcp(pp, workspace, home, wp, wu, inv)
+    _discover_profile_documents(pp, workspace, home, wp, wu, categories, inv)
     if "hooks" in categories:
-        hook_sources: list[tuple[str, Path | None, Path]] = [
-            ("project", pp.proj_hooks if wp else None, workspace),
-            ("user", pp.user_hooks if wu else None, pp.contained_root(pp.user_hooks, "user", workspace, home)),
-        ]
-        found_hook_scopes: set[str] = set()
-        for lc, ls, lp in pp.legacy:
-            if lc == "hooks" and ((ls == "project" and wp) or (ls == "user" and wu)):
-                hook_sources.append((ls, lp, pp.contained_root(lp, ls, workspace, home)))
-        for idx, (hsc, hpth, aroot) in enumerate(hook_sources):
-            if idx >= 2 and hsc in found_hook_scopes:
-                continue
-            if hpth is None or not (hpth.exists() or hpth.is_symlink()):
-                continue
-            if _record_broken_symlink(hpth, workspace, home, inv.excluded):
-                continue
-            validate_contained(hpth, aroot, "hooks")
-            if hpth.is_file():
-                found_hook_scopes.add(hsc)
-                if pp.hooks_in_settings and hpth.name.startswith("settings"):
-                    doc = load_jsonc(hpth.read_text(encoding="utf-8"))
-                    if isinstance(doc, dict) and doc.get("hooks"):
-                        inv.doc_items.append(DiscoveredDocItem(
-                            "hooks", f"{pp.profile.split('-')[0]}-hooks.json", hsc, hpth,
-                            (json.dumps({"hooks": doc["hooks"]}, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
-                            pp.profile, subkind=f"{pp.profile.split('-')[0]}_hooks_json",
-                        ))
-                else:
-                    inv.doc_items.append(DiscoveredDocItem("hooks", hpth.name, hsc, hpth, hpth.read_bytes(), pp.profile))
-            elif hpth.is_dir():
-                found_hook_scopes.add(hsc)
-                for f in sorted(hpth.rglob("*")):
-                    if _record_broken_symlink(f, workspace, home, inv.excluded):
-                        continue
-                    validate_contained(f, aroot, f"hook:{f.name}")
-                    if f.is_file() and not is_excluded_asset(f, hpth):
-                        inv.doc_items.append(DiscoveredDocItem("hooks", f.relative_to(hpth).as_posix(), hsc, f, f.read_bytes(), pp.profile,
-                            executable=(os.name != "nt" and bool(f.stat().st_mode & stat.S_IXUSR))))
+        _discover_profile_hooks(pp, workspace, home, wp, wu, inv)
 
     if pp.profile == "antigravity":
         _discover_antigravity_extras(workspace, home, wp, wu, categories, inv)
@@ -2762,12 +2461,9 @@ def discover_profile(profile: str, workspace: Path, home: Path, scope: str, cate
     if "env_secrets" in categories and wp and workspace.is_dir():
         for entry in sorted(workspace.iterdir()):
             if (entry.is_file() or entry.is_symlink()) and is_project_dotenv(entry.name):
-                if _record_broken_symlink(entry, workspace, home, inv.excluded):
-                    continue
-                validate_contained(entry, workspace, f"dotenv:{entry.name}")
-                raw_env = entry.read_text(encoding="utf-8")
-                inv.env_files.append(DiscoveredEnvFile(entry.name, "project", entry, raw_env, parse_dotenv_secrets(raw_env)[1]))
-
+                if (checked_env := _probe_contained_path(entry, workspace, f"dotenv:{entry.name}", workspace=workspace, home=home, excluded=inv.excluded)) is not None:
+                    raw_env = checked_env.read_text(encoding="utf-8")
+                    inv.env_files.append(DiscoveredEnvFile(checked_env.name, "project", checked_env, raw_env, parse_dotenv_secrets(raw_env)[1]))
     return inv
 
 
@@ -2804,6 +2500,56 @@ def write_managed_file(
     return bpath
 
 
+def _write_or_compare_text_rule(
+    rule_slug: str, dst: Path, rendered: str, *, auth_root: Path,
+    backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool, note: str | None = None,
+) -> dict[str, Any]:
+    if dst.exists():
+        return act("instructions", rule_slug, "noop" if dst.read_text(encoding="utf-8").strip() == rendered.strip() else "conflict", dst)
+    data = rendered.encode("utf-8")
+    write_managed_file(dst, data, has_secrets=_payload_has_secrets(data), auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run)
+    return act("instructions", rule_slug, "migrated", dst, note=note)
+
+
+def _merge_section_into_target_doc(
+    cat: str, item_id: str, dst: Path, section_id: str, section_body: str, *, auth_root: Path,
+    backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
+    conflict_reason: str | None = None, note: str | None = None,
+) -> dict[str, Any]:
+    existing = dst.read_text(encoding="utf-8") if dst.exists() else ""
+    merged, status = merge_markdown_section(existing, section_id, section_body)
+    if status == "conflict":
+        return act(cat, item_id, "conflict", dst, reason=conflict_reason)
+    if status == "added":
+        data = merged.encode("utf-8")
+        write_managed_file(dst, data, has_secrets=_payload_has_secrets(data), auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run)
+    return act(cat, item_id, "noop" if status == "noop" else "migrated", dst, note=note)
+
+
+def _write_or_compare_target_bytes(
+    cat: str, item_id: str, dst: Path, data: bytes, *, auth_root: Path,
+    backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
+    src_path: Path | None = None, has_secrets: bool = False, report_has_secrets: bool = False,
+    executable: bool = False, check_exec_mode: bool = False, allow_git_tracked_secrets: bool = False,
+    conflict_reason: str | None = None, note: str | None = None,
+) -> dict[str, Any]:
+    sec_kw = {"has_secrets": has_secrets} if report_has_secrets else {}
+    if src_path is not None and dst.resolve(strict=False) == src_path.resolve(strict=False):
+        return act(cat, item_id, "noop", dst, **sec_kw)
+    if dst.exists():
+        same = dst.is_file() and dst.read_bytes() == data
+        mode_ok = (not check_exec_mode) or os.name == "nt" or (bool(dst.stat().st_mode & stat.S_IXUSR) == executable)
+        if same and mode_ok:
+            return act(cat, item_id, "noop", dst, **sec_kw)
+        return act(cat, item_id, "conflict", dst, reason=conflict_reason)
+    write_managed_file(
+        dst, data, has_secrets=has_secrets, executable=executable,
+        allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=auth_root,
+        backups=backups, warnings=warnings, dry_run=dry_run,
+    )
+    return act(cat, item_id, "migrated", dst, note=note, **sec_kw)
+
+
 def apply_rule_to_target(
     rule: DiscoveredRule, tpp: ProfilePaths, *, workspace: Path, home: Path | None = None,
     allow_broaden_scope: bool, redact_secrets: bool = False,
@@ -2813,15 +2559,14 @@ def apply_rule_to_target(
     if reason := rule_deferral(rule):
         return act("instructions", rule.slug, "deferred", reason=reason)
 
-    target_root = partial(
-        tpp.validated_target_root, scope=rule.scope, workspace=workspace, home=home or workspace, kind="rule",
-    )
+    target_root = partial(tpp.validated_target_root, scope=rule.scope, workspace=workspace, home=home or workspace, kind="rule")
+    write_rule = partial(_write_or_compare_text_rule, rule.slug, backups=backups, warnings=warnings, dry_run=dry_run)
+    merge_doc = partial(_merge_section_into_target_doc, "instructions", rule.slug, backups=backups, warnings=warnings, dry_run=dry_run)
 
     rule_body = _redact_document_text(rule.body) if redact_secrets else rule.body
     if tp == "zed" and is_p and (rule.kind == "always_on" or (rule.kind == "glob_scoped" and allow_broaden_scope)):
         first = _ZED_PROJECT_INSTRUCTIONS.index("AGENTS.md")
-        sh = [n for n in _ZED_PROJECT_INSTRUCTIONS[:first] if (workspace / n).is_file()]
-        if sh:
+        if sh := [n for n in _ZED_PROJECT_INSTRUCTIONS[:first] if (workspace / n).is_file()]:
             warnings.append({"code": "zed_first_match_shadow_check", "profile": "zed", "present_files": sh, "message": f"Native Zed selects {sh[0]} before AGENTS.md; shadowing files are unchanged."})
 
     if rule.kind == "always_on":
@@ -2834,33 +2579,17 @@ def apply_rule_to_target(
                 return act("instructions", rule.slug, "deferred", reason="no_target_rule_surface")
             root = target_root(rdir)
             if is_p and tp == "cline" and rdir.is_file():
-                existing = rdir.read_text(encoding="utf-8")
-                merged, outcome = merge_markdown_section(existing, rule.slug, rule_body)
-                if outcome == "added":
-                    data = merged.encode("utf-8")
-                    write_managed_file(rdir, data, has_secrets=_payload_has_secrets(data), auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-                return act("instructions", rule.slug, "migrated" if outcome == "added" else outcome, rdir)
+                return merge_doc(rdir, rule.slug, rule_body, auth_root=root)
             dst = rdir / f"{rule.slug}.md"
-            root = target_root(dst)
-            if dst.exists():
-                return act("instructions", rule.slug, "noop" if dst.read_text(encoding="utf-8").strip() == rule_body.strip() else "conflict", dst)
-            write_managed_file(dst, (rule_body.strip() + "\n").encode("utf-8"), has_secrets=_payload_has_secrets((rule_body.strip() + "\n").encode("utf-8")), auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-            return act("instructions", rule.slug, "migrated", dst)
+            return write_rule(dst, rule_body.strip() + "\n", auth_root=target_root(dst))
         root = target_root(dst)
         if dst.resolve(strict=False) == rule.source_path.resolve(strict=False):
             return act("instructions", rule.slug, "noop", dst)
-        existing = dst.read_text(encoding="utf-8") if dst.exists() else ""
-        merged, st = merge_markdown_section(existing, rule.slug, rule_body)
-        if st in ("noop", "conflict"):
-            return act("instructions", rule.slug, st, dst, reason="divergent_section_with_same_id" if st == "conflict" else None)
-        write_managed_file(dst, merged.encode("utf-8"), has_secrets=_payload_has_secrets(merged.encode("utf-8")), auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-        return act("instructions", rule.slug, "migrated", dst)
+        return merge_doc(dst, rule.slug, rule_body, auth_root=root, conflict_reason="divergent_section_with_same_id")
 
     if rule.kind == "glob_scoped":
         rdir = tpp.proj_rules if is_p else tpp.user_rules
-        rendered: str | None = None
-        dst: Path | None = None
-        glob_blocked_user = (not is_p and tpp.user_rules_always_apply)
+        glob_blocked_user = not is_p and tpp.user_rules_always_apply
         gval: Any = rule.globs[0] if len(rule.globs) == 1 else ", ".join(rule.globs)
         glob_styles = {
             "paths": (".md", {"paths": rule.globs}),
@@ -2875,37 +2604,20 @@ def apply_rule_to_target(
             meta = dict(fm_meta)
             if tpp.rule_glob_style == "trigger_glob" and rule.description:
                 meta["description"] = rule.description
-            dst, rendered = rdir / f"{rule.slug}{ext}", render_frontmatter(meta, rule_body)
-        elif allow_broaden_scope and (tpp.proj_doc if is_p else tpp.user_doc):
-            ddoc = (tpp.proj_doc if is_p else tpp.user_doc)
-            assert ddoc is not None
-            root = target_root(ddoc)
-            ex = ddoc.read_text(encoding="utf-8") if ddoc.exists() else ""
-            merged, st = merge_markdown_section(ex, rule.slug, f"> Scoped guideline (`{', '.join(rule.globs)}`)\n\n{rule_body.strip()}\n")
-            if st == "conflict":
-                return act("instructions", rule.slug, "conflict", ddoc)
-            if st == "added":
-                write_managed_file(ddoc, merged.encode("utf-8"), has_secrets=_payload_has_secrets(merged.encode("utf-8")), auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-            return act("instructions", rule.slug, "noop" if st == "noop" else "migrated", ddoc, note="Broadened glob rule (--allow-broaden-scope)")
-        else:
-            intended = (rdir / f"{rule.slug}.md") if rdir else (tpp.proj_doc if is_p else tpp.user_doc)
-            reason = (
-                f"{tp.split('-')[0]}_user_rules_always_apply_cannot_scope_globs"
-                if glob_blocked_user
-                else f"{tp} lacks verified file-glob rule frontmatter; handed off instead of widening scope"
-            )
-            return _handoff(
-                "instructions", rule.slug, src_profile=rule.source_profile, dst_profile=tp,
-                src_path=rule.source_path, intended_target=intended, reason=reason,
-                guidance=f"Read references/products/{tp}.md and references/instructions.md; adapt glob pattern {rule.globs} manually (or convert into an on-demand Skill) without widening into unconditional rules unless intended.",
-                has_secrets=_payload_has_secrets(rule_body.encode("utf-8")),
-            )
-        assert dst is not None and rendered is not None
-        root = target_root(dst)
-        if dst.exists():
-            return act("instructions", rule.slug, "noop" if dst.read_text(encoding="utf-8").strip() == rendered.strip() else "conflict", dst)
-        write_managed_file(dst, rendered.encode("utf-8"), has_secrets=_payload_has_secrets(rendered.encode("utf-8")), auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-        return act("instructions", rule.slug, "migrated", dst, note="Converted glob-scoped rule; activation timing is host-specific")
+            dst = rdir / f"{rule.slug}{ext}"
+            return write_rule(dst, render_frontmatter(meta, rule_body), auth_root=target_root(dst), note="Converted glob-scoped rule; activation timing is host-specific")
+        ddoc = tpp.proj_doc if is_p else tpp.user_doc
+        if allow_broaden_scope and ddoc is not None:
+            scoped_body = f"> Scoped guideline (`{', '.join(rule.globs)}`)\n\n{rule_body.strip()}\n"
+            return merge_doc(ddoc, rule.slug, scoped_body, auth_root=target_root(ddoc), note="Broadened glob rule (--allow-broaden-scope)")
+        intended = (rdir / f"{rule.slug}.md") if rdir else ddoc
+        reason = f"{tp.split('-')[0]}_user_rules_always_apply_cannot_scope_globs" if glob_blocked_user else f"{tp} lacks verified file-glob rule frontmatter; handed off instead of widening scope"
+        return _handoff(
+            "instructions", rule.slug, src_profile=rule.source_profile, dst_profile=tp,
+            src_path=rule.source_path, intended_target=intended, reason=reason,
+            guidance=f"Read references/products/{tp}.md and references/instructions.md; adapt glob pattern {rule.globs} manually (or convert into an on-demand Skill) without widening into unconditional rules unless intended.",
+            has_secrets=_payload_has_secrets(rule_body.encode("utf-8")),
+        )
 
     if rule.kind == "model_selected":
         rdir = tpp.proj_rules if is_p else tpp.user_rules
@@ -2924,13 +2636,8 @@ def apply_rule_to_target(
             if sdir is None:
                 return act("instructions", rule.slug, "deferred", reason="no_on_demand_surface")
             dst, rendered = sdir / rule.slug / "SKILL.md", render_frontmatter({"name": rule.slug, "description": desc}, rule_body)
-        root = target_root(dst)
-        if dst.exists():
-            return act("instructions", rule.slug, "noop" if dst.read_text(encoding="utf-8").strip() == rendered.strip() else "conflict", dst)
-        write_managed_file(dst, rendered.encode("utf-8"), has_secrets=_payload_has_secrets(rendered.encode("utf-8")), auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-        return act("instructions", rule.slug, "migrated", dst, note="Converted model-selected rule to on-demand surface")
+        return write_rule(dst, rendered, auth_root=target_root(dst), note="Converted model-selected rule to on-demand surface")
 
-    # Manual rule -> manual-only Skill, Kiro inclusion: manual, Antigravity trigger: manual, or explicit command
     rdir = tpp.proj_rules if is_p else tpp.user_rules
     manual_style = tpp.rule_manual_style
     if manual_style in ("kiro_manual", "trigger_manual") and rdir:
@@ -2938,37 +2645,20 @@ def apply_rule_to_target(
         if manual_style == "trigger_manual" and rule.description:
             meta["description"] = rule.description
         dst = rdir / f"{rule.slug}.md"
-        rendered = render_frontmatter(meta, rule_body)
-        root = target_root(dst)
-        if dst.exists():
-            return act("instructions", rule.slug, "noop" if dst.read_text(encoding="utf-8").strip() == rendered.strip() else "conflict", dst)
-        write_managed_file(dst, rendered.encode("utf-8"), has_secrets=_payload_has_secrets(rendered.encode("utf-8")), auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-        return act("instructions", rule.slug, "migrated", dst, note=f"Mapped manual rule via {manual_style}")
+        return write_rule(dst, render_frontmatter(meta, rule_body), auth_root=target_root(dst), note=f"Mapped manual rule via {manual_style}")
 
-    if manual_style == "manual_skill":
-        sdir = tpp.proj_skills if is_p else tpp.user_skills
-        if sdir is not None:
-            dst = sdir / rule.slug / "SKILL.md"
-            rendered = render_frontmatter({"name": rule.slug, "description": f"Manual workflow /{rule.slug} (explicit invocation only).", "disable-model-invocation": True}, rule_body)
-            root = target_root(dst)
-            if dst.exists():
-                return act("instructions", rule.slug, "noop" if dst.read_text(encoding="utf-8").strip() == rendered.strip() else "conflict", dst)
-            write_managed_file(dst, rendered.encode("utf-8"), has_secrets=_payload_has_secrets(rendered.encode("utf-8")), auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-            return act("instructions", rule.slug, "migrated", dst, note="Converted manual rule to manual-only Skill (disable-model-invocation: true)")
+    if manual_style == "manual_skill" and (sdir := (tpp.proj_skills if is_p else tpp.user_skills)) is not None:
+        dst = sdir / rule.slug / "SKILL.md"
+        rendered = render_frontmatter({"name": rule.slug, "description": f"Manual workflow /{rule.slug} (explicit invocation only).", "disable-model-invocation": True}, rule_body)
+        return write_rule(dst, rendered, auth_root=target_root(dst), note="Converted manual rule to manual-only Skill (disable-model-invocation: true)")
 
-    cdir = tpp.proj_cmds if is_p else tpp.user_cmds
-    if cdir is not None and tp != "gemini-cli":
+    if (cdir := (tpp.proj_cmds if is_p else tpp.user_cmds)) is not None and tp != "gemini-cli":
         dst = cdir / f"{rule.slug}{'.prompt.md' if tp == 'vscode' else '.md'}"
-        rendered = rule_body.strip() + "\n"
-        root = target_root(dst)
-        if dst.exists():
-            return act("instructions", rule.slug, "noop" if dst.read_text(encoding="utf-8").strip() == rendered.strip() else "conflict", dst)
-        write_managed_file(dst, rendered.encode("utf-8"), has_secrets=_payload_has_secrets(rendered.encode("utf-8")), auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-        return act("instructions", rule.slug, "migrated", dst, note="Converted manual rule to explicit command/prompt")
+        return write_rule(dst, rule_body.strip() + "\n", auth_root=target_root(dst), note="Converted manual rule to explicit command/prompt")
 
     return _handoff(
         "instructions", rule.slug, src_profile=rule.source_profile, dst_profile=tp,
-        src_path=rule.source_path, intended_target=(tpp.proj_rules if is_p else tpp.user_rules),
+        src_path=rule.source_path, intended_target=rdir,
         reason=f"{tp} lacks verified manual-only rule flag; handed off instead of making always-on",
         guidance=f"Read references/products/{tp}.md and references/instructions.md; rewrite as an explicit slash command or manual-only Skill rather than placing in {tp} always-on rules.",
         has_secrets=_payload_has_secrets(rule_body.encode("utf-8")),
@@ -2976,16 +2666,12 @@ def apply_rule_to_target(
 
 
 def _payload_has_secrets(data: bytes) -> bool:
-    """Return True if serialized content still contains a credential literal."""
     return _document_text_has_secrets(data.decode("utf-8", errors="replace"))
 
 
 def _resource_contains_secrets(content: bytes) -> bool:
-    """Classify a resource as secret-bearing before it is copied or written."""
     text = content.decode("utf-8", errors="replace")
-    if parse_dotenv_secrets(text)[1]:
-        return True
-    return _document_text_has_secrets(text)
+    return bool(parse_dotenv_secrets(text)[1]) or _document_text_has_secrets(text)
 
 
 def _redact_resource(content: bytes) -> bytes:
@@ -2995,46 +2681,28 @@ def _redact_resource(content: bytes) -> bytes:
 
 
 def _synthesize_skill_frontmatter(skill: DiscoveredSkill) -> tuple[bytes | None, list[str]]:
-    """Fill missing SKILL.md name/description frontmatter when required."""
     if skill.meta.get("name") == skill.name and str(skill.meta.get("description") or "").strip():
         return None, []
     nm = dict(skill.meta)
     nm["name"] = skill.name
     if not str(nm.get("description") or "").strip():
-        cand_line = next(
-            (ln.strip() for ln in skill.body.splitlines() if ln.strip() and not ln.strip().startswith("#")),
-            "",
-        ) or next((ln.lstrip("# ").strip() for ln in skill.body.splitlines() if ln.strip()), "")
-        nm["description"] = (cand_line[:160].strip() if cand_line else f"Skill {skill.name}")
+        nm["description"] = _first_summary_line(skill.body, f"Skill {skill.name}")
     return render_frontmatter(nm, skill.body).encode("utf-8"), ["Synthesized SKILL.md frontmatter (name/description)"]
 
 
 def _write_skill_to_directory(
-    skill: DiscoveredSkill, dst_dir: Path, sroot: Path, *,
-    alt_md: bytes | None, notes: list[str], auth_src: Path,
-    allow_git_tracked_secrets: bool, backups: BackupManager, warnings: list[dict[str, Any]],
-    dry_run: bool, redact_secrets: bool,
+    skill: DiscoveredSkill, dst_dir: Path, sroot: Path, *, alt_md: bytes | None, notes: list[str], auth_src: Path,
+    allow_git_tracked_secrets: bool, backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool, redact_secrets: bool,
 ) -> dict[str, Any]:
-    raw_files = dict(skill.verified_files) if skill.verified_files is not None else {}
-    if skill.verified_files is None:
-        for p in sorted(skill.directory.rglob("*")):
-            if p.is_symlink() and not p.exists():
-                continue
-            validate_contained(p, auth_src, f"skill:{skill.name}")
-            if p.is_file() and not is_excluded_asset(p, skill.directory):
-                rel = p.relative_to(skill.directory)
-                executable = bool(p.stat().st_mode & stat.S_IXUSR) or (
-                    "scripts" in rel.parts and p.suffix in (".py", ".sh"))
-                raw_files[rel] = (p.read_bytes(), executable)
+    raw_files = dict(skill.verified_files) if skill.verified_files is not None else {rel: (p.read_bytes(), ex) for p, rel, ex in _iter_skill_files(skill.directory, auth_src, skill.name)}
     if alt_md is not None:
-        path = Path("SKILL.md")
-        raw_files[path] = (alt_md, raw_files.get(path, (b"", False))[1])
+        sk_md = Path("SKILL.md")
+        raw_files[sk_md] = (alt_md, raw_files.get(sk_md, (b"", False))[1])
 
     src_map: dict[Path, tuple[bytes, bool, bool]] = {}
     for rel, (content, executable) in raw_files.items():
         has_secrets = _resource_contains_secrets(content)
-        data = _redact_resource(content) if redact_secrets and has_secrets else content
-        src_map[rel] = (data, executable, has_secrets)
+        src_map[rel] = (_redact_resource(content) if (redact_secrets and has_secrets) else content, executable, has_secrets)
 
     if dst_dir.exists():
         dst_map: dict[Path, bytes] = {}
@@ -3047,7 +2715,11 @@ def _write_skill_to_directory(
         return act("skills", skill.name, "conflict", dst_dir, reason="existing_skill_has_different_content")
 
     for rel, (data, is_ex, has_sec) in src_map.items():
-        write_managed_file(dst_dir / rel, data, has_secrets=has_sec, executable=is_ex, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=sroot, backups=backups, warnings=warnings, dry_run=dry_run)
+        write_managed_file(
+            dst_dir / rel, data, has_secrets=has_sec, executable=is_ex,
+            allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=sroot,
+            backups=backups, warnings=warnings, dry_run=dry_run,
+        )
     return act("skills", skill.name, "migrated", dst_dir, note="; ".join(notes) if notes else None)
 
 
@@ -3088,41 +2760,23 @@ def apply_skill_to_target(
 
 def _document_has_secrets(doc: Any) -> bool:
     if isinstance(doc, dict):
-        for k, v in doc.items():
-            if SENSITIVE_KEY_RE.search(str(k)) and not _looks_like_placeholder(v):
-                return True
-            if _document_has_secrets(v):
-                return True
-        return False
+        return any((SENSITIVE_KEY_RE.search(str(k)) and not _looks_like_placeholder(v)) or _document_has_secrets(v) for k, v in doc.items())
     if isinstance(doc, list):
         return any(_document_has_secrets(v) for v in doc)
-    if isinstance(doc, str) and doc.strip():
-        return bool(
-            SECRET_VALUE_RE.search(doc)
-            and not ENV_PLACEHOLDER_RE.match(doc)
-            and not INPUT_PLACEHOLDER_RE.match(doc)
-            and not BEARER_ENV_RE.match(doc),
-        )
-    return False
+    return bool(isinstance(doc, str) and doc.strip() and SECRET_VALUE_RE.search(doc) and not _looks_like_placeholder(doc))
 
 
 def _document_text_has_secrets(text: str) -> bool:
-    # Check whether credential literals remain as tokens, Bearer headers, or auth headers.
-    if INLINE_SECRET_RE.search(text):
-        return True
-    if BEARER_LITERAL_RE.search(text):
+    if INLINE_SECRET_RE.search(text) or BEARER_LITERAL_RE.search(text):
         return True
     for line in text.splitlines():
         m = HEADER_LITERAL_RE.match(line)
-        if m is None:
-            continue
-        if m.group(1).lower() in HEADER_SECRET_KEYS and not ENV_PLACEHOLDER_RE.match(m.group(2)):
+        if m is not None and m.group(1).lower() in HEADER_SECRET_KEYS and not ENV_PLACEHOLDER_RE.match(m.group(2)):
             return True
     return False
 
 
 def _redact_document_text(text: str) -> str:
-    # Replace credential literals inside free-form document text with env placeholders.
     out = INLINE_SECRET_RE.sub(D + "{REDACTED_SECRET}", text)
     out = BEARER_LITERAL_RE.sub("Bearer " + D + "{REDACTED_SECRET}", out)
 
@@ -3132,21 +2786,114 @@ def _redact_document_text(text: str) -> str:
         rest = m.string[start:(None if end < 0 else end)].rstrip()
         return m.group(0) if PY_ENV_LOOKUP_RE.fullmatch(rest) else m.group(1) + D + "{REDACTED_SECRET}"
 
-    out = re.sub(
+    return re.sub(
         r"(?im)^([ \t]*[\"\x27]?(?:authorization|proxy-authorization|x-api-key|api[-_]?key|"
         r"access[-_]?token|auth[-_]?token|token|secret|password|credential|cookie)"
         r"[\"\x27]?[ \t]*[:=][ \t]*[\"\x27]?)([^\"\x27\s,;]+)",
         _header, out,
     )
-    return out
 
 
-def _looks_like_placeholder(v: Any) -> bool:
-    if not isinstance(v, str):
-        return False
-    return bool(
-        ENV_PLACEHOLDER_RE.match(v) or INPUT_PLACEHOLDER_RE.match(v) or BEARER_ENV_RE.match(v)
-    )
+def _load_claude_settings_payload(raw_bytes: bytes, *, redact_secrets: bool) -> tuple[dict[str, Any] | None, bool]:
+    parsed = load_jsonc(raw_bytes.decode("utf-8"))
+    if not isinstance(parsed, dict):
+        return None, False
+    if redact_secrets and isinstance(parsed.get("env"), dict):
+        parsed = dict(parsed)
+        parsed["env"], _ = _scan_and_redact_dict_secrets(parsed["env"], prefix="env", redact=True)
+    _, sec_found = _scan_and_redact_dict_secrets(parsed.get("env", {}), prefix="env", redact=False)
+    return parsed, bool(sec_found) or _document_has_secrets(parsed)
+
+
+def _load_codex_settings_payload(raw_bytes: bytes, *, redact_secrets: bool) -> tuple[dict[str, Any], bool]:
+    parsed = tomllib.loads(raw_bytes.decode("utf-8"))
+    if redact_secrets:
+        parsed, _ = _scan_and_redact_dict_secrets(parsed, redact=True)
+    _, sec_found = _scan_and_redact_dict_secrets(parsed, redact=False)
+    return parsed, bool(sec_found) or _document_has_secrets(parsed)
+
+
+def _compare_existing_mcp_server(srv: NormalizedMcp, existing_map: dict[str, NormalizedMcp], dst_path: Path, *, redact_secrets: bool) -> dict[str, Any] | None:
+    if srv.name not in existing_map:
+        return None
+    hs, sl = srv.secret_summary()
+    same = existing_map[srv.name].comparison_signature() == srv.comparison_signature(redact_secrets=redact_secrets)
+    return act("mcp", srv.name, "noop" if same else "conflict", dst_path, reason=None if same else "existing_target_server_differs", has_secrets=hs and (not redact_secrets if same else True), secrets=sl)
+
+
+def _apply_mcp_servers_toml(
+    incoming: list[NormalizedMcp], existing_map: dict[str, NormalizedMcp], *, dst_path: Path, dst_key_path: str,
+    any_sec: bool, redact_secrets: bool, allow_git_tracked_secrets: bool, auth_root: Path | None,
+    backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
+) -> list[dict[str, Any]]:
+    if not split_key_path(dst_key_path):
+        raise SafetyRefusalError("invalid_mcp_key_path", "TOML MCP destination must name a table")
+    ex_text = dst_path.read_text(encoding="utf-8") if dst_path.exists() else ""
+    if dst_path.exists() and not any_sec:
+        try:
+            any_sec = _document_has_secrets(tomllib.loads(ex_text))
+        except tomllib.TOMLDecodeError:
+            any_sec = bool(SECRET_VALUE_RE.search(ex_text))
+    results: list[dict[str, Any]] = []
+    blocks: list[str] = []
+    for srv in incoming:
+        if existing_res := _compare_existing_mcp_server(srv, existing_map, dst_path, redact_secrets=redact_secrets):
+            results.append(existing_res)
+            continue
+        hs, sl = srv.secret_summary()
+        blk, notes, lit_out = render_codex_toml_server_block(srv, redact_secrets=redact_secrets, key_path=dst_key_path)
+        if blk is None:
+            results.append(act("mcp", srv.name, "deferred", dst_path, reason="; ".join(notes) or "unrepresentable_in_codex_toml", has_secrets=hs, secrets=sl))
+            continue
+        blocks.append(blk)
+        any_sec = any_sec or lit_out
+        results.append(act("mcp", srv.name, "migrated", dst_path, has_secrets=lit_out, secrets=sl, note="; ".join(notes) if notes else None))
+    if blocks:
+        sep = "" if not ex_text else ("\n" if ex_text.endswith("\n") else "\n\n")
+        final_toml = ex_text + sep + "\n".join(b.rstrip("\n") + "\n" for b in blocks)
+        tomllib.loads(final_toml)
+        write_managed_file(dst_path, final_toml.encode("utf-8"), has_secrets=any_sec, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run)
+    return results
+
+
+def _apply_mcp_servers_json(
+    incoming: list[NormalizedMcp], existing_map: dict[str, NormalizedMcp], *, dst_path: Path, dst_key_path: str,
+    dst_style: str, any_sec: bool, redact_secrets: bool, allow_git_tracked_secrets: bool, auth_root: Path | None,
+    backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
+) -> list[dict[str, Any]]:
+    doc: dict[str, Any] = {}
+    if dst_path.exists() and dst_path.is_file():
+        loaded = load_jsonc(dst_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            doc = loaded
+    eff_kp = "mcp.servers" if (dst_style == "opencode" and dst_key_path == "mcp" and isinstance(doc.get("mcp"), dict) and isinstance(doc["mcp"].get("servers"), dict)) else dst_key_path
+    parts = split_key_path(eff_kp)
+    container = dict(get_nested_dict(doc, parts))
+    results: list[dict[str, Any]] = []
+    changed = False
+    for srv in incoming:
+        if existing_res := _compare_existing_mcp_server(srv, existing_map, dst_path, redact_secrets=redact_secrets):
+            results.append(existing_res)
+            continue
+        hs, sl = srv.secret_summary()
+        try:
+            ed, notes = serialize_mcp_for_json_style(srv, dst_style, redact_secrets=redact_secrets)
+        except UnrepresentableMcpServer as exc:
+            results.append(act("mcp", srv.name, "deferred", dst_path, reason=str(exc), has_secrets=hs, secrets=sl))
+            continue
+        container[srv.name] = ed
+        changed = True
+        wrote_s = hs and not redact_secrets
+        any_sec = any_sec or wrote_s
+        results.append(act("mcp", srv.name, "migrated", dst_path, has_secrets=wrote_s, secrets=sl, note="; ".join(notes) if notes else None))
+    if changed:
+        # Scan existing non-MCP settings once per batch write.
+        any_sec = any_sec or _document_has_secrets(doc)
+        set_nested_dict(doc, parts, container)
+        serialized = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+        json.loads(serialized)
+        write_managed_file(dst_path, serialized.encode("utf-8"), has_secrets=any_sec, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run)
+    return results
 
 
 def apply_mcp_servers_to_file(
@@ -3167,24 +2914,18 @@ def apply_mcp_servers_to_file(
     for name, cands in by_name.items():
         sig0 = cands[0].comparison_signature(redact_secrets=redact_secrets)
         if all(c.comparison_signature(redact_secrets=redact_secrets) == sig0 for c in cands[1:]):
-            incoming.append(cands[0])
+            if reason := cands[0].deferred_reason():
+                results.append(act("mcp", name, "deferred", dst_path, reason=reason))
+            else:
+                incoming.append(cands[0])
         else:
             hs, sl = cands[0].secret_summary()
             results.append(act("mcp", name, "conflict", dst_path, reason="conflicting_definitions_across_sources", has_secrets=hs, secrets=sl))
-    eligible = []
-    for srv in incoming:
-        if reason := srv.deferred_reason():
-            results.append(act("mcp", srv.name, "deferred", dst_path, reason=reason))
-        else:
-            eligible.append(srv)
-    incoming = eligible
     if not incoming:
         return results
 
     if dst_style == "claude-code" and claude_local_fallback_file and not redact_secrets and not allow_git_tracked_secrets and git_path_status(dst_path) == "tracked":
-        sec_srvs = [s for s in incoming if s.secret_summary()[0]]
-        plain_srvs = [s for s in incoming if not s.secret_summary()[0]]
-        if sec_srvs:
+        if sec_srvs := [s for s in incoming if s.secret_summary()[0]]:
             ptr = f"/projects/{str(workspace.resolve()).replace('~', '~0').replace('/', '~1')}/mcpServers"
             msg = f"Target '{dst_path.name}' is Git-tracked; routed {len(sec_srvs)} secret-bearing MCP server(s) to untracked '{claude_local_fallback_file.name}' (projects[workspace].mcpServers)."
             warnings.append({"code": "routed_git_tracked_secret_mcp", "from": str(dst_path), "to": str(claude_local_fallback_file), "message": msg})
@@ -3197,88 +2938,22 @@ def apply_mcp_servers_to_file(
             for r in routed:
                 r["routed_from_git_tracked"] = str(dst_path)
             results.extend(routed)
-            incoming = plain_srvs
+            incoming = [s for s in incoming if not s.secret_summary()[0]]
             if not incoming:
                 return results
 
     afmt = ("toml" if dst_path.suffix.lower() == ".toml" else "json") if dst_fmt == "auto" else dst_fmt
     existing_map = read_mcp_file(dst_path, dst_key_path, "codex_toml" if afmt == "toml" else dst_style, fmt=afmt)
     any_sec = any(es.secret_summary()[0] for es in existing_map.values())
-    if afmt == "toml" and dst_path.exists() and not any_sec:
-        ex_text_for_scan = dst_path.read_text(encoding="utf-8")
-        try:
-            if _document_has_secrets(tomllib.loads(ex_text_for_scan)):
-                any_sec = True
-        except tomllib.TOMLDecodeError:
-            if SECRET_VALUE_RE.search(ex_text_for_scan):
-                any_sec = True
-
     if afmt == "toml":
-        if not split_key_path(dst_key_path):
-            raise SafetyRefusalError("invalid_mcp_key_path", "TOML MCP destination must name a table")
-        ex_text = dst_path.read_text(encoding="utf-8") if dst_path.exists() else ""
-        blocks: list[str] = []
-        for srv in incoming:
-            hs, sl = srv.secret_summary()
-            if srv.name in existing_map:
-                same = existing_map[srv.name].comparison_signature() == srv.comparison_signature(redact_secrets=redact_secrets)
-                results.append(act("mcp", srv.name, "noop" if same else "conflict", dst_path, reason=None if same else "existing_target_server_differs", has_secrets=hs and (not redact_secrets if same else True), secrets=sl))
-                continue
-            blk, notes, lit_out = render_codex_toml_server_block(srv, redact_secrets=redact_secrets, key_path=dst_key_path)
-            if blk is None:
-                results.append(act("mcp", srv.name, "deferred", dst_path, reason="; ".join(notes) or "unrepresentable_in_codex_toml", has_secrets=hs, secrets=sl))
-                continue
-            blocks.append(blk)
-            any_sec = any_sec or lit_out
-            results.append(act("mcp", srv.name, "migrated", dst_path, has_secrets=lit_out, secrets=sl, note="; ".join(notes) if notes else None))
-        if blocks:
-            sep = "" if not ex_text else ("\n" if ex_text.endswith("\n\n") else ("\n" if ex_text.endswith("\n") else "\n\n"))
-            final_toml = ex_text + sep + "\n".join(b.rstrip("\n") + "\n" for b in blocks)
-            tomllib.loads(final_toml)
-            write_managed_file(dst_path, final_toml.encode("utf-8"), has_secrets=any_sec, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run)
-        return results
-
-    doc: dict[str, Any] = {}
-    if dst_path.exists() and dst_path.is_file():
-        loaded = load_jsonc(dst_path.read_text(encoding="utf-8"))
-        if isinstance(loaded, dict):
-            doc = loaded
-    eff_kp = "mcp.servers" if (dst_style == "opencode" and dst_key_path == "mcp" and isinstance(doc.get("mcp"), dict) and isinstance(doc["mcp"].get("servers"), dict)) else dst_key_path
-    parts = split_key_path(eff_kp)
-    container = dict(get_nested_dict(doc, parts))
-    changed = False
-    for srv in incoming:
-        hs, sl = srv.secret_summary()
-        if srv.name in existing_map:
-            same = existing_map[srv.name].comparison_signature() == srv.comparison_signature(redact_secrets=redact_secrets)
-            results.append(act("mcp", srv.name, "noop" if same else "conflict", dst_path, reason=None if same else "existing_target_server_differs", has_secrets=hs and (not redact_secrets if same else True), secrets=sl))
-            continue
-        try:
-            ed, notes = serialize_mcp_for_json_style(srv, dst_style, redact_secrets=redact_secrets)
-        except UnrepresentableMcpServer as exc:
-            results.append(act("mcp", srv.name, "deferred", dst_path, reason=str(exc), has_secrets=hs, secrets=sl))
-            continue
-        container[srv.name] = ed
-        changed = True
-        wrote_s = hs and not redact_secrets
-        any_sec = any_sec or wrote_s
-        results.append(act("mcp", srv.name, "migrated", dst_path, has_secrets=wrote_s, secrets=sl, note="; ".join(notes) if notes else None))
-    if changed:
-        # The target document is unchanged throughout the loop. Scan its
-        # non-MCP settings once, not once for every incoming plain server.
-        any_sec = any_sec or _document_has_secrets(doc)
-        set_nested_dict(doc, parts, container)
-        serialized = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
-        json.loads(serialized)
-        write_managed_file(dst_path, serialized.encode("utf-8"), has_secrets=any_sec, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run)
+        results.extend(_apply_mcp_servers_toml(incoming, existing_map, dst_path=dst_path, dst_key_path=dst_key_path, any_sec=any_sec, redact_secrets=redact_secrets, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run))
+    else:
+        results.extend(_apply_mcp_servers_json(incoming, existing_map, dst_path=dst_path, dst_key_path=dst_key_path, dst_style=dst_style, any_sec=any_sec, redact_secrets=redact_secrets, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run))
     return results
 
 
 def checked_doc_name(value: str) -> str:
-    """Validate a portable relative path."""
-    if (not isinstance(value, str) or not value or PureWindowsPath(value).anchor
-            or any(part in {"", ".", ".."} for part in value.split("/"))
-            or "\\" in value or ":" in value):
+    if not isinstance(value, str) or not value or PureWindowsPath(value).anchor or any(part in {"", ".", ".."} for part in value.split("/")) or "\\" in value or ":" in value:
         raise SafetyRefusalError("invalid_document_path", "Expected a portable relative document path")
     return value
 
@@ -3286,72 +2961,64 @@ def checked_doc_name(value: str) -> str:
 ANTIGRAVITY_BUILTIN_AGENTS = frozenset({"self", "browser", "research", "image-generator"})
 CLAUDE_TO_ANTIGRAVITY_TOOLS: dict[str, list[str]] = {
     "Read": ["read_file"], "Glob": ["read_file"], "Grep": ["read_file"],
-    "Edit": ["edit_file"], "MultiEdit": ["edit_file"],
-    "Write": ["write_file"],
-    "Bash": ["run_command", "manage_task"],
-    "WebSearch": ["search_web"], "WebFetch": ["search_web"],
+    "Edit": ["edit_file"], "MultiEdit": ["edit_file"], "Write": ["write_file"],
+    "Bash": ["run_command", "manage_task"], "WebSearch": ["search_web"], "WebFetch": ["search_web"],
 }
 ANTIGRAVITY_TO_CLAUDE_TOOLS: dict[str, list[str]] = {
-    "read_file": ["Read"], "view_file": ["Read"],
-    "grep_search": ["Grep"], "find_by_name": ["Glob"],
+    "read_file": ["Read"], "view_file": ["Read"], "grep_search": ["Grep"], "find_by_name": ["Glob"],
     "edit_file": ["Edit"], "replace_file_content": ["Edit"], "multi_replace_file_content": ["Edit"],
-    "write_file": ["Write"], "write_to_file": ["Write"],
-    "run_command": ["Bash"],
+    "write_file": ["Write"], "write_to_file": ["Write"], "run_command": ["Bash"],
     "search_web": ["WebSearch"], "read_url_content": ["WebFetch"],
 }
-
-
-def _first_summary_line(body: str, fallback: str) -> str:
-    cand = next((ln.strip() for ln in body.splitlines() if ln.strip() and not ln.strip().startswith("#")), "")
-    if not cand:
-        cand = next((ln.lstrip("# ").strip() for ln in body.splitlines() if ln.strip()), "")
-    return (cand[:160].strip() if cand else fallback)
-
-
 AGENT_UNREPRESENTABLE_KEYS = frozenset({
     "isolation", "permissionMode", "context", "disallowedTools", "maxTurns",
     "hooks", "mcpServers", "skills", "commandExecutionPolicy", "toolsSettings",
 })
 
 
+def _first_summary_line(body: str, fallback: str) -> str:
+    cand = next((ln.strip() for ln in body.splitlines() if ln.strip() and not ln.strip().startswith("#")), "")
+    if not cand:
+        cand = next((ln.lstrip("# ").strip() for ln in body.splitlines() if ln.strip()), "")
+    return cand[:160].strip() if cand else fallback
+
+
+def _map_agent_tools(src_tools: list[str], mapping: dict[str, list[str]]) -> tuple[list[str], list[str]]:
+    mapped, unmapped = [], []
+    for tool in src_tools:
+        if tool in mapping:
+            for target_tool in mapping[tool]:
+                if target_tool not in mapped:
+                    mapped.append(target_tool)
+        else:
+            unmapped.append(tool)
+    return mapped, unmapped
+
+
 def _translate_agent_markdown(doc_text: str, item_name: str, src_profile: str, dst_profile: str) -> tuple[str, list[str], list[str]]:
     meta, body = parse_frontmatter(doc_text)
     notes: list[str] = []
-    lossy: list[str] = []
+    lossy = [f"unrepresentable_agent_key:{k}" for k in sorted(AGENT_UNREPRESENTABLE_KEYS) if k in meta]
     stem = Path(item_name).parent.name if (Path(item_name).name == "agent.md" and "/" in item_name) else Path(item_name).stem
     name = str(meta.get("name") or stem).strip() or slugify(stem)
     desc = str(meta.get("description") or "").strip() or _first_summary_line(body, f"Subagent {name}")
 
-    for k in sorted(AGENT_UNREPRESENTABLE_KEYS):
-        if k in meta:
-            lossy.append(f"unrepresentable_agent_key:{k}")
-
-    def _parse_tools_list(raw: Any) -> list[str]:
-        if isinstance(raw, list):
-            return [str(x).strip() for x in raw if str(x).strip()]
-        if isinstance(raw, str) and raw.strip():
-            return [x.strip() for x in re.split(r"[,\s]+", raw.strip()) if x.strip()]
-        return []
+    raw_tools = meta.get("tools")
+    src_tools = (
+        [str(x).strip() for x in raw_tools if str(x).strip()] if isinstance(raw_tools, list)
+        else ([x.strip() for x in re.split(r"[,\s]+", raw_tools.strip()) if x.strip()] if isinstance(raw_tools, str) and raw_tools.strip() else [])
+    )
 
     if dst_profile == "antigravity":
         if name in ANTIGRAVITY_BUILTIN_AGENTS:
             name = f"{src_profile.split('-')[0]}-{name}"
             notes.append(f"Prefixed agent name '{name}' to avoid Antigravity built-in collision")
         out_meta: dict[str, Any] = {"name": name, "description": desc, "subagent": True, "mainAgent": False}
-        src_tools = _parse_tools_list(meta.get("tools"))
         if src_profile == "claude-code":
             if not src_tools:
                 out_meta["tools"] = ["read_file", "edit_file", "write_file", "run_command", "manage_task", "search_web"]
             else:
-                mapped: list[str] = []
-                unmapped: list[str] = []
-                for t in src_tools:
-                    if t in CLAUDE_TO_ANTIGRAVITY_TOOLS:
-                        for mt in CLAUDE_TO_ANTIGRAVITY_TOOLS[t]:
-                            if mt not in mapped:
-                                mapped.append(mt)
-                    else:
-                        unmapped.append(t)
+                mapped, unmapped = _map_agent_tools(src_tools, CLAUDE_TO_ANTIGRAVITY_TOOLS)
                 out_meta["tools"] = mapped or ["read_file"]
                 if unmapped:
                     lossy.append(f"unmapped_tools:{','.join(unmapped)}")
@@ -3362,24 +3029,14 @@ def _translate_agent_markdown(doc_text: str, item_name: str, src_profile: str, d
                 out_meta["model"] = "pro"
             if meta.get("color"):
                 notes.append("Dropped Claude-specific color field")
-        else:
-            if src_tools:
-                out_meta["tools"] = src_tools
+        elif src_tools:
+            out_meta["tools"] = src_tools
         return render_frontmatter(out_meta, body), notes, lossy
 
     if dst_profile == "claude-code":
         out_meta = {"name": name, "description": desc}
-        src_tools = _parse_tools_list(meta.get("tools"))
         if src_profile == "antigravity" and src_tools:
-            mapped_c: list[str] = []
-            unmapped_c: list[str] = []
-            for t in src_tools:
-                if t in ANTIGRAVITY_TO_CLAUDE_TOOLS:
-                    for mt in ANTIGRAVITY_TO_CLAUDE_TOOLS[t]:
-                        if mt not in mapped_c:
-                            mapped_c.append(mt)
-                else:
-                    unmapped_c.append(t)
+            mapped_c, unmapped_c = _map_agent_tools(src_tools, ANTIGRAVITY_TO_CLAUDE_TOOLS)
             if mapped_c:
                 out_meta["tools"] = mapped_c
             if unmapped_c:
@@ -3393,7 +3050,6 @@ def _translate_agent_markdown(doc_text: str, item_name: str, src_profile: str, d
             out_meta["model"] = "opus"
         return render_frontmatter(out_meta, body), notes, lossy
 
-    # Codex or other Markdown-agent targets
     out_meta = {"name": name, "description": desc}
     if meta.get("tools"):
         notes.append("Preserved agent prompt; verify tool names for target harness")
@@ -3463,21 +3119,13 @@ def _merge_json_settings_file(
     serialized = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
     json.loads(serialized)
     any_sec = has_secrets or _document_has_secrets(doc)
-    write_managed_file(
-        dst_path, serialized.encode("utf-8"), has_secrets=any_sec,
-        allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=auth_root,
-        backups=backups, warnings=warnings, dry_run=dry_run,
-    )
+    write_managed_file(dst_path, serialized.encode("utf-8"), has_secrets=any_sec, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run)
     return act(cat, item_id, "migrated", dst_path, has_secrets=any_sec)
 
 
 def _insert_toml_scalars_and_tables(ex_text: str, scalar_lines: list[str], table_blocks: list[str]) -> str:
     if not ex_text.strip():
-        parts = []
-        if scalar_lines:
-            parts.append("\n".join(scalar_lines))
-        if table_blocks:
-            parts.append("\n".join(b.rstrip("\n") for b in table_blocks))
+        parts = [p for p in ("\n".join(scalar_lines) if scalar_lines else "", "\n".join(b.rstrip("\n") for b in table_blocks) if table_blocks else "") if p]
         return ("\n\n".join(parts) + "\n") if parts else ""
     out_text = ex_text
     if scalar_lines:
@@ -3499,8 +3147,7 @@ def _insert_toml_scalars_and_tables(ex_text: str, scalar_lines: list[str], table
             if s.startswith("["):
                 insert_idx = idx
                 break
-        prefix = "".join(lines[:insert_idx])
-        suffix = "".join(lines[insert_idx:])
+        prefix, suffix = "".join(lines[:insert_idx]), "".join(lines[insert_idx:])
         sep_before = "" if (not prefix or prefix.endswith("\n")) else "\n"
         sep_after = "\n" if (suffix and not suffix.startswith("\n")) else ""
         out_text = prefix + sep_before + "\n".join(scalar_lines) + "\n" + sep_after + suffix
@@ -3518,9 +3165,7 @@ def _merge_toml_settings_file(
     validate_contained(dst_path, auth_root, f"{cat}:{dst_path.name}")
     ex_text = dst_path.read_text(encoding="utf-8") if dst_path.exists() else ""
     ex_doc = tomllib.loads(ex_text) if ex_text.strip() else {}
-    scalar_lines: list[str] = []
-    table_blocks: list[str] = []
-    conflicts: list[str] = []
+    scalar_lines, table_blocks, conflicts = [], [], []
     for k, v in incoming.items():
         if v is None:
             continue
@@ -3528,13 +3173,8 @@ def _merge_toml_settings_file(
             if ex_doc[k] != v:
                 conflicts.append(k)
             continue
-        if isinstance(v, dict):
-            blk = render_toml_document({k: v}).strip()
-            if blk:
-                table_blocks.append(blk)
-        elif isinstance(v, list) and v and all(isinstance(x, dict) for x in v):
-            blk = render_toml_document({k: v}).strip()
-            if blk:
+        if isinstance(v, dict) or (isinstance(v, list) and v and all(isinstance(x, dict) for x in v)):
+            if blk := render_toml_document({k: v}).strip():
                 table_blocks.append(blk)
         else:
             scalar_lines.append(f"{toml_key(k)} = {_toml_inline_value(v)}")
@@ -3545,15 +3185,144 @@ def _merge_toml_settings_file(
             apply_private_mode(dst_path, 0o600)
         return act(cat, item_id, "noop", dst_path, has_secrets=has_secrets)
     final_toml = _insert_toml_scalars_and_tables(ex_text, scalar_lines, table_blocks)
-    parsed = tomllib.loads(final_toml)
-    any_sec = has_secrets or _document_has_secrets(parsed)
-    write_managed_file(
-        dst_path, final_toml.encode("utf-8"), has_secrets=any_sec,
-        allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=auth_root,
-        backups=backups, warnings=warnings, dry_run=dry_run,
+    any_sec = has_secrets or _document_has_secrets(tomllib.loads(final_toml))
+    write_managed_file(dst_path, final_toml.encode("utf-8"), has_secrets=any_sec, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run)
+    return act(cat, item_id, "migrated", dst_path, has_secrets=any_sec, note=f"Preserved conflicting target keys: {', '.join(conflicts)}" if conflicts else None)
+
+
+def _apply_plugin_doc_item(
+    item: DiscoveredDocItem, name: str, tpp: ProfilePaths, *, is_p: bool, workspace: Path, eff_home: Path,
+    target_root: Any, redact_secrets: bool, allow_git_tracked_secrets: bool,
+    backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
+) -> dict[str, Any] | None:
+    if tpp.profile != item.source_profile:
+        return act("plugins", item.name, "deferred", reason=f"cross_profile_plugin_requires_manual_or_unpack ({item.source_profile} -> {tpp.profile})")
+    if item.subkind == "plugin_file":
+        dst = ((workspace / ".agents/plugins") if is_p else (eff_home / ".gemini/config/plugins")) / name
+        has_sec = _resource_contains_secrets(item.content)
+        data = _redact_resource(item.content) if (redact_secrets and has_sec) else item.content
+        if redact_secrets and has_sec:
+            has_sec = _resource_contains_secrets(data)
+        return _write_or_compare_target_bytes(
+            "plugins", item.name, dst, data, auth_root=target_root(dst), backups=backups, warnings=warnings, dry_run=dry_run,
+            src_path=item.path, has_secrets=has_sec, report_has_secrets=True, executable=item.executable, check_exec_mode=True,
+            allow_git_tracked_secrets=allow_git_tracked_secrets, conflict_reason="existing_target_plugin_file_differs",
+        )
+    if item.subkind == "antigravity_plugins_registry":
+        inc = load_jsonc(item.content.decode("utf-8"))
+        if not isinstance(pmap := (inc.get("plugins") if isinstance(inc, dict) else None), dict):
+            return act("plugins", item.name, "deferred", reason="invalid_antigravity_plugins_registry")
+        return _merge_json_settings_file(eff_home / ".gemini/config/config.json", pmap, container_key="plugins", cat="plugins", item_id=item.name, has_secrets=False, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=eff_home, backups=backups, warnings=warnings, dry_run=dry_run)
+    if item.subkind == "claude_plugin_registry":
+        dst = (tpp.user_product_root or (eff_home / ".claude")) / "plugins" / item.name
+        return _write_or_compare_target_bytes("plugins", item.name, dst, item.content, auth_root=target_root(dst), backups=backups, warnings=warnings, dry_run=dry_run, src_path=item.path)
+    return None
+
+
+def _apply_settings_doc_item(
+    item: DiscoveredDocItem, tpp: ProfilePaths, *, is_p: bool, workspace: Path, eff_home: Path,
+    target_root: Any, redact_secrets: bool, allow_git_tracked_secrets: bool,
+    backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
+) -> dict[str, Any] | None:
+    if tpp.profile != item.source_profile:
+        return act("settings", item.name, "deferred", reason=f"cross_profile_settings_not_portable ({item.source_profile} -> {tpp.profile})")
+    if item.subkind == "antigravity_config_settings":
+        inc = load_jsonc(item.content.decode("utf-8"))
+        if not isinstance(us := (inc.get("userSettings") if isinstance(inc, dict) else None), dict):
+            return act("settings", item.name, "deferred", reason="invalid_antigravity_user_settings")
+        return _merge_json_settings_file(eff_home / ".gemini/config/config.json", us, container_key="userSettings", cat="settings", item_id=item.name, has_secrets=False, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=eff_home, backups=backups, warnings=warnings, dry_run=dry_run)
+    if item.subkind in ("antigravity_cli_settings", "antigravity_cli_keybindings"):
+        fname = "settings.json" if item.subkind == "antigravity_cli_settings" else "keybindings.json"
+        dst = eff_home / ".gemini/antigravity-cli" / fname
+        inc = load_jsonc(item.content.decode("utf-8"))
+        if isinstance(inc, dict) and item.subkind == "antigravity_cli_settings":
+            return _merge_json_settings_file(dst, inc, container_key=None, cat="settings", item_id=item.name, has_secrets=False, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=eff_home, backups=backups, warnings=warnings, dry_run=dry_run)
+        validate_contained(dst, eff_home, f"antigravity_cli:{fname}")
+        return _write_or_compare_target_bytes("settings", item.name, dst, item.content, auth_root=eff_home, backups=backups, warnings=warnings, dry_run=dry_run)
+    if item.subkind == "claude_settings":
+        inc, has_sec = _load_claude_settings_payload(item.content, redact_secrets=redact_secrets)
+        if inc is None:
+            return act("settings", item.name, "deferred", reason="invalid_claude_settings")
+        dst = (workspace / ".claude" / item.name) if is_p else ((tpp.user_product_root or (eff_home / ".claude")) / item.name)
+        return _merge_json_settings_file(dst, inc, container_key=None, cat="settings", item_id=item.name, has_secrets=has_sec, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=target_root(dst), backups=backups, warnings=warnings, dry_run=dry_run)
+    if item.subkind == "codex_toml_settings":
+        inc, has_sec = _load_codex_settings_payload(item.content, redact_secrets=redact_secrets)
+        dst = tpp.proj_mcp if is_p else tpp.user_mcp
+        assert dst is not None
+        return _merge_toml_settings_file(dst, inc, cat="settings", item_id=item.name, has_secrets=has_sec, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=target_root(dst), backups=backups, warnings=warnings, dry_run=dry_run)
+    return None
+
+
+def _apply_hook_doc_item(
+    item: DiscoveredDocItem, name: str, doc_text: str, doc_content: bytes, doc_has_secrets: bool, tpp: ProfilePaths, *,
+    is_p: bool, workspace: Path, eff_home: Path, target_root: Any, activate_hooks: bool,
+    allow_git_tracked_secrets: bool, backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
+) -> dict[str, Any]:
+    tp = tpp.profile
+    if item.subkind == "codex_policy_rule":
+        if activate_hooks and tp == "codex" and item.source_profile == "codex":
+            dst = ((workspace / ".codex/rules") if is_p else ((tpp.user_mcp.parent if tpp.user_mcp else eff_home / ".codex") / "rules")) / name
+            return _write_or_compare_target_bytes("hooks", item.name, dst, doc_content, auth_root=target_root(dst), backups=backups, warnings=warnings, dry_run=dry_run, has_secrets=doc_has_secrets, note="Restored Codex command policy rule via --activate-hooks")
+        return _handoff(
+            "hooks", item.name, src_profile=item.source_profile, dst_profile=tp,
+            src_path=item.path, intended_target=(workspace / ".codex/rules" / name if tp == "codex" else None),
+            reason="codex_policy_rule_requires_explicit_activation",
+            guidance="Pass --activate-hooks on same-profile Codex restore, or translate allow/prompt/forbid command policies manually using references/other-context.md.",
+            has_secrets=doc_has_secrets,
+        )
+
+    if activate_hooks:
+        if tpp.hooks_in_settings and item.source_profile == tp:
+            hd = (workspace / ".claude/settings.local.json") if (tp == "claude-code" and is_p and item.subkind == "claude_local_hooks_json") else (tpp.proj_hooks if is_p else tpp.user_hooks)
+            if hd is not None and isinstance(inc_h := load_jsonc(doc_text), dict) and isinstance(hval := inc_h.get("hooks"), dict):
+                res = _merge_json_settings_file(hd, hval, container_key="hooks", cat="hooks", item_id=item.name, has_secrets=doc_has_secrets, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=target_root(hd), backups=backups, warnings=warnings, dry_run=dry_run, replace_container=True)
+                if res["outcome"] == "migrated":
+                    res["note"] = f"Activated {tp} hooks via --activate-hooks"
+                return res
+        hd = tpp.proj_hooks if is_p else tpp.user_hooks
+        if hd is not None and not tpp.hooks_in_settings:
+            root = target_root(hd)
+            directory_hook = (hd.exists() and hd.is_dir()) or not hd.suffix
+            dst = (hd / item.name) if directory_hook else hd
+            if directory_hook:
+                validate_contained(dst, hd, "live_hook")
+                root = hd
+            executable = item.executable and directory_hook and item.source_profile == tp
+            if item.executable and not executable:
+                return act("hooks", item.name, "deferred", reason="executable_hook_requires_same_profile_directory")
+            if executable and doc_has_secrets:
+                return act("hooks", item.name, "deferred", reason="secret_hook_requires_private_nonexecutable_file")
+            return _write_or_compare_target_bytes("hooks", item.name, dst, doc_content, auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run, has_secrets=doc_has_secrets, executable=executable, check_exec_mode=True, note="Activated hook via --activate-hooks")
+    return _handoff(
+        "hooks", item.name, src_profile=item.source_profile, dst_profile=tp,
+        src_path=item.path, intended_target=(tpp.proj_hooks if is_p else tpp.user_hooks),
+        reason="executable_hooks_require_explicit_activation_or_translation",
+        guidance=f"Pass --activate-hooks for safe same-schema hooks, or translate lifecycle hook events/matchers manually for {tp} via references/other-context.md.",
+        has_secrets=doc_has_secrets,
     )
-    note = f"Preserved conflicting target keys: {', '.join(conflicts)}" if conflicts else None
-    return act(cat, item_id, "migrated", dst_path, has_secrets=any_sec, note=note)
+
+
+def _write_manual_skill_from_markdown(
+    item: DiscoveredDocItem, sdir: Path, slug_stem: str, doc_text: str, doc_has_secrets: bool, *,
+    dst_profile: str, fallback_label: str, note: str, check_command_restrictions: bool,
+    target_root: Any, backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
+) -> dict[str, Any]:
+    mslug = slugify(slug_stem)
+    dst = sdir / mslug / "SKILL.md"
+    src_meta, body = parse_frontmatter(doc_text)
+    carry: dict[str, Any] = {}
+    if check_command_restrictions:
+        carry = {k: v for k, v in src_meta.items() if k in COMMAND_ENFORCEABLE_KEYS}
+        if lost := [k for k in src_meta if k not in carry and k not in ("name", "description")]:
+            return _handoff(
+                item.category, item.name, src_profile=item.source_profile, dst_profile=dst_profile, src_path=item.path, intended_target=dst,
+                reason=f"command restrictions not representable as Skill: {', '.join(sorted(lost))}",
+                guidance=f"Read references/other-context.md; adapt command restrictions ({', '.join(sorted(lost))}) semantically for {dst_profile} instead of dropping them.",
+                has_secrets=doc_has_secrets,
+            )
+    desc = str(src_meta.get("description") or "").strip() or _first_summary_line(body, f"{fallback_label} /{mslug}")
+    rendered = render_frontmatter({"name": mslug, "description": desc, "disable-model-invocation": True, **carry}, body).encode("utf-8")
+    return _write_or_compare_target_bytes(item.category, item.name, dst, rendered, auth_root=target_root(dst), backups=backups, warnings=warnings, dry_run=dry_run, has_secrets=doc_has_secrets, note=note)
 
 
 def apply_doc_item_to_target(
@@ -3568,131 +3337,22 @@ def apply_doc_item_to_target(
     eff_home = home or workspace
     name = item.name
     if item.source_profile == "vscode" and tp != "vscode":
-        suffix = {"commands": ".prompt.md", "agents": ".agent.md"}.get(item.category)
-        if suffix and name.endswith(suffix):
+        if (suffix := {"commands": ".prompt.md", "agents": ".agent.md"}.get(item.category)) and name.endswith(suffix):
             name = name[:-len(suffix)] + ".md"
     if item.category == "agents" and item.subkind == "agent_nested" and tp != "antigravity" and name.endswith("/agent.md"):
         name = Path(name).parent.name + ".md"
 
-    target_root = partial(
-        tpp.validated_target_root, scope=item.scope, workspace=workspace, home=eff_home, kind="document",
-    )
+    target_root = partial(tpp.validated_target_root, scope=item.scope, workspace=workspace, home=eff_home, kind="document")
 
-    if item.category == "plugins" and item.subkind == "plugin_file":
-        if tp != item.source_profile:
-            return act("plugins", item.name, "deferred", reason=f"cross_profile_plugin_requires_manual_or_unpack ({item.source_profile} -> {tp})")
-        pbase = (workspace / ".agents/plugins") if is_p else (eff_home / ".gemini/config/plugins")
-        dst = pbase / name
-        root = target_root(dst)
-        has_sec = _resource_contains_secrets(item.content)
-        data = _redact_resource(item.content) if (redact_secrets and has_sec) else item.content
-        if redact_secrets and has_sec:
-            has_sec = _resource_contains_secrets(data)
-        if dst.resolve(strict=False) == item.path.resolve(strict=False):
-            return act("plugins", item.name, "noop", dst, has_secrets=has_sec)
-        if dst.exists():
-            same = dst.is_file() and dst.read_bytes() == data
-            mode_ok = os.name == "nt" or (bool(dst.stat().st_mode & stat.S_IXUSR) == item.executable)
-            return act("plugins", item.name, "noop" if (same and mode_ok) else "conflict", dst, reason=None if (same and mode_ok) else "existing_target_plugin_file_differs")
-        write_managed_file(dst, data, has_secrets=has_sec, executable=item.executable, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-        return act("plugins", item.name, "migrated", dst, has_secrets=has_sec)
-
-    if item.category == "plugins":
-        if tp != item.source_profile:
-            return act("plugins", item.name, "deferred", reason=f"cross_profile_plugin_requires_manual_or_unpack ({item.source_profile} -> {tp})")
-        if item.subkind == "antigravity_plugins_registry":
-            inc = load_jsonc(item.content.decode("utf-8"))
-            pmap = inc.get("plugins") if isinstance(inc, dict) else None
-            if not isinstance(pmap, dict):
-                return act("plugins", item.name, "deferred", reason="invalid_antigravity_plugins_registry")
-            return _merge_json_settings_file(
-                eff_home / ".gemini/config/config.json", pmap, container_key="plugins",
-                cat="plugins", item_id=item.name, has_secrets=False,
-                allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=eff_home,
-                backups=backups, warnings=warnings, dry_run=dry_run,
-            )
-        if item.subkind == "claude_plugin_registry":
-            cchome = tpp.user_product_root or (eff_home / ".claude")
-            dst = cchome / "plugins" / item.name
-            root = target_root(dst)
-            if dst.resolve(strict=False) == item.path.resolve(strict=False):
-                return act("plugins", item.name, "noop", dst)
-            if dst.exists():
-                return act("plugins", item.name, "noop" if dst.read_bytes() == item.content else "conflict", dst)
-            write_managed_file(dst, item.content, has_secrets=False, auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-            return act("plugins", item.name, "migrated", dst)
-
-    if item.category == "settings":
-        if tp != item.source_profile:
-            return act("settings", item.name, "deferred", reason=f"cross_profile_settings_not_portable ({item.source_profile} -> {tp})")
-        if item.subkind == "antigravity_config_settings":
-            inc = load_jsonc(item.content.decode("utf-8"))
-            us = inc.get("userSettings") if isinstance(inc, dict) else None
-            if not isinstance(us, dict):
-                return act("settings", item.name, "deferred", reason="invalid_antigravity_user_settings")
-            return _merge_json_settings_file(
-                eff_home / ".gemini/config/config.json", us, container_key="userSettings",
-                cat="settings", item_id=item.name, has_secrets=False,
-                allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=eff_home,
-                backups=backups, warnings=warnings, dry_run=dry_run,
-            )
-        if item.subkind in ("antigravity_cli_settings", "antigravity_cli_keybindings"):
-            fname = "settings.json" if item.subkind == "antigravity_cli_settings" else "keybindings.json"
-            dst = eff_home / ".gemini/antigravity-cli" / fname
-            inc = load_jsonc(item.content.decode("utf-8"))
-            if isinstance(inc, dict) and item.subkind == "antigravity_cli_settings":
-                return _merge_json_settings_file(
-                    dst, inc, container_key=None, cat="settings", item_id=item.name,
-                    has_secrets=False, allow_git_tracked_secrets=allow_git_tracked_secrets,
-                    auth_root=eff_home, backups=backups, warnings=warnings, dry_run=dry_run,
-                )
-            validate_contained(dst, eff_home, f"antigravity_cli:{fname}")
-            if dst.exists():
-                return act("settings", item.name, "noop" if dst.read_bytes() == item.content else "conflict", dst)
-            write_managed_file(dst, item.content, has_secrets=False, auth_root=eff_home, backups=backups, warnings=warnings, dry_run=dry_run)
-            return act("settings", item.name, "migrated", dst)
-        if item.subkind == "claude_settings":
-            inc = load_jsonc(item.content.decode("utf-8"))
-            if not isinstance(inc, dict):
-                return act("settings", item.name, "deferred", reason="invalid_claude_settings")
-            if redact_secrets and isinstance(inc.get("env"), dict):
-                inc = dict(inc)
-                inc["env"], _ = _scan_and_redact_dict_secrets(inc["env"], prefix="env", redact=True)
-            _, sec_found = _scan_and_redact_dict_secrets(inc.get("env", {}), prefix="env", redact=False)
-            has_sec = bool(sec_found) or _document_has_secrets(inc)
-            dst = (workspace / ".claude" / item.name) if is_p else ((tpp.user_product_root or (eff_home / ".claude")) / item.name)
-            root = target_root(dst)
-            return _merge_json_settings_file(
-                dst, inc, container_key=None, cat="settings", item_id=item.name,
-                has_secrets=has_sec, allow_git_tracked_secrets=allow_git_tracked_secrets,
-                auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run,
-            )
-        if item.subkind == "codex_toml_settings":
-            inc = tomllib.loads(item.content.decode("utf-8"))
-            if redact_secrets:
-                inc, _ = _scan_and_redact_dict_secrets(inc, redact=True)
-            _, sec_found = _scan_and_redact_dict_secrets(inc, redact=False)
-            has_sec = bool(sec_found) or _document_has_secrets(inc)
-            dst = tpp.proj_mcp if is_p else tpp.user_mcp
-            assert dst is not None
-            root = target_root(dst)
-            return _merge_toml_settings_file(
-                dst, inc, cat="settings", item_id=item.name, has_secrets=has_sec,
-                allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=root,
-                backups=backups, warnings=warnings, dry_run=dry_run,
-            )
-
+    if item.category == "plugins" and (plugin_res := _apply_plugin_doc_item(item, name, tpp, is_p=is_p, workspace=workspace, eff_home=eff_home, target_root=target_root, redact_secrets=redact_secrets, allow_git_tracked_secrets=allow_git_tracked_secrets, backups=backups, warnings=warnings, dry_run=dry_run)):
+        return plugin_res
+    if item.category == "settings" and (settings_res := _apply_settings_doc_item(item, tpp, is_p=is_p, workspace=workspace, eff_home=eff_home, target_root=target_root, redact_secrets=redact_secrets, allow_git_tracked_secrets=allow_git_tracked_secrets, backups=backups, warnings=warnings, dry_run=dry_run)):
+        return settings_res
     if item.category == "manifests":
         if tp != "antigravity":
             return act("manifests", item.name, "deferred", reason=f"antigravity_manifest_not_applicable_to_target ({tp})")
         dst = (workspace / ".agents" / item.name) if is_p else (eff_home / ".gemini/config" / item.name)
-        root = target_root(dst)
-        if dst.resolve(strict=False) == item.path.resolve(strict=False):
-            return act("manifests", item.name, "noop", dst)
-        if dst.exists():
-            return act("manifests", item.name, "noop" if dst.read_bytes() == item.content else "conflict", dst)
-        write_managed_file(dst, item.content, has_secrets=False, auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-        return act("manifests", item.name, "migrated", dst)
+        return _write_or_compare_target_bytes("manifests", item.name, dst, item.content, auth_root=target_root(dst), backups=backups, warnings=warnings, dry_run=dry_run, src_path=item.path)
 
     doc_text = item.content.decode("utf-8", errors="surrogateescape")
     if redact_secrets:
@@ -3704,18 +3364,9 @@ def apply_doc_item_to_target(
         if tp == item.source_profile and tp in ("antigravity", "codex"):
             sbase = (eff_home / ".gemini/config/scripts") if tp == "antigravity" else ((tpp.user_mcp.parent if tpp.user_mcp else eff_home / ".codex") / "scripts")
             dst = sbase / name
-            root = target_root(dst)
-            if dst.resolve(strict=False) == item.path.resolve(strict=False):
-                return act("scripts", item.name, "noop", dst)
-            if dst.exists():
-                same = dst.is_file() and dst.read_bytes() == doc_content
-                mode_ok = os.name == "nt" or (bool(dst.stat().st_mode & stat.S_IXUSR) == item.executable)
-                return act("scripts", item.name, "noop" if (same and mode_ok) else "conflict", dst)
-            write_managed_file(dst, doc_content, has_secrets=doc_has_secrets, executable=item.executable, auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-            return act("scripts", item.name, "migrated", dst, has_secrets=doc_has_secrets)
+            return _write_or_compare_target_bytes("scripts", item.name, dst, doc_content, auth_root=target_root(dst), backups=backups, warnings=warnings, dry_run=dry_run, src_path=item.path, has_secrets=doc_has_secrets, report_has_secrets=True, executable=item.executable, check_exec_mode=True)
         return _handoff(
-            "scripts", item.name, src_profile=item.source_profile, dst_profile=tp,
-            src_path=item.path, intended_target=None,
+            "scripts", item.name, src_profile=item.source_profile, dst_profile=tp, src_path=item.path, intended_target=None,
             reason="cross_profile_helper_script_requires_agent_review",
             guidance=f"Review script '{item.name}' from {item.source_profile} and re-bind to a Skill scripts/ dir or manual workflow on {tp} without silently copying unverified executables.",
             has_secrets=doc_has_secrets,
@@ -3724,15 +3375,7 @@ def apply_doc_item_to_target(
     if item.category == "sidecars":
         if activate_hooks and tp == "antigravity" and item.source_profile == "antigravity":
             dst = eff_home / ".gemini/config/sidecars" / name
-            root = target_root(dst)
-            if dst.resolve(strict=False) == item.path.resolve(strict=False):
-                return act("sidecars", item.name, "noop", dst)
-            if dst.exists():
-                same = dst.is_file() and dst.read_bytes() == doc_content
-                mode_ok = os.name == "nt" or (bool(dst.stat().st_mode & stat.S_IXUSR) == item.executable)
-                return act("sidecars", item.name, "noop" if (same and mode_ok) else "conflict", dst)
-            write_managed_file(dst, doc_content, has_secrets=doc_has_secrets, executable=item.executable, auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-            return act("sidecars", item.name, "migrated", dst, note="Activated sidecar via --activate-hooks")
+            return _write_or_compare_target_bytes("sidecars", item.name, dst, doc_content, auth_root=target_root(dst), backups=backups, warnings=warnings, dry_run=dry_run, src_path=item.path, has_secrets=doc_has_secrets, executable=item.executable, check_exec_mode=True, note="Activated sidecar via --activate-hooks")
         return _handoff(
             "sidecars", item.name, src_profile=item.source_profile, dst_profile=tp,
             src_path=item.path, intended_target=(eff_home / ".gemini/config/sidecars" / name if tp == "antigravity" else None),
@@ -3742,66 +3385,7 @@ def apply_doc_item_to_target(
         )
 
     if item.category == "hooks":
-        if item.subkind == "codex_policy_rule":
-            if activate_hooks and tp == "codex" and item.source_profile == "codex":
-                rbase = (workspace / ".codex/rules") if is_p else ((tpp.user_mcp.parent if tpp.user_mcp else eff_home / ".codex") / "rules")
-                dst = rbase / name
-                root = target_root(dst)
-                if dst.exists():
-                    return act("hooks", item.name, "noop" if dst.read_bytes() == doc_content else "conflict", dst)
-                write_managed_file(dst, doc_content, has_secrets=doc_has_secrets, auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-                return act("hooks", item.name, "migrated", dst, note="Restored Codex command policy rule via --activate-hooks")
-            return _handoff(
-                "hooks", item.name, src_profile=item.source_profile, dst_profile=tp,
-                src_path=item.path, intended_target=(workspace / ".codex/rules" / name if tp == "codex" else None),
-                reason="codex_policy_rule_requires_explicit_activation",
-                guidance="Pass --activate-hooks on same-profile Codex restore, or translate allow/prompt/forbid command policies manually using references/other-context.md.",
-                has_secrets=doc_has_secrets,
-            )
-
-        if activate_hooks:
-            if tpp.hooks_in_settings and item.source_profile == tp:
-                hd = (workspace / ".claude/settings.local.json") if (tp == "claude-code" and is_p and item.subkind == "claude_local_hooks_json") else (tpp.proj_hooks if is_p else tpp.user_hooks)
-                if hd is not None:
-                    inc_h = load_jsonc(doc_text)
-                    hval = inc_h.get("hooks") if isinstance(inc_h, dict) else None
-                    if isinstance(hval, dict):
-                        root = target_root(hd)
-                        res = _merge_json_settings_file(
-                            hd, hval, container_key="hooks", cat="hooks", item_id=item.name,
-                            has_secrets=doc_has_secrets, allow_git_tracked_secrets=allow_git_tracked_secrets,
-                            auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run,
-                            replace_container=True,
-                        )
-                        if res["outcome"] == "migrated":
-                            res["note"] = f"Activated {tp} hooks via --activate-hooks"
-                        return res
-            hd = tpp.proj_hooks if is_p else tpp.user_hooks
-            if hd is not None and not tpp.hooks_in_settings:
-                root = target_root(hd)
-                directory_hook = (hd.exists() and hd.is_dir()) or not hd.suffix
-                dst = (hd / item.name) if directory_hook else hd
-                if directory_hook:
-                    validate_contained(dst, hd, "live_hook")
-                    root = hd
-                executable = item.executable and directory_hook and item.source_profile == tp
-                if item.executable and not executable:
-                    return act("hooks", item.name, "deferred", reason="executable_hook_requires_same_profile_directory")
-                if executable and doc_has_secrets:
-                    return act("hooks", item.name, "deferred", reason="secret_hook_requires_private_nonexecutable_file")
-                if dst.exists():
-                    same = dst.is_file() and dst.read_bytes() == doc_content
-                    mode_matches = os.name == "nt" or (bool(dst.stat().st_mode & stat.S_IXUSR) == executable)
-                    return act("hooks", item.name, "noop" if same and mode_matches else "conflict", dst)
-                write_managed_file(dst, doc_content, has_secrets=doc_has_secrets, executable=executable, auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-                return act("hooks", item.name, "migrated", dst, note="Activated hook via --activate-hooks")
-        return _handoff(
-            "hooks", item.name, src_profile=item.source_profile, dst_profile=tp,
-            src_path=item.path, intended_target=(tpp.proj_hooks if is_p else tpp.user_hooks),
-            reason="executable_hooks_require_explicit_activation_or_translation",
-            guidance=f"Pass --activate-hooks for safe same-schema hooks, or translate lifecycle hook events/matchers manually for {tp} via references/other-context.md.",
-            has_secrets=doc_has_secrets,
-        )
+        return _apply_hook_doc_item(item, name, doc_text, doc_content, doc_has_secrets, tpp, is_p=is_p, workspace=workspace, eff_home=eff_home, target_root=target_root, activate_hooks=activate_hooks, allow_git_tracked_secrets=allow_git_tracked_secrets, backups=backups, warnings=warnings, dry_run=dry_run)
 
     dst_dir: Path | None = None
     note_extra: str | None = None
@@ -3810,54 +3394,16 @@ def apply_doc_item_to_target(
         if dst_dir is None or (tp == "gemini-cli" and not item.name.endswith(".toml")) or (item.source_profile == "gemini-cli" and tp != "gemini-cli"):
             sdir = tpp.proj_skills if is_p else tpp.user_skills
             if sdir is not None and item.name.endswith(".md"):
-                cslug = slugify(Path(name).stem)
-                dst = sdir / cslug / "SKILL.md"
-                text = doc_text
-                src_meta, body = parse_frontmatter(text)
-                carry = {k: v for k, v in src_meta.items() if k in COMMAND_ENFORCEABLE_KEYS}
-                lost = [k for k in src_meta if k not in carry and k not in ("name", "description")]
-                cdesc = str(src_meta.get("description") or "").strip() or _first_summary_line(body, f"Command /{cslug}")
-                rnd = render_frontmatter({"name": cslug, "description": cdesc, "disable-model-invocation": True, **carry}, body).encode("utf-8")
-                if lost:
-                    return _handoff(
-                        "commands", item.name, src_profile=item.source_profile, dst_profile=tp,
-                        src_path=item.path, intended_target=dst,
-                        reason=f"command restrictions not representable as Skill: {', '.join(sorted(lost))}",
-                        guidance=f"Read references/other-context.md; adapt command restrictions ({', '.join(sorted(lost))}) semantically for {tp} instead of dropping them.",
-                        has_secrets=doc_has_secrets,
-                    )
-                root = target_root(dst)
-                if dst.exists():
-                    return act("commands", item.name, "noop" if dst.read_bytes() == rnd else "conflict", dst)
-                write_managed_file(dst, rnd, has_secrets=doc_has_secrets, auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-                return act("commands", item.name, "migrated", dst, note="Mapped command to manual-only Skill")
-            return _handoff(
-                "commands", item.name, src_profile=item.source_profile, dst_profile=tp,
-                src_path=item.path, intended_target=dst_dir,
-                reason="command_schema_differs_across_source_and_target",
-                guidance=f"Convert '{item.name}' manually (e.g. Gemini TOML <-> Markdown Skill/command) using references/other-context.md.",
-                has_secrets=doc_has_secrets,
-            )
+                return _write_manual_skill_from_markdown(item, sdir, Path(name).stem, doc_text, doc_has_secrets, dst_profile=tp, fallback_label="Command", note="Mapped command to manual-only Skill", check_command_restrictions=True, target_root=target_root, backups=backups, warnings=warnings, dry_run=dry_run)
+            return _handoff("commands", item.name, src_profile=item.source_profile, dst_profile=tp, src_path=item.path, intended_target=dst_dir, reason="command_schema_differs_across_source_and_target", guidance=f"Convert '{item.name}' manually (e.g. Gemini TOML <-> Markdown Skill/command) using references/other-context.md.", has_secrets=doc_has_secrets)
     elif item.category == "agents":
         dst_dir = tpp.proj_agents if is_p else tpp.user_agents
         if item.source_profile == "codex" and tp != "codex" and item.name.endswith(".toml"):
-            return _handoff(
-                "agents", item.name, src_profile=item.source_profile, dst_profile=tp,
-                src_path=item.path, intended_target=dst_dir,
-                reason="codex_toml_agent_requires_agent_translation",
-                guidance=f"Read TOML agent '{item.name}' and adapt prompt, model, and tool constraints to {tp} markdown agent schema via references/other-context.md.",
-                has_secrets=doc_has_secrets,
-            )
+            return _handoff("agents", item.name, src_profile=item.source_profile, dst_profile=tp, src_path=item.path, intended_target=dst_dir, reason="codex_toml_agent_requires_agent_translation", guidance=f"Read TOML agent '{item.name}' and adapt prompt, model, and tool constraints to {tp} markdown agent schema via references/other-context.md.", has_secrets=doc_has_secrets)
         if dst_dir is not None and item.source_profile != tp and name.endswith(".md"):
             translated_text, tnotes, tlossy = _translate_agent_markdown(doc_text, item.name, item.source_profile, tp)
             if tlossy:
-                return _handoff(
-                    "agents", item.name, src_profile=item.source_profile, dst_profile=tp,
-                    src_path=item.path, intended_target=(dst_dir / name),
-                    reason="; ".join(tlossy),
-                    guidance=f"Adapt agent '{item.name}' semantically for {tp} using references/other-context.md without dropping tool/isolation constraints.",
-                    has_secrets=doc_has_secrets,
-                )
+                return _handoff("agents", item.name, src_profile=item.source_profile, dst_profile=tp, src_path=item.path, intended_target=(dst_dir / name), reason="; ".join(tlossy), guidance=f"Adapt agent '{item.name}' semantically for {tp} using references/other-context.md without dropping tool/isolation constraints.", has_secrets=doc_has_secrets)
             doc_text = translated_text
             doc_content = doc_text.encode("utf-8", errors="surrogateescape")
             doc_has_secrets = _document_text_has_secrets(doc_text)
@@ -3870,74 +3416,32 @@ def apply_doc_item_to_target(
             if tp in ("claude-code", "codex") and cdir is not None and item.name.endswith(".md"):
                 dst_dir = cdir
                 note_extra = f"Mapped workflow to {'slash command' if tp == 'claude-code' else 'Codex prompt'}"
-            else:
-                sdir = tpp.proj_skills if is_p else tpp.user_skills
-                if sdir is not None and item.name.endswith(".md"):
-                    wslug = slugify(Path(item.name).stem)
-                    dst = sdir / wslug / "SKILL.md"
-                    wmeta, body = parse_frontmatter(doc_text)
-                    wdesc = str(wmeta.get("description") or "").strip() or _first_summary_line(body, f"Workflow /{wslug}")
-                    rnd = render_frontmatter({"name": wslug, "description": wdesc, "disable-model-invocation": True}, body).encode("utf-8")
-                    root = target_root(dst)
-                    if dst.exists():
-                        return act("workflows", item.name, "noop" if dst.read_bytes() == rnd else "conflict", dst)
-                    write_managed_file(dst, rnd, has_secrets=doc_has_secrets, auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-                    return act("workflows", item.name, "migrated", dst, note="Mapped workflow to manual-only Skill")
+            elif (sdir := (tpp.proj_skills if is_p else tpp.user_skills)) is not None and item.name.endswith(".md"):
+                return _write_manual_skill_from_markdown(item, sdir, Path(item.name).stem, doc_text, doc_has_secrets, dst_profile=tp, fallback_label="Workflow", note="Mapped workflow to manual-only Skill", check_command_restrictions=False, target_root=target_root, backups=backups, warnings=warnings, dry_run=dry_run)
     elif item.category == "memory":
+        mem_section_id = slugify(f"memory-{Path(item.name).stem}")
         if item.subkind == "claude_project_memory":
             if tp == "claude-code":
                 cchome = tpp.user_product_root or (eff_home / ".claude")
                 root = eff_home if cchome.is_relative_to(eff_home) else cchome
                 dst = cchome / "projects" / claude_project_slug(workspace) / "memory" / name
                 validate_contained(dst, root, f"claude_project_memory:{name}")
-                if dst.resolve(strict=False) == item.path.resolve(strict=False):
-                    return act("memory", item.name, "noop", dst)
-                if dst.exists():
-                    return act("memory", item.name, "noop" if dst.read_bytes() == doc_content else "conflict", dst)
-                write_managed_file(dst, doc_content, has_secrets=doc_has_secrets, auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-                return act("memory", item.name, "migrated", dst)
+                return _write_or_compare_target_bytes("memory", item.name, dst, doc_content, auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run, src_path=item.path, has_secrets=doc_has_secrets)
             if tpp.proj_doc is not None:
-                root = target_root(tpp.proj_doc)
-                ex = tpp.proj_doc.read_text(encoding="utf-8") if tpp.proj_doc.exists() else ""
-                merged, st = merge_markdown_section(ex, slugify(f"memory-{Path(item.name).stem}"), doc_text)
-                if st == "conflict":
-                    return act("memory", item.name, "conflict", tpp.proj_doc)
-                if st == "added":
-                    write_managed_file(tpp.proj_doc, merged.encode("utf-8"), has_secrets=_document_text_has_secrets(merged), auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-                return act("memory", item.name, "noop" if st == "noop" else "migrated", tpp.proj_doc)
+                return _merge_section_into_target_doc("memory", item.name, tpp.proj_doc, mem_section_id, doc_text, auth_root=target_root(tpp.proj_doc), backups=backups, warnings=warnings, dry_run=dry_run)
         dst_dir = tpp.user_memory
         if dst_dir is None and tpp.user_doc is not None:
-            root = target_root(tpp.user_doc)
-            ex = tpp.user_doc.read_text(encoding="utf-8") if tpp.user_doc.exists() else ""
-            merged, st = merge_markdown_section(ex, slugify(f"memory-{Path(item.name).stem}"), doc_text)
-            if st == "conflict":
-                return act("memory", item.name, "conflict", tpp.user_doc)
-            if st == "added":
-                write_managed_file(tpp.user_doc, merged.encode("utf-8"), has_secrets=_document_text_has_secrets(merged), auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-            return act("memory", item.name, "noop" if st == "noop" else "migrated", tpp.user_doc)
+            return _merge_section_into_target_doc("memory", item.name, tpp.user_doc, mem_section_id, doc_text, auth_root=target_root(tpp.user_doc), backups=backups, warnings=warnings, dry_run=dry_run)
 
     if dst_dir is None:
-        return _handoff(
-            item.category, item.name, src_profile=item.source_profile, dst_profile=tp,
-            src_path=item.path, intended_target=None,
-            reason=f"no_direct_{item.category}_directory_on_{tp}",
-            guidance=f"{tp} has no verified {item.scope} {item.category} directory; read references/other-context.md and translate or omit intentionally.",
-            has_secrets=doc_has_secrets,
-        )
+        return _handoff(item.category, item.name, src_profile=item.source_profile, dst_profile=tp, src_path=item.path, intended_target=None, reason=f"no_direct_{item.category}_directory_on_{tp}", guidance=f"{tp} has no verified {item.scope} {item.category} directory; read references/other-context.md and translate or omit intentionally.", has_secrets=doc_has_secrets)
 
     dst_name = name
     if tp == "vscode" and dst_name.endswith(".md"):
-        suffix = {"commands": ".prompt.md", "agents": ".agent.md"}.get(item.category)
-        if suffix and not dst_name.endswith(suffix):
+        if (suffix := {"commands": ".prompt.md", "agents": ".agent.md"}.get(item.category)) and not dst_name.endswith(suffix):
             dst_name = dst_name[:-3] + suffix
     dst = dst_dir / dst_name
-    root = target_root(dst)
-    if dst.resolve(strict=False) == item.path.resolve(strict=False):
-        return act(item.category, item.name, "noop", dst)
-    if dst.exists():
-        return act(item.category, item.name, "noop" if dst.read_bytes() == doc_content else "conflict", dst, reason=None if dst.read_bytes() == doc_content else "existing_target_file_differs")
-    write_managed_file(dst, doc_content, has_secrets=doc_has_secrets, auth_root=root, backups=backups, warnings=warnings, dry_run=dry_run)
-    return act(item.category, item.name, "migrated", dst, note=note_extra)
+    return _write_or_compare_target_bytes(item.category, item.name, dst, doc_content, auth_root=target_root(dst), backups=backups, warnings=warnings, dry_run=dry_run, src_path=item.path, has_secrets=doc_has_secrets, conflict_reason="existing_target_file_differs", note=note_extra)
 
 
 # --- Subcommands: inspect, migrate, export-device, import-device, patch-mcp ---
@@ -4047,17 +3551,7 @@ def cmd_inspect(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     }, 0
 
 
-def execute_inventories_to_targets(
-    invs: list[ProfileInventory], target_profiles: list[str], *, workspace: Path, home: Path, scope: str,
-    redact_secrets: bool, activate_hooks: bool, allow_broaden_scope: bool, allow_git_tracked_secrets: bool,
-    strict_conflicts: bool, backup_dir: Path | None, dry_run: bool, is_bundle_import: bool = False,
-    backup_manager: BackupManager | None = None,
-) -> tuple[dict[str, Any], int]:
-    product_roots = configured_product_roots([*target_profiles, *(inv.profile for inv in invs)], workspace, home)
-    backups = backup_manager or BackupManager(
-        backup_dir, home=home, workspace=workspace, dry_run=dry_run, product_roots=product_roots)
-    warnings: list[dict[str, Any]] = []
-    actions: list[dict[str, Any]] = []
+def _collect_unique_exclusions(invs: Iterable[ProfileInventory]) -> tuple[list[dict[str, str]], set[str]]:
     excluded_all: list[dict[str, str]] = []
     seen_ex: set[str] = set()
     for inv in invs:
@@ -4065,6 +3559,26 @@ def execute_inventories_to_targets(
             if ex["path"] not in seen_ex:
                 seen_ex.add(ex["path"])
                 excluded_all.append(ex)
+    return excluded_all, seen_ex
+
+
+def _resolve_external_auth_root(path: Path, ws: Path, home: Path, fallback: Path | None) -> Path | None:
+    if path.is_relative_to(ws):
+        return ws
+    return home if path.is_relative_to(home) else fallback
+
+
+def execute_inventories_to_targets(
+    invs: list[ProfileInventory], target_profiles: list[str], *, workspace: Path, home: Path, scope: str,
+    redact_secrets: bool, activate_hooks: bool, allow_broaden_scope: bool, allow_git_tracked_secrets: bool,
+    strict_conflicts: bool, backup_dir: Path | None, dry_run: bool, is_bundle_import: bool = False,
+    backup_manager: BackupManager | None = None,
+) -> tuple[dict[str, Any], int]:
+    product_roots = configured_product_roots([*target_profiles, *(inv.profile for inv in invs)], workspace, home)
+    backups = backup_manager or BackupManager(backup_dir, home=home, workspace=workspace, dry_run=dry_run, product_roots=product_roots)
+    warnings: list[dict[str, Any]] = []
+    actions: list[dict[str, Any]] = []
+    excluded_all, _ = _collect_unique_exclusions(invs)
 
     for tprof in target_profiles:
         tpp = get_profile_paths(tprof, workspace, home)
@@ -4096,10 +3610,7 @@ def execute_inventories_to_targets(
             actions.append(res)
 
         for msc in ("project", "user"):
-            if scope not in (msc, "all"):
-                continue
-            in_mcp = [srv for inv in active for srv in inv.mcp_servers[msc]]
-            if not in_mcp:
+            if scope not in (msc, "all") or not (in_mcp := [srv for inv in active for srv in inv.mcp_servers[msc]]):
                 continue
             dmp = tpp.proj_mcp if msc == "project" else tpp.user_mcp
             dmk = tpp.proj_mcp_key if msc == "project" else tpp.user_mcp_key
@@ -4130,11 +3641,7 @@ def execute_inventories_to_targets(
             if any((c.content, c.executable) != (item.content, item.executable) for c in candidates[1:]):
                 res = act(item.category, item.name, "conflict", reason="conflicting_documents_across_sources")
             else:
-                res = apply_doc_item_to_target(
-                    item, tpp, workspace=workspace, home=home, activate_hooks=activate_hooks,
-                    redact_secrets=redact_secrets, allow_git_tracked_secrets=allow_git_tracked_secrets,
-                    backups=backups, warnings=warnings, dry_run=dry_run,
-                )
+                res = apply_doc_item_to_target(item, tpp, workspace=workspace, home=home, activate_hooks=activate_hooks, redact_secrets=redact_secrets, allow_git_tracked_secrets=allow_git_tracked_secrets, backups=backups, warnings=warnings, dry_run=dry_run)
             res["target_profile"] = tprof
             actions.append(res)
 
@@ -4197,14 +3704,12 @@ def cmd_export_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         raise SafetyRefusalError("unsafe_output_dir", f"Transfer folder sits inside an auto-loaded context path: {out_dir}")
 
     invs = select_profiles(args.profiles, ws, home, args.scope, parse_categories(args.categories))
-    selected_profiles = CANONICAL_PROFILES if args.profiles.strip().lower() in ("", "all") else [
-        p.strip() for p in args.profiles.split(",") if p.strip()]
-    product_roots = configured_product_roots(selected_profiles, ws, home)
-    if is_inside_autoload_dir(out_dir, ws, home, product_roots):
+    selected_profiles = CANONICAL_PROFILES if args.profiles.strip().lower() in ("", "all") else [p.strip() for p in args.profiles.split(",") if p.strip()]
+    if is_inside_autoload_dir(out_dir, ws, home, configured_product_roots(selected_profiles, ws, home)):
         raise SafetyRefusalError("unsafe_output_dir", "Transfer folder sits inside an auto-loaded product path")
     entries: list[dict[str, Any]] = []
-    excluded_all: list[dict[str, str]] = []
-    seen_ex, seen_env = set(), set()
+    excluded_all, _ = _collect_unique_exclusions(invs)
+    seen_env: set[str] = set()
 
     if not args.dry_run:
         ensure_dir(out_dir / "files", private=True, dry_run=False)
@@ -4217,10 +3722,6 @@ def cmd_export_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
     for inv in invs:
         prof = inv.profile
-        for ex in inv.excluded:
-            if ex["path"] not in seen_ex:
-                seen_ex.add(ex["path"])
-                excluded_all.append(ex)
         for idx, r in enumerate(inv.rules):
             if reason := rule_deferral(r):
                 excluded_all.append({"path": logical_path_str(r.source_path, ws, home), "reason": reason})
@@ -4239,27 +3740,19 @@ def cmd_export_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             _stage(f"files/{prof}/{r.scope}/instructions/{idx:02d}-{r.slug}-{r.source_path.name}", rule_data, rmeta)
         for sk in inv.skills:
             auth_s = sk.auth_root or (ws if sk.scope == "project" else home)
-            for p in sorted(sk.directory.rglob("*")):
-                if p.is_symlink() and not p.exists():
-                    continue
-                validate_contained(p, auth_s, f"skill:{sk.name}")
-                if p.is_file() and not is_excluded_asset(p, sk.directory):
-                    irel = p.relative_to(sk.directory).as_posix()
-                    is_ex = bool(p.stat().st_mode & stat.S_IXUSR) or ("scripts" in p.relative_to(sk.directory).parts and p.suffix in (".py", ".sh"))
-                    content = p.read_bytes()
-                    has_sec = _resource_contains_secrets(content)
-                    _, dotenv_secrets = parse_dotenv_secrets(content.decode("utf-8", errors="replace"))
-                    data = content
-                    if args.redact_secrets and has_sec:
-                        data = _redact_resource(content)
-                    _stage(f"files/{prof}/{sk.scope}/skills/{sk.name}/{irel}", data, {
-                        "profile": prof, "category": "skills", "scope": sk.scope, "id": sk.name,
-                        "skill_rel_path": irel, "logical_source": logical_path_str(p, ws, home),
-                        "has_secrets": has_sec and not args.redact_secrets, "secrets": dotenv_secrets,
-                    }, exec_bit=is_ex)
+            for p, rel_p, is_ex in _iter_skill_files(sk.directory, auth_s, sk.name):
+                irel = rel_p.as_posix()
+                content = p.read_bytes()
+                has_sec = _resource_contains_secrets(content)
+                _, dotenv_secrets = parse_dotenv_secrets(content.decode("utf-8", errors="replace"))
+                data = _redact_resource(content) if (args.redact_secrets and has_sec) else content
+                _stage(f"files/{prof}/{sk.scope}/skills/{sk.name}/{irel}", data, {
+                    "profile": prof, "category": "skills", "scope": sk.scope, "id": sk.name,
+                    "skill_rel_path": irel, "logical_source": logical_path_str(p, ws, home),
+                    "has_secrets": has_sec and not args.redact_secrets, "secrets": dotenv_secrets,
+                }, exec_bit=is_ex)
         for msc in ("project", "user"):
-            srvs = inv.mcp_servers[msc]
-            if not srvs:
+            if not (srvs := inv.mcp_servers[msc]):
                 continue
             emap, asec, any_s = {}, [], False
             for srv in srvs:
@@ -4287,22 +3780,17 @@ def cmd_export_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             doc_has_secrets = bool(d.secrets) or _resource_contains_secrets(d.content)
             if args.redact_secrets:
                 if d.subkind == "claude_settings":
-                    parsed_cs = load_jsonc(d.content.decode("utf-8"))
-                    if isinstance(parsed_cs, dict) and isinstance(parsed_cs.get("env"), dict):
-                        parsed_cs = dict(parsed_cs)
-                        parsed_cs["env"], _ = _scan_and_redact_dict_secrets(parsed_cs["env"], prefix="env", redact=True)
+                    parsed_cs, _ = _load_claude_settings_payload(d.content, redact_secrets=True)
                     doc_data = (json.dumps(parsed_cs, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
                 elif d.subkind == "codex_toml_settings":
-                    parsed_ct = tomllib.loads(d.content.decode("utf-8"))
-                    parsed_ct, _ = _scan_and_redact_dict_secrets(parsed_ct, redact=True)
+                    parsed_ct, _ = _load_codex_settings_payload(d.content, redact_secrets=True)
                     doc_data = render_toml_document(parsed_ct).encode("utf-8")
                 elif doc_has_secrets:
                     doc_data = _redact_resource(d.content)
                 doc_has_secrets = _resource_contains_secrets(doc_data)
             dmeta: dict[str, Any] = {
                 "profile": prof, "category": d.category, "scope": d.scope, "id": d.name,
-                "logical_source": logical_path_str(d.path, ws, home),
-                "executable": bool(d.executable),
+                "logical_source": logical_path_str(d.path, ws, home), "executable": bool(d.executable),
                 "has_secrets": doc_has_secrets and not args.redact_secrets, "secrets": list(d.secrets),
             }
             if d.subkind:
@@ -4331,20 +3819,15 @@ def cmd_export_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         f"- Requested scope: `{args.scope}`",
         f"- Exported files: `{len(entries)}` ({', '.join(f'{k}={v}' for k, v in sorted(by_cat.items())) or 'none'})",
         f"- Secret policy: `{'redacted (--redact-secrets)' if args.redact_secrets else 'out-of-band in 0600 files (fingerprinted below)'}`", "",
-        "## Restore on new machine", "",
-        "```bash",
+        "## Restore on new machine", "", "```bash",
         f'python3 "<SKILL_DIR>/scripts/migrate_context.py" import-device --input "{out_dir}" --target same --workspace .',
         "# Add --activate-hooks if you have reviewed hooks/sidecars/rules and want them restored live.",
-        "```", "",
-        "## Included items", "",
+        "```", "", "## Included items", "",
         "| Bundle file | Profile / Scope | Category | Secret keys (SHA-256[:8] only) |",
         "| --- | --- | --- | --- |",
         *[
             "| `{bp}` | `{pr}` / `{sc}` | `{ct}` | {sec} |".format(
-                bp=m["bundle_path"],
-                pr=m["profile"],
-                sc=m["scope"],
-                ct=m["category"],
+                bp=m["bundle_path"], pr=m["profile"], sc=m["scope"], ct=m["category"],
                 sec=", ".join(f"`{s['name']}` (`{s['sha256_prefix']}`)" for s in m.get("secrets", [])) or "none",
             )
             for m in entries
@@ -4542,11 +4025,11 @@ def cmd_patch_mcp(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         selected = [s for s in selected if s.name in wanted]
     backups = BackupManager(Path(args.backup_dir) if args.backup_dir else None, home=home, workspace=ws, dry_run=args.dry_run)
     warnings: list[dict[str, Any]] = []
-    patch_auth_root: Path | None = ws if dst_f.is_relative_to(ws) else (home if dst_f.is_relative_to(home) else None)
     res = apply_mcp_servers_to_file(
         selected, dst_path=dst_f, dst_key_path=dst_key, dst_style=d_style, dst_fmt=args.dst_format,
         redact_secrets=args.redact_secrets, allow_git_tracked_secrets=args.allow_git_tracked_secrets,
-        claude_local_fallback_file=None, workspace=ws, auth_root=patch_auth_root, backups=backups, warnings=warnings, dry_run=args.dry_run,
+        claude_local_fallback_file=None, workspace=ws, auth_root=_resolve_external_auth_root(dst_f, ws, home, None),
+        backups=backups, warnings=warnings, dry_run=args.dry_run,
     )
     bad = [r for r in res if r["outcome"] in ("conflict", "deferred")]
     return {
@@ -4565,31 +4048,18 @@ def cmd_sync_skills(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     dst_root = Path(args.dst_dir).expanduser().resolve(strict=False)
     if dst_root == Path(dst_root.anchor):
         raise SafetyRefusalError("invalid_destination", "Destination skills directory cannot be filesystem root.")
-    dst_auth_root = ws if dst_root.is_relative_to(ws) else (home if dst_root.is_relative_to(home) else dst_root)
+    dst_auth_root = _resolve_external_auth_root(dst_root, ws, home, dst_root)
+    assert dst_auth_root is not None
     validate_contained(dst_root, dst_auth_root, "sync_skills_dst")
 
     excluded: list[dict[str, str]] = []
-    skills: list[DiscoveredSkill] = []
     if args.src_dir is not None:
         src_root = Path(args.src_dir).expanduser().resolve()
         if not src_root.is_dir():
             raise SafetyRefusalError("missing_src_dir", f"Source skills directory does not exist: {src_root}")
-        src_auth = ws if src_root.is_relative_to(ws) else (home if src_root.is_relative_to(home) else src_root)
-        validate_contained(src_root, src_auth, "sync_skills_src")
-        for entry in sorted(src_root.iterdir()):
-            if _record_broken_symlink(entry, ws, home, excluded):
-                continue
-            validate_contained(entry, src_auth, f"skill:{entry.name}")
-            if entry.name.startswith(".") or entry.name == "agent-skills-setup":
-                continue
-            smd = entry / "SKILL.md"
-            if _record_broken_symlink(smd, ws, home, excluded):
-                continue
-            if not entry.is_dir() or not (smd.exists() or smd.is_symlink()):
-                continue
-            validate_contained(smd, src_auth, f"skill_md:{entry.name}")
-            meta, body = parse_frontmatter(smd.read_text(encoding="utf-8"))
-            skills.append(DiscoveredSkill(entry.name, "custom", entry, meta, body, compute_skill_digest(entry, src_auth), "custom", auth_root=src_auth))
+        src_auth = _resolve_external_auth_root(src_root, ws, home, src_root)
+        assert src_auth is not None
+        skills = _discover_skills_in_dir(src_root, src_auth, scope="custom", profile="custom", skip_hidden=True, workspace=ws, home=home, excluded=excluded, dir_label="sync_skills_src")
     else:
         inv = discover_profile(args.src_profile, ws, home, args.scope, {"skills"})
         skills = inv.skills
@@ -4614,10 +4084,7 @@ def cmd_sync_skills(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         if dst_dir.resolve(strict=False) == sk.directory.resolve(strict=False):
             actions.append(act("skills", sk.name, "noop", dst_dir))
             continue
-        alt_md: bytes | None = None
-        notes: list[str] = []
-        if args.synthesize_frontmatter:
-            alt_md, notes = _synthesize_skill_frontmatter(sk)
+        alt_md, notes = _synthesize_skill_frontmatter(sk) if args.synthesize_frontmatter else (None, [])
         auth_src = sk.auth_root or (ws if sk.scope == "project" else home)
         actions.append(_write_skill_to_directory(
             sk, dst_dir, dst_auth_root, alt_md=alt_md, notes=notes, auth_src=auth_src,
@@ -4648,7 +4115,8 @@ def cmd_copy_files(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if dst == Path(dst.anchor):
         raise SafetyRefusalError("invalid_destination", "Destination cannot be filesystem root.")
 
-    src_auth = ws if src.is_relative_to(ws) else (home if src.is_relative_to(home) else (src.parent if src.is_file() else src))
+    src_auth = _resolve_external_auth_root(src, ws, home, src.parent if src.is_file() else src)
+    assert src_auth is not None
     validate_contained(src, src_auth, "copy_files_src")
 
     backups = BackupManager(Path(args.backup_dir) if args.backup_dir else None, home=home, workspace=ws, dry_run=args.dry_run)
@@ -4681,20 +4149,14 @@ def cmd_copy_files(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
     if src.is_file():
         dst_file = (dst / src.name) if (dst.exists() and dst.is_dir()) else dst
-        dst_auth = ws if dst_file.is_relative_to(ws) else (home if dst_file.is_relative_to(home) else dst_file.parent)
+        dst_auth = _resolve_external_auth_root(dst_file, ws, home, dst_file.parent)
+        assert dst_auth is not None
         actions.append(_copy_one(src, dst_file, dst_auth, src.name))
     elif src.is_dir():
-        dst_auth = ws if dst.is_relative_to(ws) else (home if dst.is_relative_to(home) else dst)
+        dst_auth = _resolve_external_auth_root(dst, ws, home, dst)
+        assert dst_auth is not None
         validate_contained(dst, dst_auth, "copy_files_dst_dir")
-        for p in sorted(src.rglob("*")):
-            if _record_broken_symlink(p, ws, home, excluded):
-                continue
-            validate_contained(p, src_auth, f"copy_files_src:{p.name}")
-            if not p.is_file():
-                continue
-            if is_excluded_asset(p, src):
-                excluded.append({"path": logical_path_str(p, ws, home), "reason": "excluded_history_or_db_file"})
-                continue
+        for p in _iter_contained_files(src, src_auth, "copy_files_src", workspace=ws, home=home, excluded=excluded, record_excluded_assets=True):
             rel = p.relative_to(src)
             actions.append(_copy_one(p, dst / rel, dst_auth, rel.as_posix()))
 
@@ -4713,6 +4175,22 @@ EPILOG_COMMON = """Exit codes:
      unsafe backup path, or Git-tracked secret target refusal).
   3  Unresolved conflicts, agent_handoff, or deferred items when --strict-conflicts is passed.
 """
+
+
+def _add_workspace_home_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--workspace", default=".", help="Workspace project directory (default: .).")
+    parser.add_argument("--home", default=str(Path.home()), help="User home directory (default: ~).")
+
+
+def _add_write_safety_args(parser: argparse.ArgumentParser, *, include_hooks_and_scope: bool = False) -> None:
+    parser.add_argument("--redact-secrets", action="store_true", help="Replace secrets with env placeholders instead of copying out-of-band.")
+    if include_hooks_and_scope:
+        parser.add_argument("--activate-hooks", action="store_true", help="Activate compatible hooks instead of returning agent_handoff.")
+        parser.add_argument("--allow-broaden-scope", action="store_true", help="Merge glob rules into root instructions when target lacks file-glob rules.")
+    parser.add_argument("--allow-git-tracked-secrets", action="store_true", help="Allow writing literal secrets into Git-tracked files.")
+    parser.add_argument("--strict-conflicts", action="store_true", help="Exit with code 3 when conflicts, deferred, or agent_handoff items remain.")
+    parser.add_argument("--backup-dir", default=None, help="Opt-in private 0700 backup directory before overwriting existing files (none created by default).")
+    parser.add_argument("--dry-run", action="store_true", help="Preview actions with zero filesystem writes.")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -4734,61 +4212,45 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = p.add_subparsers(dest="subcommand", required=True)
 
+    def _sub(name: str, help_text: str, example: str, handler: Any) -> argparse.ArgumentParser:
+        sp = sub.add_parser(name, help=help_text, epilog=f"Example:\n  {example}\n\n" + EPILOG_COMMON, formatter_class=fmt_cls)
+        sp.set_defaults(func=handler)
+        return sp
 
-    pi = sub.add_parser("inspect", help="Bounded discovery of profiles, context objects, secret key fingerprints, and exclusions.", epilog="Example:\n  python3 scripts/migrate_context.py inspect --workspace . --profiles antigravity,claude-code,codex --summary\n\n" + EPILOG_COMMON, formatter_class=fmt_cls)
-    pi.add_argument("--workspace", default=".", help="Workspace project directory (default: .).")
-    pi.add_argument("--home", default=str(Path.home()), help="User home directory (default: ~).")
+    pi = _sub("inspect", "Bounded discovery of profiles, context objects, secret key fingerprints, and exclusions.", "python3 scripts/migrate_context.py inspect --workspace . --profiles antigravity,claude-code,codex --summary", cmd_inspect)
+    _add_workspace_home_args(pi)
     pi.add_argument("--profiles", default="all", help="Comma-separated profile names or 'all' (run inspect --list-profiles to view all 40).")
     pi.add_argument("--scope", choices=("project", "user", "all"), default="all", help="Scope filter.")
     pi.add_argument("--categories", default="all", help="Comma-separated categories or 'all'.")
     pi.add_argument("--summary", action="store_true", help="Return compact category counts and secret key names instead of every item.")
     pi.add_argument("--list-profiles", action="store_true", help="Return all supported canonical profile IDs and aliases as JSON without scanning.")
-    pi.set_defaults(func=cmd_inspect)
 
-    pm = sub.add_parser("migrate", help="Migrate context (and secrets out-of-band in 0600 mode by default) between profiles.", epilog="Example:\n  python3 scripts/migrate_context.py migrate --source cursor --target claude-code --scope project\n\n" + EPILOG_COMMON, formatter_class=fmt_cls)
+    pm = _sub("migrate", "Migrate context (and secrets out-of-band in 0600 mode by default) between profiles.", "python3 scripts/migrate_context.py migrate --source cursor --target claude-code --scope project", cmd_migrate)
     pm.add_argument("--source", required=True, help="Source profile name or 'all'.")
     pm.add_argument("--target", required=True, help="Comma-separated target profile name(s).")
-    pm.add_argument("--workspace", default=".", help="Workspace project directory.")
-    pm.add_argument("--home", default=str(Path.home()), help="User home directory.")
+    _add_workspace_home_args(pm)
     pm.add_argument("--scope", choices=("project", "user", "all"), default="all", help="Scope to migrate.")
     pm.add_argument("--categories", default="all", help="Comma-separated categories or 'all'.")
-    pm.add_argument("--redact-secrets", action="store_true", help="Replace secrets with env placeholders instead of copying out-of-band.")
-    pm.add_argument("--activate-hooks", action="store_true", help="Activate compatible hooks instead of returning agent_handoff.")
-    pm.add_argument("--allow-broaden-scope", action="store_true", help="Merge glob rules into root instructions when target lacks file-glob rules.")
-    pm.add_argument("--allow-git-tracked-secrets", action="store_true", help="Allow writing literal secrets into Git-tracked files.")
-    pm.add_argument("--strict-conflicts", action="store_true", help="Exit with code 3 when conflicts, deferred, or agent_handoff items remain.")
-    pm.add_argument("--backup-dir", default=None, help="Opt-in private 0700 backup directory before overwriting existing files (none created by default).")
-    pm.add_argument("--dry-run", action="store_true", help="Preview actions with zero filesystem writes.")
-    pm.set_defaults(func=cmd_migrate)
+    _add_write_safety_args(pm, include_hooks_and_scope=True)
 
-    pe = sub.add_parser("export-device", help="Prepare a 0700/0600 plain-folder device-transfer bundle plus redacted MIGRATION.md.", epilog="Example:\n  python3 scripts/migrate_context.py export-device --profiles antigravity,claude-code,codex\n\n" + EPILOG_COMMON, formatter_class=fmt_cls)
+    pe = _sub("export-device", "Prepare a 0700/0600 plain-folder device-transfer bundle plus redacted MIGRATION.md.", "python3 scripts/migrate_context.py export-device --profiles antigravity,claude-code,codex", cmd_export_device)
     pe.add_argument("--output", default=None, help="New output folder path (default: ~/context-transfer-<UTC>; refuses overwrite).")
-    pe.add_argument("--workspace", default=".", help="Workspace project directory.")
-    pe.add_argument("--home", default=str(Path.home()), help="User home directory.")
+    _add_workspace_home_args(pe)
     pe.add_argument("--profiles", default="all", help="Comma-separated profile names or 'all'.")
     pe.add_argument("--scope", choices=("project", "user", "all"), default="all", help="Scope to export.")
     pe.add_argument("--categories", default="all", help="Comma-separated categories or 'all'.")
     pe.add_argument("--redact-secrets", action="store_true", help="Redact secrets into env placeholders inside the bundle.")
     pe.add_argument("--dry-run", action="store_true", help="Preview bundle as JSON with zero filesystem writes.")
-    pe.set_defaults(func=cmd_export_device)
 
-    pimp = sub.add_parser("import-device", help="Verify SHA-256 checksums and restore or cross-migrate a device-transfer folder.", epilog="Example:\n  python3 scripts/migrate_context.py import-device --input ~/context-transfer --target same\n\n" + EPILOG_COMMON, formatter_class=fmt_cls)
+    pimp = _sub("import-device", "Verify SHA-256 checksums and restore or cross-migrate a device-transfer folder.", "python3 scripts/migrate_context.py import-device --input ~/context-transfer --target same", cmd_import_device)
     pimp.add_argument("--input", required=True, help="Transfer folder created by export-device.")
     pimp.add_argument("--target", default="same", help="'same' (default) or comma-separated target profile(s).")
     pimp.add_argument("--profiles", default="all", help="Comma-separated source profiles from the bundle to restore, or 'all'.")
-    pimp.add_argument("--workspace", default=".", help="Destination workspace directory.")
-    pimp.add_argument("--home", default=str(Path.home()), help="Destination home directory.")
+    _add_workspace_home_args(pimp)
     pimp.add_argument("--scope", choices=("project", "user", "all"), default="all", help="Scope filter.")
-    pimp.add_argument("--redact-secrets", action="store_true", help="Redact secrets during import.")
-    pimp.add_argument("--activate-hooks", action="store_true", help="Activate compatible hooks instead of returning agent_handoff.")
-    pimp.add_argument("--allow-broaden-scope", action="store_true", help="Allow broadening glob rules on cross-product import.")
-    pimp.add_argument("--allow-git-tracked-secrets", action="store_true", help="Allow writing literal secrets into Git-tracked files.")
-    pimp.add_argument("--strict-conflicts", action="store_true", help="Exit with code 3 when conflicts or agent_handoff items remain.")
-    pimp.add_argument("--backup-dir", default=None, help="Opt-in private 0700 backup directory (none created by default).")
-    pimp.add_argument("--dry-run", action="store_true", help="Preview restore actions with zero writes.")
-    pimp.set_defaults(func=cmd_import_device)
+    _add_write_safety_args(pimp, include_hooks_and_scope=True)
 
-    pp = sub.add_parser("patch-mcp", help="Composable out-of-band MCP server + secret patcher for any JSON/JSONC/TOML client.", epilog="Example:\n  python3 scripts/migrate_context.py patch-mcp --src-file ~/.bob/settings/mcp.json --src-key-path mcpServers --dst-file .codex/config.toml --dst-key-path mcp_servers\n\n" + EPILOG_COMMON, formatter_class=fmt_cls)
+    pp = _sub("patch-mcp", "Composable out-of-band MCP server + secret patcher for any JSON/JSONC/TOML client.", "python3 scripts/migrate_context.py patch-mcp --src-file ~/.bob/settings/mcp.json --src-key-path mcpServers --dst-file .codex/config.toml --dst-key-path mcp_servers", cmd_patch_mcp)
     pp.add_argument("--src-file", required=True, help="Source MCP config file.")
     pp.add_argument("--src-key-path", default="mcpServers", help="Dotpath or '/json/pointer' to source MCP map.")
     pp.add_argument("--dst-file", required=True, help="Destination MCP config file.")
@@ -4796,42 +4258,24 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--src-format", choices=("auto", "json", "jsonc", "toml"), default="auto", help="Source format.")
     pp.add_argument("--dst-format", choices=("auto", "json", "toml"), default="auto", help="Destination format.")
     pp.add_argument("--servers", default=None, help="Optional comma-separated server names.")
-    pp.add_argument("--workspace", default=".", help="Workspace directory for Git-tracked check.")
-    pp.add_argument("--home", default=str(Path.home()), help="User home directory for backups.")
-    pp.add_argument("--redact-secrets", action="store_true", help="Replace secrets with env placeholders.")
-    pp.add_argument("--allow-git-tracked-secrets", action="store_true", help="Allow writing literal secrets into Git-tracked files.")
-    pp.add_argument("--strict-conflicts", action="store_true", help="Exit with code 3 on server conflicts.")
-    pp.add_argument("--backup-dir", default=None, help="Private 0700 backup directory.")
-    pp.add_argument("--dry-run", action="store_true", help="Preview patch actions with zero writes.")
-    pp.set_defaults(func=cmd_patch_mcp)
+    _add_workspace_home_args(pp)
+    _add_write_safety_args(pp)
 
-    ps = sub.add_parser("sync-skills", help="Composable SKILL.md folder copier from any profile or directory to any tool's skills dir.", epilog="Example:\n  python3 scripts/migrate_context.py sync-skills --src-profile claude-code --dst-dir ~/.trae-cn/skills\n\n" + EPILOG_COMMON, formatter_class=fmt_cls)
+    ps = _sub("sync-skills", "Composable SKILL.md folder copier from any profile or directory to any tool's skills dir.", "python3 scripts/migrate_context.py sync-skills --src-profile claude-code --dst-dir ~/.trae-cn/skills", cmd_sync_skills)
     ps.add_argument("--src-dir", default=None, help="Source directory containing <skill>/SKILL.md folders.")
     ps.add_argument("--src-profile", default=None, help="Alternative: discover skills from a built-in profile (e.g. claude-code, antigravity, codex, trae-cn).")
     ps.add_argument("--scope", choices=("project", "user", "all"), default="user", help="Scope filter when --src-profile is used (default: user).")
     ps.add_argument("--dst-dir", required=True, help="Destination skills directory for any cataloged tool.")
     ps.add_argument("--skills", default=None, help="Optional comma-separated skill names to sync.")
     ps.add_argument("--synthesize-frontmatter", action="store_true", help="Synthesize name/description frontmatter when missing in SKILL.md.")
-    ps.add_argument("--workspace", default=".", help="Workspace project directory (default: .).")
-    ps.add_argument("--home", default=str(Path.home()), help="User home directory (default: ~).")
-    ps.add_argument("--redact-secrets", action="store_true", help="Replace secret values inside skill assets with env placeholders.")
-    ps.add_argument("--allow-git-tracked-secrets", action="store_true", help="Allow writing literal secrets into Git-tracked files.")
-    ps.add_argument("--strict-conflicts", action="store_true", help="Exit with code 3 when conflicts or deferred skills remain.")
-    ps.add_argument("--backup-dir", default=None, help="Private 0700 backup directory.")
-    ps.add_argument("--dry-run", action="store_true", help="Preview skill sync actions with zero writes.")
-    ps.set_defaults(func=cmd_sync_skills)
+    _add_workspace_home_args(ps)
+    _add_write_safety_args(ps)
 
-    pc = sub.add_parser("copy-files", help="Generic out-of-band full-copy primitive (never symlinks) for any file or directory.", epilog="Example:\n  python3 scripts/migrate_context.py copy-files --src .forge/commands --dst .qoder/commands\n\n" + EPILOG_COMMON, formatter_class=fmt_cls)
+    pc = _sub("copy-files", "Generic out-of-band full-copy primitive (never symlinks) for any file or directory.", "python3 scripts/migrate_context.py copy-files --src .forge/commands --dst .qoder/commands", cmd_copy_files)
     pc.add_argument("--src", required=True, help="Source file or directory to full-copy.")
     pc.add_argument("--dst", required=True, help="Destination file or directory.")
-    pc.add_argument("--workspace", default=".", help="Workspace project directory (default: .).")
-    pc.add_argument("--home", default=str(Path.home()), help="User home directory (default: ~).")
-    pc.add_argument("--redact-secrets", action="store_true", help="Replace credential literals with env placeholders before writing.")
-    pc.add_argument("--allow-git-tracked-secrets", action="store_true", help="Allow writing literal secrets into Git-tracked files.")
-    pc.add_argument("--strict-conflicts", action="store_true", help="Exit with code 3 when conflicts remain.")
-    pc.add_argument("--backup-dir", default=None, help="Private 0700 backup directory.")
-    pc.add_argument("--dry-run", action="store_true", help="Preview copy actions with zero writes.")
-    pc.set_defaults(func=cmd_copy_files)
+    _add_workspace_home_args(pc)
+    _add_write_safety_args(pc)
     return p
 
 
