@@ -1,16 +1,14 @@
 """Offline evidence for preserving resource contents and filenames."""
+from __future__ import annotations
+
 import ast
 from pathlib import Path
 import unittest
 
-import test_migration_review_safety as fixtures
+from support import WorkspaceTestCase
 
 
-class ResourceTest(unittest.TestCase):
-    setUp = fixtures.MigrationReviewSafety.setUp
-    run_cli = fixtures.MigrationReviewSafety.run_cli
-    write = staticmethod(fixtures.MigrationReviewSafety.write)
-
+class ResourceTest(WorkspaceTestCase):
     def test_redacted_python_skill_preserves_environment_lookups(self):
         body = 'import os\nAPI_KEY = os.environ["API_KEY"]\nTOKEN = os.getenv("TOKEN")\n'
         root = self.work / ".cursor/skills/resources"
@@ -42,3 +40,7 @@ class ResourceTest(unittest.TestCase):
             installed = self.work / ".github" / target / "team"
             self.assertEqual(sorted(p.name for p in installed.iterdir()), ["diagram.png", "review" + suffix])
             self.assertEqual((installed / Path("diagram.png")).read_bytes(), data)
+
+
+if __name__ == "__main__":
+    unittest.main()
