@@ -10,7 +10,9 @@ import argparse
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from functools import cache, partial
+import contextlib
 import hashlib
+import tempfile
 import json
 import os
 from pathlib import Path, PureWindowsPath
@@ -322,7 +324,10 @@ def is_inside_autoload_dir(candidate: Path, workspace: Path, home: Path, product
 
 @cache
 def _windows_user_sid() -> str:
-    whoami = Path(os.environ["SystemRoot"]) / "System32" / "whoami.exe"
+    system_root = os.environ.get("SystemRoot")
+    if not system_root:
+        raise ValueError("SystemRoot environment variable is missing")
+    whoami = Path(system_root) / "System32" / "whoami.exe"
     result = subprocess.check_output([str(whoami), "/user", "/fo", "csv", "/nh"], timeout=10)
     match = re.search(rb'"(S-1-[0-9-]+)"\s*$', result)
     if not match:
@@ -396,6 +401,34 @@ def ensure_dir(path: Path, private: bool = False, dry_run: bool = False) -> None
         apply_private_mode(d, 0o700)
     if path.is_dir():
         apply_private_mode(path, 0o700)
+
+
+@contextlib.contextmanager
+def _locked_target_file(dst_path: Path, *, dry_run: bool = False):
+    """Serialize read-modify-write config merges across processes via OS file locks."""
+    if dry_run:
+        yield
+        return
+    key = hashlib.sha256(str(dst_path.resolve()).encode("utf-8")).hexdigest()[:16]
+    lock_path = Path(tempfile.gettempdir()) / f"agent-skills-setup-{key}.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as lock_stream:
+        if os.name == "nt":
+            import msvcrt
+            lock_stream.seek(0)
+            msvcrt.locking(lock_stream.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                lock_stream.seek(0)
+                msvcrt.locking(lock_stream.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock_stream.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock_stream.fileno(), fcntl.LOCK_UN)
 
 
 def atomic_write_bytes(dst: Path, data: bytes, *, mode: int = 0o644, private_parent: bool = False, dry_run: bool = False) -> None:
@@ -2674,35 +2707,36 @@ def _apply_mcp_servers_toml(
     any_sec: bool, redact_secrets: bool, allow_git_tracked_secrets: bool, auth_root: Path | None,
     backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
 ) -> list[dict[str, Any]]:
-    if not split_key_path(dst_key_path):
-        raise SafetyRefusalError("invalid_mcp_key_path", "TOML MCP destination must name a table")
-    ex_text = dst_path.read_text(encoding="utf-8") if dst_path.exists() else ""
-    if dst_path.exists() and not any_sec:
-        try:
-            any_sec = _document_has_secrets(tomllib.loads(ex_text))
-        except tomllib.TOMLDecodeError:
-            any_sec = bool(SECRET_VALUE_RE.search(ex_text))
-    results, blocks = [], []
-    for srv in incoming:
-        if existing_res := _compare_existing_mcp_server(srv, existing_map, dst_path, redact_secrets=redact_secrets):
-            results.append(existing_res)
-            continue
-        hs, sl = srv.secret_summary()
-        blk, notes, lit_out = render_codex_toml_server_block(srv, redact_secrets=redact_secrets, key_path=dst_key_path)
-        if blk is None:
-            results.append(act("mcp", srv.name, "deferred", dst_path, reason="; ".join(notes) or "unrepresentable_in_codex_toml", has_secrets=hs, secrets=sl))
-            continue
-        blocks.append(blk)
-        any_sec = any_sec or lit_out
-        results.append(act("mcp", srv.name, "migrated", dst_path, has_secrets=lit_out, secrets=sl, note="; ".join(notes) if notes else None))
-    if blocks:
-        sep = "" if not ex_text else _double_newline_sep(ex_text)
-        final_toml = ex_text + sep + "\n".join(b.rstrip("\n") + "\n" for b in blocks)
-        tomllib.loads(final_toml)
-        write_managed_file(dst_path, final_toml.encode("utf-8"), has_secrets=any_sec, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run)
-    elif any(r["outcome"] == "noop" for r in results):
-        _ensure_private_if_needed(dst_path, has_secrets=any_sec, dry_run=dry_run)
-    return results
+    with _locked_target_file(dst_path, dry_run=dry_run):
+        if not split_key_path(dst_key_path):
+            raise SafetyRefusalError("invalid_mcp_key_path", "TOML MCP destination must name a table")
+        ex_text = dst_path.read_text(encoding="utf-8") if dst_path.exists() else ""
+        if dst_path.exists() and not any_sec:
+            try:
+                any_sec = _document_has_secrets(tomllib.loads(ex_text))
+            except tomllib.TOMLDecodeError:
+                any_sec = bool(SECRET_VALUE_RE.search(ex_text))
+        results, blocks = [], []
+        for srv in incoming:
+            if existing_res := _compare_existing_mcp_server(srv, existing_map, dst_path, redact_secrets=redact_secrets):
+                results.append(existing_res)
+                continue
+            hs, sl = srv.secret_summary()
+            blk, notes, lit_out = render_codex_toml_server_block(srv, redact_secrets=redact_secrets, key_path=dst_key_path)
+            if blk is None:
+                results.append(act("mcp", srv.name, "deferred", dst_path, reason="; ".join(notes) or "unrepresentable_in_codex_toml", has_secrets=hs, secrets=sl))
+                continue
+            blocks.append(blk)
+            any_sec = any_sec or lit_out
+            results.append(act("mcp", srv.name, "migrated", dst_path, has_secrets=lit_out, secrets=sl, note="; ".join(notes) if notes else None))
+        if blocks:
+            sep = "" if not ex_text else _double_newline_sep(ex_text)
+            final_toml = ex_text + sep + "\n".join(b.rstrip("\n") + "\n" for b in blocks)
+            tomllib.loads(final_toml)
+            write_managed_file(dst_path, final_toml.encode("utf-8"), has_secrets=any_sec, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run)
+        elif any(r["outcome"] == "noop" for r in results):
+            _ensure_private_if_needed(dst_path, has_secrets=any_sec, dry_run=dry_run)
+        return results
 
 
 def _apply_mcp_servers_json(
@@ -2710,36 +2744,37 @@ def _apply_mcp_servers_json(
     dst_style: str, any_sec: bool, redact_secrets: bool, allow_git_tracked_secrets: bool, auth_root: Path | None,
     backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
 ) -> list[dict[str, Any]]:
-    doc = _load_json_dict(dst_path) if (dst_path.exists() and dst_path.is_file()) else {}
-    eff_kp = "mcp.servers" if (dst_style == "opencode" and dst_key_path == "mcp" and isinstance(doc.get("mcp"), dict) and isinstance(doc["mcp"].get("servers"), dict)) else dst_key_path
-    parts = split_key_path(eff_kp)
-    container = dict(get_nested_dict(doc, parts))
-    results: list[dict[str, Any]] = []
-    changed = False
-    for srv in incoming:
-        if existing_res := _compare_existing_mcp_server(srv, existing_map, dst_path, redact_secrets=redact_secrets):
-            results.append(existing_res)
-            continue
-        hs, sl = srv.secret_summary()
-        try:
-            ed, notes = serialize_mcp_for_json_style(srv, dst_style, redact_secrets=redact_secrets)
-        except UnrepresentableMcpServer as exc:
-            results.append(act("mcp", srv.name, "deferred", dst_path, reason=str(exc), has_secrets=hs, secrets=sl))
-            continue
-        container[srv.name] = ed
-        changed = True
-        wrote_s = hs and not redact_secrets
-        any_sec = any_sec or wrote_s
-        results.append(act("mcp", srv.name, "migrated", dst_path, has_secrets=wrote_s, secrets=sl, note="; ".join(notes) if notes else None))
-    any_sec = any_sec or _document_has_secrets(doc)
-    if changed:
-        set_nested_dict(doc, parts, container)
-        serialized = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
-        json.loads(serialized)
-        write_managed_file(dst_path, serialized.encode("utf-8"), has_secrets=any_sec, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run)
-    elif any(r["outcome"] == "noop" for r in results):
-        _ensure_private_if_needed(dst_path, has_secrets=any_sec, dry_run=dry_run)
-    return results
+    with _locked_target_file(dst_path, dry_run=dry_run):
+        doc = _load_json_dict(dst_path) if (dst_path.exists() and dst_path.is_file()) else {}
+        eff_kp = "mcp.servers" if (dst_style == "opencode" and dst_key_path == "mcp" and isinstance(doc.get("mcp"), dict) and isinstance(doc["mcp"].get("servers"), dict)) else dst_key_path
+        parts = split_key_path(eff_kp)
+        container = dict(get_nested_dict(doc, parts))
+        results: list[dict[str, Any]] = []
+        changed = False
+        for srv in incoming:
+            if existing_res := _compare_existing_mcp_server(srv, existing_map, dst_path, redact_secrets=redact_secrets):
+                results.append(existing_res)
+                continue
+            hs, sl = srv.secret_summary()
+            try:
+                ed, notes = serialize_mcp_for_json_style(srv, dst_style, redact_secrets=redact_secrets)
+            except UnrepresentableMcpServer as exc:
+                results.append(act("mcp", srv.name, "deferred", dst_path, reason=str(exc), has_secrets=hs, secrets=sl))
+                continue
+            container[srv.name] = ed
+            changed = True
+            wrote_s = hs and not redact_secrets
+            any_sec = any_sec or wrote_s
+            results.append(act("mcp", srv.name, "migrated", dst_path, has_secrets=wrote_s, secrets=sl, note="; ".join(notes) if notes else None))
+        any_sec = any_sec or _document_has_secrets(doc)
+        if changed:
+            set_nested_dict(doc, parts, container)
+            serialized = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+            json.loads(serialized)
+            write_managed_file(dst_path, serialized.encode("utf-8"), has_secrets=any_sec, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run)
+        elif any(r["outcome"] == "noop" for r in results):
+            _ensure_private_if_needed(dst_path, has_secrets=any_sec, dry_run=dry_run)
+        return results
 
 
 def apply_mcp_servers_to_file(
@@ -2893,53 +2928,54 @@ def _merge_json_settings_file(
     cat: str, item_id: str, has_secrets: bool, auth_root: Path, ctx: _WriteCtx, replace_container: bool = False,
 ) -> dict[str, Any]:
     validate_contained(dst_path, auth_root, f"{cat}:{dst_path.name}")
-    doc = _load_json_dict(dst_path) if (dst_path.exists() and dst_path.is_file()) else {}
-    doc_sec = has_secrets or _document_has_secrets(doc)
-    if replace_container:
-        existing_val = doc if container_key is None else doc.get(container_key)
-        if existing_val == incoming:
-            _ensure_private_if_needed(dst_path, has_secrets=doc_sec, dry_run=ctx.dry_run)
-            return act(cat, item_id, "noop", dst_path, has_secrets=has_secrets)
-        if (doc if container_key is None else existing_val is not None):
-            reason = "existing_target_settings_differ" if container_key is None else f"existing_{container_key}_differs"
-            return act(cat, item_id, "conflict", dst_path, reason=reason, has_secrets=has_secrets)
-        if container_key is None:
-            doc = dict(incoming)
-        else:
-            doc[container_key] = incoming
-    else:
-        target = doc if container_key is None else dict(doc.get(container_key) or {})
-        changed, conflicts = False, []
-        for k, v in incoming.items():
-            if k not in target:
-                target[k], changed = v, True
-            elif target[k] == v:
-                continue
-            elif isinstance(target[k], dict) and isinstance(v, dict):
-                sub, sub_changed = dict(target[k]), False
-                for sk, sv in v.items():
-                    if sk not in sub:
-                        sub[sk], sub_changed = sv, True
-                    elif sub[sk] != sv:
-                        conflicts.append(f"{k}.{sk}")
-                if sub_changed:
-                    target[k], changed = sub, True
+    with _locked_target_file(dst_path, dry_run=ctx.dry_run):
+        doc = _load_json_dict(dst_path) if (dst_path.exists() and dst_path.is_file()) else {}
+        doc_sec = has_secrets or _document_has_secrets(doc)
+        if replace_container:
+            existing_val = doc if container_key is None else doc.get(container_key)
+            if existing_val == incoming:
+                _ensure_private_if_needed(dst_path, has_secrets=doc_sec, dry_run=ctx.dry_run)
+                return act(cat, item_id, "noop", dst_path, has_secrets=has_secrets)
+            if (doc if container_key is None else existing_val is not None):
+                reason = "existing_target_settings_differ" if container_key is None else f"existing_{container_key}_differs"
+                return act(cat, item_id, "conflict", dst_path, reason=reason, has_secrets=has_secrets)
+            if container_key is None:
+                doc = dict(incoming)
             else:
-                conflicts.append(k)
-        if not changed:
-            if conflicts:
-                return act(cat, item_id, "conflict", dst_path, reason=f"conflicting_keys: {', '.join(conflicts)}", has_secrets=has_secrets)
-            _ensure_private_if_needed(dst_path, has_secrets=doc_sec, dry_run=ctx.dry_run)
-            return act(cat, item_id, "noop", dst_path, has_secrets=has_secrets)
-        if container_key is None:
-            doc = target
+                doc[container_key] = incoming
         else:
-            doc[container_key] = target
-    serialized = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
-    json.loads(serialized)
-    any_sec = has_secrets or _document_has_secrets(doc)
-    write_managed_file(dst_path, serialized.encode("utf-8"), has_secrets=any_sec, allow_git_tracked_secrets=ctx.allow_git_tracked_secrets, auth_root=auth_root, backups=ctx.backups, warnings=ctx.warnings, dry_run=ctx.dry_run)
-    return act(cat, item_id, "migrated", dst_path, has_secrets=any_sec)
+            target = doc if container_key is None else dict(doc.get(container_key) or {})
+            changed, conflicts = False, []
+            for k, v in incoming.items():
+                if k not in target:
+                    target[k], changed = v, True
+                elif target[k] == v:
+                    continue
+                elif isinstance(target[k], dict) and isinstance(v, dict):
+                    sub, sub_changed = dict(target[k]), False
+                    for sk, sv in v.items():
+                        if sk not in sub:
+                            sub[sk], sub_changed = sv, True
+                        elif sub[sk] != sv:
+                            conflicts.append(f"{k}.{sk}")
+                    if sub_changed:
+                        target[k], changed = sub, True
+                else:
+                    conflicts.append(k)
+            if not changed:
+                if conflicts:
+                    return act(cat, item_id, "conflict", dst_path, reason=f"conflicting_keys: {', '.join(conflicts)}", has_secrets=has_secrets)
+                _ensure_private_if_needed(dst_path, has_secrets=doc_sec, dry_run=ctx.dry_run)
+                return act(cat, item_id, "noop", dst_path, has_secrets=has_secrets)
+            if container_key is None:
+                doc = target
+            else:
+                doc[container_key] = target
+        serialized = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+        json.loads(serialized)
+        any_sec = has_secrets or _document_has_secrets(doc)
+        write_managed_file(dst_path, serialized.encode("utf-8"), has_secrets=any_sec, allow_git_tracked_secrets=ctx.allow_git_tracked_secrets, auth_root=auth_root, backups=ctx.backups, warnings=ctx.warnings, dry_run=ctx.dry_run)
+        return act(cat, item_id, "migrated", dst_path, has_secrets=any_sec)
 
 
 def _insert_toml_scalars_and_tables(ex_text: str, scalar_lines: list[str], table_blocks: list[str]) -> str:
@@ -2977,30 +3013,31 @@ def _merge_toml_settings_file(
     dst_path: Path, incoming: dict[str, Any], *, cat: str, item_id: str, has_secrets: bool, auth_root: Path, ctx: _WriteCtx,
 ) -> dict[str, Any]:
     validate_contained(dst_path, auth_root, f"{cat}:{dst_path.name}")
-    ex_text = dst_path.read_text(encoding="utf-8") if dst_path.exists() else ""
-    ex_doc = tomllib.loads(ex_text) if ex_text.strip() else {}
-    scalar_lines, table_blocks, conflicts = [], [], []
-    for k, v in incoming.items():
-        if v is None:
-            continue
-        if k in ex_doc:
-            if ex_doc[k] != v:
-                conflicts.append(k)
-            continue
-        if isinstance(v, dict) or (isinstance(v, list) and v and all(isinstance(x, dict) for x in v)):
-            if blk := render_toml_document({k: v}).strip():
-                table_blocks.append(blk)
-        else:
-            scalar_lines.append(f"{toml_key(k)} = {_toml_inline_value(v)}")
-    if not scalar_lines and not table_blocks:
-        if conflicts:
-            return act(cat, item_id, "conflict", dst_path, reason=f"conflicting_toml_keys: {', '.join(conflicts)}", has_secrets=has_secrets)
-        _ensure_private_if_needed(dst_path, has_secrets=(has_secrets or _document_has_secrets(ex_doc)), dry_run=ctx.dry_run)
-        return act(cat, item_id, "noop", dst_path, has_secrets=has_secrets)
-    final_toml = _insert_toml_scalars_and_tables(ex_text, scalar_lines, table_blocks)
-    any_sec = has_secrets or _document_has_secrets(tomllib.loads(final_toml))
-    write_managed_file(dst_path, final_toml.encode("utf-8"), has_secrets=any_sec, allow_git_tracked_secrets=ctx.allow_git_tracked_secrets, auth_root=auth_root, backups=ctx.backups, warnings=ctx.warnings, dry_run=ctx.dry_run)
-    return act(cat, item_id, "migrated", dst_path, has_secrets=any_sec, note=f"Preserved conflicting target keys: {', '.join(conflicts)}" if conflicts else None)
+    with _locked_target_file(dst_path, dry_run=ctx.dry_run):
+        ex_text = dst_path.read_text(encoding="utf-8") if dst_path.exists() else ""
+        ex_doc = tomllib.loads(ex_text) if ex_text.strip() else {}
+        scalar_lines, table_blocks, conflicts = [], [], []
+        for k, v in incoming.items():
+            if v is None:
+                continue
+            if k in ex_doc:
+                if ex_doc[k] != v:
+                    conflicts.append(k)
+                continue
+            if isinstance(v, dict) or (isinstance(v, list) and v and all(isinstance(x, dict) for x in v)):
+                if blk := render_toml_document({k: v}).strip():
+                    table_blocks.append(blk)
+            else:
+                scalar_lines.append(f"{toml_key(k)} = {_toml_inline_value(v)}")
+        if not scalar_lines and not table_blocks:
+            if conflicts:
+                return act(cat, item_id, "conflict", dst_path, reason=f"conflicting_toml_keys: {', '.join(conflicts)}", has_secrets=has_secrets)
+            _ensure_private_if_needed(dst_path, has_secrets=(has_secrets or _document_has_secrets(ex_doc)), dry_run=ctx.dry_run)
+            return act(cat, item_id, "noop", dst_path, has_secrets=has_secrets)
+        final_toml = _insert_toml_scalars_and_tables(ex_text, scalar_lines, table_blocks)
+        any_sec = has_secrets or _document_has_secrets(tomllib.loads(final_toml))
+        write_managed_file(dst_path, final_toml.encode("utf-8"), has_secrets=any_sec, allow_git_tracked_secrets=ctx.allow_git_tracked_secrets, auth_root=auth_root, backups=ctx.backups, warnings=ctx.warnings, dry_run=ctx.dry_run)
+        return act(cat, item_id, "migrated", dst_path, has_secrets=any_sec, note=f"Preserved conflicting target keys: {', '.join(conflicts)}" if conflicts else None)
 
 
 def _apply_plugin_or_settings_item(

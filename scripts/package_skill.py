@@ -81,7 +81,10 @@ def build(output: Path, skill: Path = SKILL) -> str:
                 with path.open("rb") as source, archive.open(info, "w") as entry:
                     shutil.copyfileobj(source, entry)
         with candidate.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            hasher = hashlib.sha256()
+            for chunk in iter(lambda: stream.read(65536), b""):
+                hasher.update(chunk)
+            digest = hasher.hexdigest()
         os.link(candidate, output)
     return digest
 
