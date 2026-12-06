@@ -1,38 +1,21 @@
 """Defensive migration and permission checks; all inputs are synthetic and inert."""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 from pathlib import Path
 import stat
 import subprocess
 import sys
-import tempfile
 import unittest
 from unittest.mock import patch
 
-SCRIPT = Path(__file__).resolve().parents[1] / "skills/agent-skills-setup/scripts/migrate_context.py"
-_SPEC = importlib.util.spec_from_file_location("review_migrate_context", SCRIPT)
-assert _SPEC and _SPEC.loader
-migrate = importlib.util.module_from_spec(_SPEC)
-sys.modules[_SPEC.name] = migrate
-_SPEC.loader.exec_module(migrate)
+from support import SCRIPT, WorkspaceTestCase, load_script_module
+
+migrate = load_script_module("review_migrate_context")
 
 
-class MigrationReviewSafety(unittest.TestCase):
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name).resolve()
-        self.home = self.root / "home"
-        self.work = self.root / "work"
-        self.home.mkdir()
-        self.work.mkdir()
-        self.env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home), PYTHONUTF8="1")
-        for name in ("CODEX_HOME", "KIMI_CODE_HOME", "ANTIGRAVITY_SKILLS_DIR"):
-            self.env.pop(name, None)
-
+class MigrationReviewSafety(WorkspaceTestCase):
     def run_cli(self, command, *args, workspace=None, code=0):
         result = subprocess.run([
             sys.executable, "-B", str(SCRIPT), command, "--home", str(self.home),
@@ -40,12 +23,6 @@ class MigrationReviewSafety(unittest.TestCase):
         ], env=self.env, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.returncode, code, result.stderr)
         return json.loads(result.stdout)
-
-    @staticmethod
-    def write(path, text):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-        return path
 
     def test_atomic_write_handles_short_writes(self):
         target = self.root / "settings.json"

@@ -12,22 +12,7 @@ import tempfile
 import tomllib
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "skills" / "agent-skills-setup" / "scripts" / "migrate_context.py"
-
-
-def run_cli(*args: str) -> tuple[int, dict, str]:
-    env = dict(os.environ)
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    proc = subprocess.run(
-        [sys.executable, "-B", str(SCRIPT), *args],
-        capture_output=True,
-        text=True,
-        env=env,
-        check=False,
-    )
-    data = json.loads(proc.stdout) if proc.stdout.strip().startswith("{") else {}
-    return proc.returncode, data, proc.stderr
+from support import ROOT, SCRIPT, run_cli
 
 
 class TriIdeCompleteTests(unittest.TestCase):

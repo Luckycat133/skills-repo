@@ -1,41 +1,15 @@
 """Tests for Trae CN built-in profile, composable sync-skills, and 16-profile smoke roundtrip."""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 from pathlib import Path
 import stat
-import subprocess
 import sys
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "skills" / "agent-skills-setup" / "scripts" / "migrate_context.py"
-
-
-def run_cli(*args: str) -> tuple[int, dict, str]:
-    env = dict(os.environ)
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    proc = subprocess.run(
-        [sys.executable, "-B", str(SCRIPT), *args],
-        capture_output=True,
-        text=True,
-        env=env,
-        check=False,
-    )
-    data = json.loads(proc.stdout) if proc.stdout.strip().startswith("{") else {}
-    return proc.returncode, data, proc.stderr
-
-
-def load_script_module():
-    spec = importlib.util.spec_from_file_location("migrate_context_test", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["migrate_context_test"] = mod
-    spec.loader.exec_module(mod)
-    return mod
+from support import ROOT, SCRIPT, load_script_module, run_cli
 
 
 class TraeCnAndSyncSkillsTests(unittest.TestCase):
