@@ -17,31 +17,35 @@
   文件与私有备份 `0600`）迁移 MCP `env`/`headers` 与 `.env*` 密钥，拦截向 Git 已追踪文件静默写入明文密钥，
   并在 `stdout` / `MIGRATION.md` 中**仅输出变量名、`has_secrets` 与 8 位 SHA-256 指纹前缀（`sha256[:8]`）**。
   若用户要求不复制密钥，传入 `--redact-secrets` 即可自动转为环境变量占位符。
-- **90 个产品档案按需路由目录**：内置 15 个常用档案（`cursor`、`claude-code`、`codex`、
-  `vscode`、`copilot-cli`、`gemini-cli`、`antigravity`、`windsurf`、`cline`、`kilocode`、
-  `zed`、`opencode`、`kimi-code`、`qwen-code`、`pi`），并通过 `patch-mcp` 与 30 份产品族参考文档覆盖
-  75+ 其他客户端（文档核查日期：2026-11-07；目录收录仅代表文档路由，**不等同于真机运行时认证**）。
+- **内置档案与产品参考**：运行 `inspect --list-profiles` 可查看当前脚本支持的档案。
+  [产品目录](skills/agent-skills-setup/references/products.md) 列出每个客户端的参考资料，
+  并按需指向规则、hook 和 MCP 等专题。原生客户端验收另有记录。
+- **默认完整复制与零边界污染**：默认按值完整拷贝文件和目录（除非用户明确要求，绝不创建软链接），
+  严格隔离未指定的 IDE，不自动生成 `.migration-review/` 或默认备份目录；对无法无损直转的
+  配置输出 `agent_handoff` 交给宿主 Agent 结合对应 IDE 参考文档语义改写。
 
 ## 安装方式
 
 只将 `skills/agent-skills-setup/` 复制到目标客户端官方支持的 Skills 目录（不要安装仓库根目录或 `dev/`）：
 
+示例安装已发布的 v0.11.1。先用官方发布记录核对该版本的完整提交 SHA，再复制 Skill。
+
 ```bash
-git clone https://github.com/Luckycat133/skills-repo.git
-cp -R skills-repo/skills/agent-skills-setup /path/to/your-skills-dir/agent-skills-setup
+git clone --depth 1 --branch v0.11.1 https://github.com/Luckycat133/skills-repo.git &&
+  test "$(git -C skills-repo rev-parse HEAD)" = "0d8449810fe0fd857598840258aecc73e7c604f6" &&
+  cp -R skills-repo/skills/agent-skills-setup /path/to/your-skills-dir/agent-skills-setup
 ```
 
 ## 一句话自然语言用法示例
 
 - *“把我当前项目里的 Cursor 规则、Skills 和所有 MCP 配置（含 API Key）迁移到 Claude Code 和 Codex。”*
-- *“把我的 Cursor MCP 配置迁移到 VS Code，但不要复制明文密钥，改成环境变量引用。”*
-- *“我要换新电脑了，把我所有 AI 编程工具的配置和密钥导出到 `~/context-transfer`。”*
+- *“导出我在 Antigravity、Claude Code 和 Codex 里的全部配置到 `~/context-transfer`，方便换电脑直接导入。”*
 - *“在这台新电脑上从 `~/context-transfer` 恢复我的全部配置。”*
+- *“把我在 Antigravity 的规则、Skills、Subagents、Workflows 和 MCP 等价迁移到 Claude Code 和 Codex。”*
 
 ## 验证与当前状态
 
-运行 `bash validate-all.sh` 执行本地契约、极端边界、金丝雀密钥零泄漏、端到端工作流、打包边界及官方
-`skills-ref validate` 校验。源码版本为 `0.11.1`；原生 GUI/IDE 真机验收队列见
-[docs/validation-status.md](docs/validation-status.md)。
+运行 `bash validate-all.sh` 执行本地契约、极端边界、金丝雀密钥零泄漏、端到端工作流及打包边界校验。
+候选版本 `0.11.3` 尚未发布；原生 GUI/IDE 真机验收队列见 [docs/validation-status.md](docs/validation-status.md)。
 
 [贡献](CONTRIBUTING.md) · [安全](SECURITY.md) · [许可证 (MIT)](LICENSE)

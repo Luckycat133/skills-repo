@@ -8,12 +8,13 @@ See [discovery](../../skills/agent-skills-setup/references/discovery.md),
 [rules](../../skills/agent-skills-setup/references/instructions.md), and
 [MCP](../../skills/agent-skills-setup/references/mcp.md).
 
-The Skill ships 15 built-in deterministic profiles in
-[`scripts/migrate_context.py`](../../skills/agent-skills-setup/scripts/migrate_context.py)
-(`cursor`, `claude-code`, `codex`, `vscode`, `copilot-cli`, `gemini-cli`, `antigravity`,
-`windsurf`, `cline`, `kilocode`, `zed`, `opencode`, `kimi-code`, `qwen-code`, `pi`) plus
-composable `patch-mcp` and 30 on-demand
-[`references/products/*.md`](../../skills/agent-skills-setup/references/products.md)
-family guides across 90 cataloged profiles. Offline parser and script tests do not
-certify live GUI/IDE loading; other surfaces require source verification and real
-client checks. See [validation status](../validation-status.md).
+To list the helper's built-in profiles from the checkout:
+
+```sh
+python3 skills/agent-skills-setup/scripts/migrate_context.py inspect --list-profiles
+```
+
+The [product index](../../skills/agent-skills-setup/references/products.md) also
+covers clients that need documented, manual discovery. Each product has its own
+reference. Use the [validation status](../validation-status.md) to check the
+evidence for native discovery and activation.

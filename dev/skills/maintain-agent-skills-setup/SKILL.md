@@ -15,7 +15,7 @@ metadata:
 The owner's scope reset is binding. Use host-agent tools to research, edit and
 verify context migrations. Do not reintroduce an orchestration CLI, ACB engine,
 auto-installer, signing service, background sync, telemetry or commercial platform.
-The user package contains only Markdown guidance/templates and LICENSE.
+The user package includes Markdown guidance and templates, LICENSE, and the single standard-library migration helper at `scripts/migrate_context.py`.
 
 ## Read first
 
@@ -54,7 +54,7 @@ Historical notes under docs/history remain unverified clues, not active contract
 ## When asked to run the tests
 
 1. Run `bash validate-all.sh` for structural/examples checks. Record command, exit
-   code, count and revision; distinguish missing optional skills-ref from a pass.
+   code, count and revision.
    Do not call this a client migration test or weaken checks to obtain green results.
 2. Read `evals/cases.json`, `evals/catalog-cases.json` and `evals/workflow-cases.json`.
    Use isolated fixture roots, safe synthetic content and the actual host agent
@@ -83,9 +83,9 @@ Historical notes under docs/history remain unverified clues, not active contract
   mapping, package identity and target neighbors. Keep explicitly in-scope credentials out-of-band only; never transfer trust
   grants, raw history or generated state. Executable content stays parked unless
   explicitly authorized. Do not run imported content.
-- Product references are progressively loaded. Keep the main Skill under 140 lines and the package within 281,000 bytes;
-  do not make agents read the entire catalog. New family docs require package
-  allowlist, routing, source/evidence and coverage tests in the same change.
+- Keep each Skill entry under 140 lines. Route new product references through the
+  catalog and verify their links, evidence and coverage. For archive checks and
+  size reporting, follow the [acceptance criteria](references/acceptance.md).
 - The sole runtime helper is the reviewed stdlib script; additional helpers require
   a measured repeated need and owner agreement
   before they become runtime dependencies. Maintainer checks are not user runtime.

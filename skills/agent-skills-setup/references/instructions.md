@@ -1,59 +1,29 @@
-# Rules and instructions: preserve when and where they apply
+# Rules and instructions: generic cross-IDE activation mapping
 
-Check text, scope, activation trigger, glob base, directory hierarchy, imports, and
-local overrides. Keep technical requirements and human language intact.
+Read ONLY `references/products/<source>.md` and `references/products/<target>.md` (via
+[products.md](products.md)) for exact file paths and frontmatter keys. This guide defines
+the format-agnostic rules preserved by `migrate_context.py` and Agent handoff.
 
-## Mapping decisions
+## Core activation modes & lossless conversion rules
 
-| Source behavior | Safe destination strategy |
-| --- | --- |
-| Always-on project/user instructions | Merge an idempotent `<!-- agent-skills-setup:begin id=... -->` section into target root/user instructions without clobbering existing content |
-| File-pattern rule (`.mdc` `globs`, Claude `paths`, VS Code `applyTo`) | Convert to target's native pattern-scoped rule format; if target has only directory-level `AGENTS.md`, park a draft in `.migration-review/rules/` unless `--allow-broaden-scope` is approved |
-| Model-selected rule (`description` only, `alwaysApply: false`) | Convert to target `model_decision` rule or on-demand Skill and note host-specific selection behavior |
-| Manual rule (`@rule`, `alwaysApply: false`, no `globs`/`description`) | Convert to manual-only Skill (`disable-model-invocation: true`) or explicit slash command — **never** an always-on rule |
-| Subdirectory instruction (`nested/AGENTS.md`) | Keep directory hierarchy; never flatten into repository root |
-| Imported `@path` instruction | Rebase relative references within authorized roots; never inline external private files silently |
+| Source activation | Target conversion rule | Lossy case (`agent_handoff`) |
+| --- | --- | --- |
+| **Always-on** (root/global doc or unconditional rule) | Idempotent `<!-- agent-skills-setup:begin id=... -->` section merge; preserve local overrides (`AGENTS.override.md`, `CLAUDE.local.md`) | Shadowing warning when higher-priority root files exist (e.g. Zed `.rules` > `AGENTS.md`) |
+| **File-pattern (`glob`)** (`.mdc` `globs`, Claude `paths`, VS Code `applyTo`, Windsurf/Antigravity `trigger: glob`, Kiro `fileMatchPattern`) | Translate to target's native pattern-scoped rule frontmatter | Target lacks file-glob rules or user scope always applies (Codex `AGENTS.md`, Augment user rules) — emit `agent_handoff` instead of widening |
+| **Model-selected** (`description` + `alwaysApply: false` / `trigger: model_decision`) | Translate to native model-decision rule or on-demand `SKILL.md` (`name` + `description`) | Target has neither rules nor Skills dir -> `deferred` |
+| **Manual / explicit** (`@rule`, `trigger: manual`, `inclusion: manual`) | Translate to native manual rule, manual-only Skill (`disable-model-invocation: true`), or explicit slash command | Target lacks verified manual-only flag -> `agent_handoff` (never make always-on) |
+| **Subdirectory scope** (`nested/AGENTS.md`) | Preserve directory hierarchy; never flatten into repo root | Target has no subdir doc discovery -> `agent_handoff` / `deferred` |
+| **Imported `@path`** | Never inline external/private files silently | Defer / `agent_handoff` for explicit path rebinding |
 
-Cursor `.mdc` uses `alwaysApply`, `globs` (often unquoted such as `globs: *.py` or
-comma-separated `src/**/*.ts, tests/**/*.ts`, or brace-expanded `src/**/*.{ts,tsx}`),
-and `description`. **`alwaysApply: true` overrides `globs`**. Claude Code uses YAML
-`paths: [...]`; VS Code uses `applyTo: "..."`; Windsurf uses `trigger: always_on | glob | model_decision | manual`.
+## Idempotency & semantic verification
 
-## Worked example: Cursor scoped rule to Claude Code
-
-Source `.cursor/rules/python-tests.mdc`:
-
-```mdc
----
-globs: "tests/**/*.py"
-alwaysApply: false
----
-Use pytest fixtures and do not add network calls to unit tests.
-```
-
-Destination `.claude/rules/python-tests.md` (`CLAUDE.md` stays untouched):
-
-```markdown
----
-paths:
-  - "tests/**/*.py"
----
-Use pytest fixtures and do not add network calls to unit tests.
-```
-
-Verify representative matching (`tests/test_api.py`, `tests/unit/test_api.py`) and
-non-matching (`src/api.py`) paths, and parse frontmatter so invalid YAML cannot widen
-the rule unconditionally. Report that Cursor attachment timing and Claude file-read
-loading are not identical.
-
-## Other target formats & idempotency
-
-- **VS Code / Copilot**: `.github/instructions/<slug>.instructions.md` with `applyTo: "tests/**/*.py"`.
-- **Codex / Zed / OpenCode / Kimi / Pi**: `AGENTS.md` is directory-scoped, not an extension-glob container; check `AGENTS.override.md` and Zed first-match shadowing (`.rules`, `.cursorrules`, `CLAUDE.md`, `GEMINI.md`) before writing.
-- **Repeat runs**: `scripts/migrate_context.py` hashes section blocks (`sha256[:12]`) so identical re-runs report `noop` and divergent edits report `conflict` without suppressing independent rules.
+- Repeat runs hash merged blocks (`sha256[:12]`) so identical content reports `noop` and
+  divergent edits isolate per item as `conflict`.
+- Test representative matching and non-matching file paths after migrating glob rules, and
+  note when host loading semantics differ (e.g. eager injection vs on-read attachment).
 
 Evidence consulted 2026-11-07:
 [Cursor rules](https://cursor.com/docs/rules),
-[Claude memory and rule frontmatter](https://code.claude.com/docs/en/memory),
+[Claude memory](https://code.claude.com/docs/en/memory),
 [VS Code instructions](https://code.visualstudio.com/docs/agent-customization/custom-instructions),
 [Codex instructions](https://developers.openai.com/codex/guides/agents-md).

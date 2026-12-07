@@ -22,8 +22,8 @@ is installed: distinguish configured native roots, shared roots, and absent cate
 ## Source-backed product catalog
 
 Use [the product catalog](products.md) to route all canonical profile IDs, all 87
-historical identifiers, and newly researched tools/aliases. Load **only** the selected
-source and target sections, never all 30 family files at once.
+historical identifiers, and newly researched tools/aliases. Follow the links for the selected
+source and target. Load their category references when the requested object needs them.
 
 For an "all context" request, account for every category in `products.md`
 (`instructions`, `skills`, `prompts`, `commands`, `agents`, `hooks`, `workflows`,

@@ -1,34 +1,25 @@
 """Offline regression coverage for MCP configuration migration and transfer."""
+from __future__ import annotations
+
 import json
-import tempfile
 import tomllib
 import unittest
-from pathlib import Path
 
-from test_migrate_torture import run_cli
+from support import WorkspaceTestCase, write_text_or_json
 
 
-class BatchMcpCompat(unittest.TestCase):
+class BatchMcpCompat(WorkspaceTestCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name).resolve()
-        self.home, self.source, self.dest = (self.root / n for n in ("home", "source", "dest"))
-        for d in (self.home, self.source, self.dest):
-            d.mkdir()
+        super().setUp()
+        self.source = self.work
+        self.dest = self.root / "dest"
+        self.dest.mkdir()
 
     def write(self, relative, value):
-        path = self.source / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(value if isinstance(value, str) else json.dumps(value))
-        return path
+        return write_text_or_json(self.source / relative, value)
 
     def cli(self, command, *arguments, workspace=None, code=0):
-        actual, result, stderr = run_cli(
-            command, *arguments, "--workspace", str(workspace or self.source), "--home", str(self.home)
-        )
-        self.assertEqual(actual, code, (result, stderr))
-        return result
+        return self.run_cli(command, *arguments, workspace=workspace or self.source, code=code)
 
     def transfer(self, profile, strict=True, code=0):
         bundle = self.root / "transfer"
@@ -42,7 +33,7 @@ class BatchMcpCompat(unittest.TestCase):
             "stream": {"type": "http", "url": "https://example.invalid/sse"},
         }})
         self.transfer("claude-code")
-        decoded = json.loads((self.dest / ".mcp.json").read_text())["mcpServers"]
+        decoded = json.loads((self.dest / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
         self.assertEqual(decoded["events"]["type"], "sse")
         self.assertEqual(decoded["stream"]["type"], "http")
 
@@ -50,7 +41,7 @@ class BatchMcpCompat(unittest.TestCase):
         self.write(".codex/config.toml", '[mcp_servers.demo]\ncommand = "fixture"\n'
                    'startup_timeout_sec = 120\ntool_timeout_sec = 300.5\n')
         self.transfer("codex")
-        server = tomllib.loads((self.dest / ".codex/config.toml").read_text())["mcp_servers"]["demo"]
+        server = tomllib.loads((self.dest / ".codex/config.toml").read_text(encoding="utf-8"))["mcp_servers"]["demo"]
         self.assertEqual(server["startup_timeout_sec"], 120)
         self.assertEqual(server["tool_timeout_sec"], 300.5)
 
@@ -98,7 +89,7 @@ class BatchMcpCompat(unittest.TestCase):
             with self.subTest(nested=nested):
                 config = self.write("opencode.json", {"mcp": {"servers": {}} if nested else {}})
                 self.assertEqual(self.cli("migrate", *args, code=3)["summary"]["migrated"], 1)
-                servers = json.loads(config.read_text())["mcp"]
+                servers = json.loads(config.read_text(encoding="utf-8"))["mcp"]
                 if nested:
                     servers = servers["servers"]
                 self.assertEqual(servers["absolute"]["cwd"], str(self.source / "backend"))
@@ -110,7 +101,7 @@ class BatchMcpCompat(unittest.TestCase):
             "relative": {"type": "local", "command": ["fixture"], "cwd": "backend/tools"},
         }}})
         self.transfer("opencode")
-        server = json.loads((self.dest / "opencode.json").read_text())["mcp"]["relative"]
+        server = json.loads((self.dest / "opencode.json").read_text(encoding="utf-8"))["mcp"]["relative"]
         self.assertEqual(server["cwd"], "backend/tools")
 
     def test_zed_defers_explicit_mcp_working_directory_without_writing(self):
@@ -126,13 +117,13 @@ class BatchMcpCompat(unittest.TestCase):
         self.assertIn("working directory", result["actions"][0]["reason"])
         self.assertEqual(target.read_bytes(), before)
         self.assertEqual(result["backups"], [])
-        doc = json.loads(source.read_text())
+        doc = json.loads(source.read_text(encoding="utf-8"))
         doc["mcpServers"]["ordinary"] = {"command": "fixture"}
-        source.write_text(json.dumps(doc))
+        source.write_text(json.dumps(doc), encoding="utf-8")
         result = self.cli("migrate", *args, code=3)
         self.assertEqual(result["summary"]["migrated"], 1)
         self.assertEqual(result["summary"]["deferred"], 1)
-        config = json.loads(target.read_text())
+        config = json.loads(target.read_text(encoding="utf-8"))
         self.assertEqual(list(config["context_servers"]), ["ordinary"])
         self.assertEqual(config["theme"], "fixture")
 
@@ -142,8 +133,12 @@ class BatchMcpCompat(unittest.TestCase):
         args = ("--src-file", str(src), "--dst-file", str(dst), "--dst-key-path", "/clients/local.set")
         self.cli("patch-mcp", *args)
         before = dst.read_bytes()
-        result = tomllib.loads(before.decode())
+        result = tomllib.loads(before.decode("utf-8"))
         self.assertEqual(result["clients"]["local.set"]["demo"]["env"], {"MODE": "offline"})
         self.assertTrue(result["settings"]["keep"])
         self.assertEqual(self.cli("patch-mcp", *args)["actions"][0]["outcome"], "noop")
         self.assertEqual(dst.read_bytes(), before)
+
+
+if __name__ == "__main__":
+    unittest.main()

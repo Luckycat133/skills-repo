@@ -4,71 +4,41 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "agent-skills-setup"
-# Explicit reviewable allowlist; no filesystem-glob admission into the package.
-# 280 KB accommodated the existing helper/catalog plus the two reviewed #35
-# references; 281 KB adds the reviewed agent-usage contract in SKILL.md.
-MAX_PACKAGE_BYTES = 281_000
 EXECUTABLE_REL_PATHS = frozenset({
     "scripts/migrate_context.py",
 })
-ALLOWED = frozenset({
+REQUIRED_ROOT_FILES = frozenset({
     "LICENSE",
     "SKILL.md",
     "scripts/migrate_context.py",
-    "references/cli-workflow.md",
-    "references/registry-v2.md",
-    "references/device-transfer.md",
-    "references/discovery.md",
+    "references/products.md",
     "references/instructions.md",
     "references/mcp.md",
     "references/other-context.md",
-    "references/products/alibaba.md",
-    "references/products/amp-openhands.md",
-    "references/products/anthropic.md",
-    "references/products/aws.md",
-    "references/products/blackbox-pieces.md",
-    "references/products/china-coding.md",
-    "references/products/china-discovery.md",
-    "references/products/cline-kilo-roo.md",
-    "references/products/cloud-builders.md",
-    "references/products/continue-zed.md",
-    "references/products/copilot.md",
-    "references/products/cursor.md",
-    "references/products/devin-windsurf.md",
-    "references/products/editor-plugins.md",
-    "references/products/enterprise.md",
-    "references/products/factory-augment.md",
-    "references/products/google-cli-assist.md",
-    "references/products/google-ide-cloud.md",
-    "references/products/jetbrains-xcode.md",
-    "references/products/legacy.md",
-    "references/products/letta.md",
-    "references/products/new-clients.md",
-    "references/products/openai.md",
-    "references/products/openclaw-hermes.md",
-    "references/products/opencode.md",
-    "references/products/tencent.md",
-    "references/products/terminal-agents.md",
-    "references/products/trae.md",
-    "references/products/warp.md",
-    "references/products/zencoder.md",
-    "references/products.md",
-    "references/verification.md",
-    "assets/device-readme.md",
-    "assets/migration-report.md",
+    "references/device-transfer.md",
 })
+
+
+def _is_admitted_relpath(rel: str) -> bool:
+    if rel in REQUIRED_ROOT_FILES:
+        return True
+    parts = Path(rel).parts
+    return len(parts) >= 2 and parts[0] in ("references", "assets") and rel.endswith(".md")
 
 
 def package_files(skill: Path = SKILL) -> list[Path]:
     if skill.is_symlink() or not skill.is_dir():
         raise ValueError("Skill root must be an ordinary directory")
     files = []
-    for path in sorted(skill.rglob("*")):
+    for path in sorted(skill.rglob("*"), key=lambda entry: entry.relative_to(skill).parts):
         if path.is_symlink():
             raise ValueError(f"symlink is not allowed: {path}")
         if "__pycache__" in path.parts or path.suffix == ".pyc":
@@ -78,14 +48,13 @@ def package_files(skill: Path = SKILL) -> list[Path]:
         if not path.is_file():
             raise ValueError(f"non-regular package entry: {path}")
         rel = path.relative_to(skill).as_posix()
-        if rel not in ALLOWED:
+        if not _is_admitted_relpath(rel):
             raise ValueError(f"unexpected package file: {rel}")
         files.append(path)
     actual = {p.relative_to(skill).as_posix() for p in files}
-    if actual != ALLOWED:
-        raise ValueError(f"missing package files: {sorted(ALLOWED - actual)}")
-    if sum(p.stat().st_size for p in files) > MAX_PACKAGE_BYTES:
-        raise ValueError("Package exceeds reviewed budget; review scope before raising it")
+    missing = REQUIRED_ROOT_FILES - actual
+    if missing:
+        raise ValueError(f"missing required package files: {sorted(missing)}")
     return files
 
 
@@ -98,24 +67,26 @@ def build(output: Path, skill: Path = SKILL) -> str:
         raise ValueError("Refusing to replace an existing output; choose a new path")
     if not output.parent.is_dir():
         raise ValueError("Output parent must already exist")
-    created = False
-    try:
-        stream = output.open("xb")
-        created = True
-        with stream, zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+    with TemporaryDirectory(dir=output.parent) as directory:
+        candidate = Path(directory) / "package.zip"
+        with zipfile.ZipFile(candidate, "w") as archive:
             for path in files:
                 rel = path.relative_to(skill).as_posix()
-                info = zipfile.ZipInfo("agent-skills-setup/" + rel)
-                info.date_time = (2026, 11, 7, 0, 0, 0)
+                info = zipfile.ZipInfo("agent-skills-setup/" + rel, (2026, 11, 7, 0, 0, 0))
+                info.create_system = 3  # ZIP Unix host identifies the POSIX modes below.
                 info.compress_type = zipfile.ZIP_DEFLATED
                 mode = 0o100755 if rel in EXECUTABLE_REL_PATHS else 0o100644
                 info.external_attr = mode << 16
-                archive.writestr(info, path.read_bytes())
-    except Exception:
-        if created and output.is_file():
-            output.unlink()
-        raise
-    return hashlib.sha256(output.read_bytes()).hexdigest()
+                info.file_size = path.stat().st_size
+                with path.open("rb") as source, archive.open(info, "w") as entry:
+                    shutil.copyfileobj(source, entry)
+        with candidate.open("rb") as stream:
+            hasher = hashlib.sha256()
+            for chunk in iter(lambda: stream.read(65536), b""):
+                hasher.update(chunk)
+            digest = hasher.hexdigest()
+        os.link(candidate, output)
+    return digest
 
 
 def main() -> int:

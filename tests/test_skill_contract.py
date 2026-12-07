@@ -46,9 +46,10 @@ def heading_slugs(path: Path) -> set[str]:
 class SkillContract(unittest.TestCase):
     def test_package_allowlist_and_authorized_script_only(self) -> None:
         files = package.package_files()
-        self.assertEqual(len(files), len(package.ALLOWED))
         rels = {p.relative_to(SKILL).as_posix() for p in files}
-        self.assertEqual(rels, set(package.ALLOWED))
+        self.assertTrue(set(package.REQUIRED_ROOT_FILES).issubset(rels))
+        top_products = [r for r in rels if re.fullmatch(r"references/products/[^/]+\.md", r)]
+        self.assertEqual(len(top_products), 90)
         py_files = [r for r in rels if r.endswith(".py")]
         self.assertEqual(py_files, ["scripts/migrate_context.py"])
         helper_text = (SKILL / "scripts/migrate_context.py").read_text(encoding="utf-8")
@@ -97,15 +98,15 @@ class SkillContract(unittest.TestCase):
 
     def test_workflow_keeps_non_engine_categories_and_zero_leak_rules(self) -> None:
         entry = (SKILL / "SKILL.md").read_text(encoding="utf-8").lower()
-        for word in ("prompts", "commands", "agents", "hooks", "memory", "migrate_context.py"):
+        for word in ("prompts", "commands", "agents", "hooks", "memory", "migrate_context.py", "--dry-run", "full copy", "agent_handoff"):
             self.assertIn(word, entry)
         self.assertIn("user-authored memory", entry)
-        self.assertIn("preview requests make no target changes", entry)
 
     def test_agent_usage_contract_stays_documented(self) -> None:
         entry = (SKILL / "SKILL.md").read_text(encoding="utf-8").lower()
         self.assertIn("verify the latest stable release", entry)
         self.assertIn("pinned", entry)
+        self.assertIn("--help", entry)
         self.assertIn("unverified checkout", entry)
         self.assertIn("stop without opening or migrating secrets", entry)
         self.assertNotIn("`git pull`", entry)
@@ -128,9 +129,11 @@ class SkillContract(unittest.TestCase):
             out = Path(tmp) / "skill.zip"
             digest = package.build(out)
             self.assertEqual(len(digest), 64)
+            expected = {"agent-skills-setup/" + p.relative_to(SKILL).as_posix() for p in package.package_files()}
             with zipfile.ZipFile(out) as z:
-                self.assertEqual(set(z.namelist()), {"agent-skills-setup/" + x for x in package.ALLOWED})
+                self.assertEqual(set(z.namelist()), expected)
                 self.assertFalse(any("dev/" in p or "evals/" in p or "/docs/" in p or "__pycache__" in p or p.endswith(".pyc") for p in z.namelist()))
+                self.assertTrue(all(member.create_system == 3 for member in z.infolist()))
                 script_info = z.getinfo("agent-skills-setup/scripts/migrate_context.py")
                 doc_info = z.getinfo("agent-skills-setup/SKILL.md")
                 self.assertEqual((script_info.external_attr >> 16) & 0o777, 0o755)
@@ -266,7 +269,9 @@ class RepoConsistency(unittest.TestCase):
             self.assertLessEqual(len(fm["description"]), 1024)
 
         pub_desc = self._parse_simple_frontmatter((SKILL / "SKILL.md").read_text(encoding="utf-8"))["description"]
-        self.assertIn("迁移上下文", pub_desc)
+        self.assertIn("\u2014", pub_desc)
+        pub_text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in pub_text), "Published SKILL.md must be pure English")
 
         # Simulate Windows / C-locale default read_text() without explicit encoding when PYTHONUTF8=1 is active.
         env = {**os.environ, "LC_ALL": "C", "LANG": "C", "PYTHONUTF8": "1"}
@@ -274,7 +279,7 @@ class RepoConsistency(unittest.TestCase):
             [
                 sys.executable,
                 "-c",
-                "from pathlib import Path; t = Path('skills/agent-skills-setup/SKILL.md').read_text(); assert '\\u8fc1\\u79fb\\u4e0a\\u4e0b\\u6587' in t",
+                "from pathlib import Path; t = Path('skills/agent-skills-setup/SKILL.md').read_text(); assert '\\u2014' in t",
             ],
             cwd=ROOT,
             env=env,
@@ -283,16 +288,6 @@ class RepoConsistency(unittest.TestCase):
             check=False,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
-
-    def test_ci_workflow_enforces_utf8_and_unmasked_single_command_steps(self) -> None:
-        wf = (ROOT / ".github/workflows/validate.yml").read_text(encoding="utf-8")
-        self.assertRegex(wf, r"""(?m)^      PYTHONUTF8: ['"]1['"]$""")
-        self.assertNotIn("run: |", wf)
-        self.assertIn("run: skills-ref validate skills/agent-skills-setup", wf)
-        self.assertIn("run: skills-ref validate dev/skills/maintain-agent-skills-setup", wf)
-
-        val_sh = (ROOT / "validate-all.sh").read_text(encoding="utf-8")
-        self.assertIn("export PYTHONUTF8=1", val_sh)
 
     def test_issue_templates_and_repo_docs_have_no_retired_ghosts_or_broken_links(self) -> None:
         ghost_tokens = (

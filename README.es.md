@@ -18,12 +18,13 @@ secretos en el contexto del modelo (LLM)**.
   disco a disco en modo `0600` (con respaldos privados `0600`), protege archivos
   rastreados por Git y solo imprime nombres de variables y prefijos `sha256[:8]` en
   `stdout` / `MIGRATION.md`. Usa `--redact-secrets` si prefieres marcadores de entorno.
-- **Catálogo progresivo de 90 perfiles**: 15 perfiles integrados más 75+ herramientas
-  enrutadas mediante `references/products.md` y `patch-mcp` (revisión: 2026-11-07;
-  cobertura documental, no certificación de ejecución en todos los IDE).
+- **Perfiles y catálogo**: `inspect --list-profiles` enumera los perfiles integrados.
+  El [índice de productos](skills/agent-skills-setup/references/products.md) enlaza
+  cada cliente con su propia guía y sus referencias por categoría.
 
+Comprueba la revisión inmutable de la última versión estable en el registro oficial.
 Instala únicamente `skills/agent-skills-setup/` en el directorio de Skills de tu
-cliente. Consulta el estado actual (código fuente `0.11.1`) en
+cliente. Consulta el estado actual (`0.11.3`, aún sin publicar) en
 [docs/validation-status.md](docs/validation-status.md).
 
 [Contribuir](CONTRIBUTING.md) · [Seguridad](SECURITY.md) · [Licencia (MIT)](LICENSE)

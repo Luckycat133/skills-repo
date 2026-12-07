@@ -1,5 +1,69 @@
 # Changelog
 
+## [0.11.3] — Unreleased
+
+- Complete partial OS writes before atomically replacing configuration or backup files. Reject zero-progress writes, preserve the previous target on failure, and remove temporary files when replacement fails.
+
+## [0.11.2] — Unreleased
+
+- Pin the macOS validation job to the supported macOS 26 image while retaining all five OS/Python combinations and their full checks.
+
+- Scan existing JSON target settings for secrets once per MCP batch, rather than once per added server. Preserve permission checks, unrelated settings, conflicts, redaction and dry-run behavior.
+
+- Windows private writes now verify the directory and temporary file ACLs before writing data. An existing shared target returns `unsafe_windows_acl` and keeps its permissions.
+
+### Antigravity / Claude Code / Codex completeness & 3-way equivalence (2026-11-25)
+
+- The maintainer packager now records Unix permission metadata and orders archive entries consistently across build hosts.
+- Updated product discovery in the four READMEs and LLM indexes to use the
+  helper's profile list and the per-product catalog. Aligned maintainer guidance
+  with the packaging checks for archive contents, reproducibility and size reporting.
+- **macOS & CLI ergonomics**: Auto-detect Python 3.11+ or `uv` in `validate-all.sh` and
+  add a Python 3.11+ self-bootstrap in `migrate_context.py`; add `inspect --summary`,
+  top-level `totals`, optional `--output` on `export-device`, and graceful broken-symlink
+  exclusion (using canonical product names without invented shorthand aliases).
+- **Complete Antigravity, Claude Code & Codex coverage**:
+  - **Antigravity**: Align primary user paths to `~/.gemini/config/` (`AGENTS.md`,
+    `rules/*.md`, `skills/`, `agents/`, `workflows/`, `hooks.json`, `mcp_config.json`),
+    preserve legacy paths, add plugins + `config.json` registry, discovery manifests,
+    scripts, parked sidecars, portable `userSettings`, CLI settings/keybindings,
+    `timeoutSeconds`, `enabledTools`, and legacy SSE deferral.
+  - **Claude Code**: Add `.claude/settings.local.json` hooks, same-profile `--activate-hooks`
+    surgical merge into `settings.json`, portable `settings.json` + `env` out-of-band
+    secrets, plugin registries, and workspace-encoded project memory remapping.
+  - **Codex**: Add `AGENTS.override.md`, `.codex/agents/` & `$CODEX_HOME/agents/`,
+    `hooks.json`, `$CODEX_HOME/scripts/`, parked `.rules` policies, portable `config.toml`
+    surgical merge (preserving `approval_policy` & `[mcp_servers]`), and `.system` skip.
+- **3-way equivalent migration (`Antigravity <-> Claude Code <-> Codex`)**: Add native
+  Antigravity rule `trigger` conversion (`glob`/`model_decision`/`manual`), Antigravity
+  `SKILL.md` frontmatter synthesis, workflow <-> command <-> manual Skill mapping, and
+  custom agent frontmatter/tool translation across all three IDEs.
+- **Standalone 90-IDE references, progressive sub-files & official-doc alignment**:
+  - Split all 30 merged family docs into 90 standalone per-IDE reference files
+    (`references/products/<id>.md`) plus **25** progressive category sub-files across
+    11 major multi-surface IDEs (`references/products/<id>/<topic>.md`) verified against
+    official vendor documentation.
+  - Aligned `migrate_context.py` with official vendor docs: Antigravity canonical `url`
+    (with `serverUrl` read compatibility), Claude Code `CLAUDE_CONFIG_DIR`, VS Code /
+    Copilot `.github/hooks` + `.agents/skills`, Windsurf `.devin/` legacy paths, Cline
+    `.cline/rules` default + `.clinerules` legacy + `CLINE_MCP_SETTINGS_PATH`, Kiro
+    `inclusion: auto` round-trip, Junie `.junie/AGENTS.md` + `.junie/rules` primary &
+    `.junie/guidelines.md` legacy, Roo Code unconditional rules without silent glob
+    widening, Qoder & Gemini CLI `hooks` in `settings.json`, Augment `.augment/settings.json`,
+    Factory Droid `hooks.json` + `.agents/skills`, and OpenCode `.opencode/opencode.json`.
+  - Expanded built-in profiles declaratively from 26 to **40** (adding `continue`, `amp`,
+    `goose`, `devin`, `warp`, `openhands`, `aider`, `comate`, `minimax-code`,
+    `mistral-vibe`, `crush`, `forge`, `codely`, `zcode`), added `inspect --list-profiles`,
+    and added the generic out-of-band full-copy `copy-files` primitive alongside
+    `sync-skills` and `patch-mcp`.
+  - Removed `skills-ref` completely from `validate-all.sh`, `.github/workflows/validate.yml`,
+    and active tests/docs, and replaced hardcoded `ALLOWED`/`MAX_PACKAGE_BYTES`/prose-lock
+    checks with rule-based package hygiene validation.
+- **Zero stray folders, `agent_handoff`, & clean entrypoint**:
+  Streamlined `SKILL.md` (<100 lines) and removed default `~/.agent-skills-setup-backups/`
+  and `.migration-review/` parking in favor of opt-in `--backup-dir`, `--profiles` filtering
+  on `import-device`, and structured `agent_handoff` stdout items for lossy translations.
+
 ## [0.11.1]
 
 - Verify the latest stable, reviewed Skill release before use and route credential movements through the pinned migration helper so agents never open raw secret files.

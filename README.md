@@ -23,12 +23,14 @@ prompt context**.
   leaks, and prints **only** variable names, `has_secrets`, and 8-char SHA-256 prefixes
   (`sha256[:8]`) on `stdout`. Pass `--redact-secrets` whenever you want placeholders
   instead of copying keys.
-- **90-Profile On-Demand Catalog**: Routes 15 built-in profiles (`cursor`,
-  `claude-code`, `codex`, `vscode`, `copilot-cli`, `gemini-cli`, `antigravity`,
-  `windsurf`, `cline`, `kilocode`, `zed`, `opencode`, `kimi-code`, `qwen-code`, `pi`)
-  plus 75+ cataloged clients via `patch-mcp` and progressive `references/products/*.md`
-  files (review date: 2026-11-07). Listing a product is documentation routing, **not**
-  runtime certification.
+- **Profiles and product references**: Run `inspect --list-profiles` for the helper's
+  built-in profiles. The [product index](skills/agent-skills-setup/references/products.md)
+  routes the source and target to their own references, including category guides
+  for rules, hooks and MCP. Native client checks are tracked separately.
+- **Full Copy Default & Zero Stray Dirs**: Copies complete files/folders by value (never
+  creates symlinks unless requested), enforces strict `--source`/`--target`/`--profiles`
+  boundaries, creates no default backup or `.migration-review/` folders, and emits
+  structured `agent_handoff` items when lossy config files need semantic adaptation.
 
 ## Install
 
@@ -36,9 +38,12 @@ Copy `skills/agent-skills-setup/` into your agent's documented Skills directory
 (for example `.agents/skills/agent-skills-setup`, `.claude/skills/agent-skills-setup`,
 or `.cursor/skills/agent-skills-setup`):
 
+The example installs the reviewed v0.11.1 release. Check its full commit SHA against the official release record before copying the Skill.
+
 ```bash
-git clone https://github.com/Luckycat133/skills-repo.git
-cp -R skills-repo/skills/agent-skills-setup /path/to/your-skills-dir/agent-skills-setup
+git clone --depth 1 --branch v0.11.1 https://github.com/Luckycat133/skills-repo.git &&
+  test "$(git -C skills-repo rev-parse HEAD)" = "0d8449810fe0fd857598840258aecc73e7c604f6" &&
+  cp -R skills-repo/skills/agent-skills-setup /path/to/your-skills-dir/agent-skills-setup
 ```
 
 Only `skills/agent-skills-setup/` is distributed to end users (`dev/`, `evals/`,
@@ -56,9 +61,9 @@ Ask your host agent in natural language:
 Or run the deterministic helper directly (`--dry-run` previews with zero writes):
 
 ```bash
-python3 skills/agent-skills-setup/scripts/migrate_context.py inspect --workspace . --scope all
-python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cursor --target claude-code --workspace . --dry-run
-python3 skills/agent-skills-setup/scripts/migrate_context.py export-device --output ~/context-transfer --profiles all
+python3 skills/agent-skills-setup/scripts/migrate_context.py inspect --workspace . --profiles antigravity,claude-code,codex --summary
+python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source antigravity --target claude-code,codex --workspace . --dry-run
+python3 skills/agent-skills-setup/scripts/migrate_context.py export-device --profiles antigravity,claude-code,codex --output ~/context-transfer
 python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same
 ```
 
@@ -69,9 +74,13 @@ bash validate-all.sh
 ```
 
 See [docs/validation-status.md](docs/validation-status.md) for what has been verified
-locally (unit, torture, canary zero-leak, end-to-end CLI workflows, `package_skill.py`,
-and official `skills-ref validate`) versus pending live native-IDE runtime checks
-(`evals/client-matrix.json`). Source version: `0.11.1`.
+locally (unit, torture, canary zero-leak, end-to-end CLI workflows, and `package_skill.py`)
+versus pending live native-IDE runtime checks (`evals/client-matrix.json`). Candidate version
+`0.11.3` is unpublished. Atomic writes now handle short writes and clean temporary files on failed replacement, preserving the previous target.
+
+The refactor-branch CodeQL workflow saves Python and Actions SARIF as run artifacts
+for explicit findings review; a successful run does not mean zero findings or a
+Security-tab upload. GitHub default setup continues to cover `main` independently.
 
 ## License
 

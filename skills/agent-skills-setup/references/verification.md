@@ -26,7 +26,10 @@ commands can start servers: check side effects and authorization first.
 
 Check fixture-level no-op proofs, no preview or outside-root writes, rejection of
 tracked secret writes, private backups, and permissions (0700 directory, 0600
-secret files). Output names/fingerprints only, never raw values.
+secret files). On Windows, check the native ACL. Private writes accept only the
+current user, the owner, SYSTEM and local administrators. A shared target returns
+`unsafe_windows_acl`; choose a private destination and repeat the operation.
+Output names/fingerprints only, never raw values.
 
 ## Delivery and recovery
 

@@ -1,37 +1,21 @@
 """Defensive migration and permission checks; all inputs are synthetic and inert."""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 from pathlib import Path
 import stat
 import subprocess
 import sys
-import tempfile
 import unittest
+from unittest.mock import patch
 
-SCRIPT = Path(__file__).resolve().parents[1] / "skills/agent-skills-setup/scripts/migrate_context.py"
-_SPEC = importlib.util.spec_from_file_location("review_migrate_context", SCRIPT)
-assert _SPEC and _SPEC.loader
-migrate = importlib.util.module_from_spec(_SPEC)
-sys.modules[_SPEC.name] = migrate
-_SPEC.loader.exec_module(migrate)
+from support import SCRIPT, WorkspaceTestCase, load_script_module
+
+migrate = load_script_module("review_migrate_context")
 
 
-class MigrationReviewSafety(unittest.TestCase):
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name).resolve()
-        self.home = self.root / "home"
-        self.work = self.root / "work"
-        self.home.mkdir()
-        self.work.mkdir()
-        self.env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home), PYTHONUTF8="1")
-        for name in ("CODEX_HOME", "KIMI_CODE_HOME", "ANTIGRAVITY_SKILLS_DIR"):
-            self.env.pop(name, None)
-
+class MigrationReviewSafety(WorkspaceTestCase):
     def run_cli(self, command, *args, workspace=None, code=0):
         result = subprocess.run([
             sys.executable, "-B", str(SCRIPT), command, "--home", str(self.home),
@@ -40,11 +24,26 @@ class MigrationReviewSafety(unittest.TestCase):
         self.assertEqual(result.returncode, code, result.stderr)
         return json.loads(result.stdout)
 
-    @staticmethod
-    def write(path, text):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-        return path
+    def test_atomic_write_handles_short_writes(self):
+        target = self.root / "settings.json"
+        payload = b'{"complete":true}'
+        write = os.write
+        with patch.object(migrate.os, "write", side_effect=lambda fd, data: write(fd, data[:3])):
+            migrate.atomic_write_bytes(target, payload)
+        self.assertEqual(target.read_bytes(), payload)
+        self.assertEqual(list(self.root.glob(".*.tmp-*")), [])
+
+    def test_atomic_write_failure_preserves_target_and_removes_temporary_file(self):
+        for failure in ("zero", "write", "replace"):
+            with self.subTest(failure=failure):
+                target = self.root / "settings.json"
+                target.write_bytes(b"original")
+                name = "replace" if failure == "replace" else "write"
+                kwargs = {"return_value": 0} if failure == "zero" else {"side_effect": OSError("fixture failure")}
+                with patch.object(migrate.os, name, **kwargs), self.assertRaises(OSError):
+                    migrate.atomic_write_bytes(target, b"replacement")
+                self.assertEqual(target.read_bytes(), b"original")
+                self.assertEqual(list(self.root.glob(".*.tmp-*")), [])
 
     def test_zed_discovers_only_the_first_native_project_instruction(self):
         native = self.write(self.work / ".rules", "---\ndescription: Plain native instruction\n---\nUse the fixture.\n")
@@ -183,11 +182,10 @@ class MigrationReviewSafety(unittest.TestCase):
 
         parked = self.root / "parked"
         parked.mkdir()
-        self.run_cli("import-device", "--input", str(transfer), "--scope", "project", workspace=parked)
+        res_handoff = self.run_cli("import-device", "--input", str(transfer), "--scope", "project", workspace=parked)
         self.assertFalse((parked / ".cline/hooks/TaskStart").exists())
-        draft = parked / ".migration-review/hooks/cline/project/TaskStart"
-        self.assertEqual(draft.read_bytes(), source.read_bytes())
-        self.assertFalse(draft.stat().st_mode & stat.S_IXUSR)
+        self.assertFalse((parked / ".migration-review").exists())
+        self.assertTrue(any(a["id"] == "TaskStart" and a["outcome"] == "agent_handoff" for a in res_handoff["agent_handoff"]))
 
         active = self.root / "explicit"
         active.mkdir()

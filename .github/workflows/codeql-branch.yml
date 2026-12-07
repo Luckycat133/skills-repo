@@ -1,0 +1,49 @@
+name: Refactor branch CodeQL SARIF
+
+# Keep GitHub default setup active for main and its existing PR/weekly scans.
+# This branch-only analysis preserves SARIF artifacts, not Security-tab results.
+on:
+  push:
+    branches: ['chore/refactor-redundancy-skills-repo-20261128-00da543']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  security-events: read
+
+jobs:
+  analyze:
+    if: github.ref == 'refs/heads/chore/refactor-redundancy-skills-repo-20261128-00da543'
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, python]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Initialize default CodeQL queries
+        uses: github/codeql-action/init@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - name: Analyze to SARIF without Security-tab upload
+        uses: github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        with:
+          output: '${{ runner.temp }}/codeql-sarif'
+          # `false` means failure-only in this action; never also blocks failure uploads.
+          upload: never
+          upload-database: false
+          category: '/language:${{ matrix.language }}'
+      - name: Preserve SARIF for explicit findings review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: codeql-sarif-${{ matrix.language }}-${{ github.sha }}
+          path: '${{ runner.temp }}/codeql-sarif/*.sarif'
+          if-no-files-found: error
+          retention-days: 7
