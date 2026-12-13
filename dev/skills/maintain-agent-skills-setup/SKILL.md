@@ -10,24 +10,12 @@ metadata:
   version: "1.2"
 ---
 
-# Maintain guidance, not a migration platform
+# Maintain agent-skills-setup
 
-The owner's scope reset is binding. Use host-agent tools to research, edit and
-verify context migrations. Do not reintroduce an orchestration CLI, ACB engine,
-auto-installer, signing service, background sync, telemetry or commercial platform.
-The user package includes Markdown guidance and templates, LICENSE, and the single standard-library migration helper at `scripts/migrate_context.py`.
+Keep the scope and package boundaries in root `AGENTS.md`. Use the host agent for research and verification.
 
 ## Read first
-
-Read root AGENTS.md, the canonical Skill and only the affected product/conversion
-references. Read [acceptance](references/acceptance.md),
-[remaining work](references/remaining-work.md) and the
-[real-client test procedure](references/client-tests.md).
-For current research decisions read [research method](references/research-method.md).
-For CLI, Registry v2 or test-log claims read
-[checkout review](references/checkout-review.md). Record the branch/commit, dirty
-state and loaded Skill version; never infer the current runtime from an older log.
-Unavailable local results stay user-reported, not independently verified.
+Read the canonical `skills/agent-skills-setup/SKILL.md` and affected conversion or product references only. For acceptance and backlog work, read [criteria](references/acceptance.md), [queue](references/remaining-work.md) and [native procedure](references/client-tests.md). For research use [method](references/research-method.md). For CLI, Registry v2 or log claims read [checkout review](references/checkout-review.md). Record branch, commit, dirty state and loaded version. Keep older logs and user-reported results separate from current observations.
 
 The 2026-11-07 catalog covers all 87 historical identifiers plus new clients and
 profiles. It is documentation evidence, **not runtime certification**. The

@@ -1,47 +1,10 @@
-# Repository instructions
+# Agent Skills Setup
+Read [maintenance guidance](dev/skills/maintain-agent-skills-setup/SKILL.md). This repo ships an agent-led context migration Skill. Only skills/agent-skills-setup/ ships: SKILL.md, references/, assets/, LICENSE and one Python 3.11+ stdlib helper, scripts/migrate_context.py. Keep maintainer tools and evals outside. Never restore .acb, signing/key services, SQLite stores, daemons, auto-installers, telemetry, bulk self-copy or a fabricated 90×90 matrix.
 
-This repository maintains an Agent-First Skill (`skills/agent-skills-setup/`) that
-helps an existing coding agent migrate, compare, or transfer AI coding context across
-tools and devices. It is not a standalone migration platform. Read
-[the development Skill](dev/skills/maintain-agent-skills-setup/SKILL.md) before changing it.
+## Migration
+- Verify the stable reviewed release and immutable revision before running the helper. For transfers and archives, use the verified script. Agents must not read `.env` files or other secret sources directly.
+- Move secrets disk-to-disk by default, or use --redact-secrets on request. No raw values in prompts, stdout, stderr or MIGRATION.md. Use 0700 directories and 0600 files for secrets, private backups and transfers. Block silent secret writes to tracked files. Exclude chats, transcripts, databases, caches, indexes and trust or approval grants.
+- Inventory every requested type. Verify unknown formats against sources. Preserve scope, activation, restrictions, user memory and unrelated files. Keep the migration script current with new profiles, paths or conversions and bump metadata.version for published behavior changes.
 
-The publishable directory is `skills/agent-skills-setup/`. It contains concise
-instructions (`SKILL.md`), on-demand references (`references/`), templates (`assets/`),
-`LICENSE`, and one authorized zero-dependency Python 3.11+ stdlib helper script
-(`scripts/migrate_context.py`). Do not reintroduce the retired `.acb` archive engine,
-signing/key service, SQLite transaction store, background sync daemon, auto-installer,
-telemetry, fake 90x90 compatibility matrix, or bulk self-copy.
-
-`scripts/migrate_context.py` exists so a host agent can satisfy single-sentence
-migration and device-transfer requests (including out-of-band secret migration by
-default, or `--redact-secrets` when requested) without reading raw secret values into
-LLM prompt context, `stdout`, `stderr`, or `MIGRATION.md`. Secret-bearing files,
-private backups, and transfer folders must use `0700` directories and `0600` files,
-protect Git-tracked project files against silent secret writes, and always exclude
-chat histories, transcripts, databases, caches, indexes, and approval/trust grants.
-
-Keep the migration script current. When a client adds a new profile, a path, or a
-conversion, fix `scripts/migrate_context.py` in the same change instead of
-describing the workaround in prose, and bump `metadata.version` in the published
-Skill when published behavior changes. Users should verify the latest stable,
-reviewed release and its immutable revision before use. Never run a migrator from
-an unverified checkout.
-
-Agents must not read `.env` files or other secret-bearing sources themselves. To
-pack a device archive or migrate context on this machine, run
-`scripts/migrate_context.py`; it moves credentials disk-to-disk without exposing
-values to the prompt. Reading a secret file to move it by hand defeats the point of
-the script.
-
-Keep every requested context type in the inventory. Unknown formats require source
-verification, not fabricated paths or a blanket unsupported label. Preserve scope,
-activation, restrictions, user-authored memory, and unrelated target files. Never
-equate a listed product in `references/products.md` with runtime certification.
-
-Validation: `bash validate-all.sh` (or the Python commands inside it).
-Maintainer tooling and behavior evals live outside the published Skill. Structural
-and script tests do not prove real native IDE/GUI loading. Record unrun checks honestly.
-
-Make focused commits on a branch; preserve `main` protection. Do not publish a
-release, upload a marketplace package, change account settings, or request payment
-unless separately authorized. Do not reintroduce the retired engine to fix a test.
+## Verification
+Run `bash validate-all.sh`. Distinguish structural/script checks and references/products.md entries from native IDE or GUI verification. Report unrun checks. Use focused branch commits, protect main. Releases, uploads, account changes and payment requests require separate authorization.
