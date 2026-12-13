@@ -2189,12 +2189,13 @@ def _discover_profile_instructions(pp: ProfilePaths, workspace: Path, home: Path
         if lc == "instructions" and ((ls == "project" and wp) or (ls == "user" and wu)):
             _collect_rule_path(ls, lp, workspace if ls == "project" else home)
 
+    # Seed once; the first source wins within each scope and activation kind.
+    seen_rules = {(rule.scope, rule.kind, rule.slug) for rule in inv.rules}
     for rsc, rpath, aroot in cands:
         validate_contained(rpath, aroot, f"rule:{rpath.name}")
         if (rp := rpath.resolve()) in seen_rp:
             continue
         seen_rp.add(rp)
-        ex_slugs = {(x.scope, x.kind, x.slug) for x in inv.rules}
         rel = rpath.relative_to(aroot)
         rules_root = pp.proj_rules if rsc == "project" else pp.user_rules
         scoped = pp.profile == "codex" and rsc == "project" and len(rel.parts) > 1
@@ -2204,9 +2205,10 @@ def _discover_profile_instructions(pp: ProfilePaths, workspace: Path, home: Path
             pr.directory_scoped = scoped
             if scoped or nested:
                 pr.slug = f"{pr.slug}-{sha256_bytes(rel.as_posix().encode())[:12]}"
-            if (pr.scope, pr.kind, pr.slug) not in ex_slugs:
+            identity = (pr.scope, pr.kind, pr.slug)
+            if identity not in seen_rules:
                 inv.rules.append(pr)
-                ex_slugs.add((pr.scope, pr.kind, pr.slug))
+                seen_rules.add(identity)
 
 
 def _discover_profile_skills(pp: ProfilePaths, workspace: Path, home: Path, wp: bool, wu: bool, inv: ProfileInventory) -> None:
