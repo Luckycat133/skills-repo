@@ -3863,7 +3863,7 @@ def cmd_sync_skills(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
     actions: list[dict[str, Any]] = []
     if args.skills:
-        wanted = [x.strip() for x in args.skills.split(",") if x.strip()]
+        wanted = list(dict.fromkeys(x.strip() for x in args.skills.split(",") if x.strip()))
         by_name = {s.name: s for s in skills}
         selected = [by_name[w] for w in wanted if w in by_name]
         actions.extend(act("skills", w, "deferred", dst_root / w, reason="skill_not_found") for w in wanted if w not in by_name)
