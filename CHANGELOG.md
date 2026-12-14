@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.5] — Unreleased
+
+- Check matching instruction IDs across source profiles before writing. Conflicting definitions no longer install the first source's rule. Identical definitions still merge once and independent rules still migrate.
+
+## [0.11.4] — Unreleased
+
+- Keep Codex fallback instructions inactive when a non-empty override exists in the same directory. Retain both documents for Codex device restores and flag shared-file conflicts instead of overwriting the fallback.
+
 ## [0.11.3] — Unreleased
 
 - Complete partial OS writes before atomically replacing configuration or backup files. Reject zero-progress writes, preserve the previous target on failure, and remove temporary files when replacement fails.

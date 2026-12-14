@@ -68,7 +68,7 @@ _ensure_python_311()
 import tomllib
 
 D = chr(36)  # "$" placeholder prefix to keep template syntax intact
-SCHEMA_VERSION = "0.11.3"
+SCHEMA_VERSION = "0.11.5"
 
 PROFILE_ALIASES: dict[str, str] = {
     "claude": "claude-code", "claude-code": "claude-code", "cursor": "cursor",
@@ -2155,6 +2155,7 @@ def _scan_declared_exclusions(pp: ProfilePaths, workspace: Path, home: Path, wp:
 def _discover_profile_instructions(pp: ProfilePaths, workspace: Path, home: Path, wp: bool, wu: bool, inv: ProfileInventory) -> None:
     seen_rp: set[Path] = set()
     cands: list[tuple[str, Path, Path]] = []
+    codex_overrides: set[tuple[str, Path]] = set()
 
     def _collect_rule_path(sc: str, pth: Path | None, root: Path) -> None:
         probed = _probe_contained_path(pth, root, f"rule:{pth.name}" if pth else "rule", workspace=workspace, home=home, excluded=inv.excluded)
@@ -2162,17 +2163,18 @@ def _discover_profile_instructions(pp: ProfilePaths, workspace: Path, home: Path
             return
         if probed.is_file():
             cands.append((sc, probed, root))
-        elif probed.is_dir():
+        elif pp.profile != "codex" and probed.is_dir():
             for f in _iter_contained_files(probed, root, "rule", workspace=workspace, home=home, excluded=inv.excluded, record_excluded_assets=True):
                 if f.suffix in (".mdc", ".md"):
                     cands.append((sc, f, root))
 
     if wp:
         project_doc = next((workspace / n for n in _ZED_PROJECT_INSTRUCTIONS if (workspace / n).is_file()), None) if pp.profile == "zed" else pp.proj_doc
+        if pp.profile == "codex":
+            _collect_rule_path("project", workspace / "AGENTS.override.md", workspace)
         _collect_rule_path("project", project_doc, workspace)
         _collect_rule_path("project", pp.proj_rules, workspace)
         if pp.profile == "codex":
-            _collect_rule_path("project", workspace / "AGENTS.override.md", workspace)
             for root, dirs, files in os.walk(workspace):
                 dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in EXCLUDED_DIR_NAMES)
                 if (folder := Path(root)) != workspace:
@@ -2181,9 +2183,9 @@ def _discover_profile_instructions(pp: ProfilePaths, workspace: Path, home: Path
                             _collect_rule_path("project", folder / name, workspace)
     if wu:
         user_doc_root = pp.contained_root(pp.user_doc, "user", workspace, home)
-        _collect_rule_path("user", pp.user_doc, user_doc_root)
         if pp.profile == "codex" and pp.user_doc is not None:
             _collect_rule_path("user", pp.user_doc.parent / "AGENTS.override.md", user_doc_root)
+        _collect_rule_path("user", pp.user_doc, user_doc_root)
         _collect_rule_path("user", pp.user_rules, home)
     for lc, ls, lp in pp.legacy:
         if lc == "instructions" and ((ls == "project" and wp) or (ls == "user" and wu)):
@@ -2202,6 +2204,13 @@ def _discover_profile_instructions(pp: ProfilePaths, workspace: Path, home: Path
         native_rule = rules_root is not None and rpath.is_relative_to(rules_root)
         nested = native_rule and rules_root is not None and rpath.parent != rules_root
         for pr in parse_rule_files(rpath, rsc, pp.profile, native_rule=native_rule):
+            # Parse the override first: a blank file yields no rules. Keep the
+            # dormant base distinct even when both documents share section IDs.
+            if pp.profile == "codex":
+                if pr.is_override:
+                    codex_overrides.add((rsc, rpath.parent))
+                elif (rsc, rpath.parent) in codex_overrides:
+                    pr.kind = "codex_shadowed"
             pr.directory_scoped = scoped
             if scoped or nested:
                 pr.slug = f"{pr.slug}-{sha256_bytes(rel.as_posix().encode())[:12]}"
@@ -2455,7 +2464,7 @@ def _build_model_rule_meta(style: str, rule: DiscoveredRule, tp: str) -> tuple[s
 
 def apply_rule_to_target(
     rule: DiscoveredRule, tpp: ProfilePaths, *, workspace: Path, home: Path | None = None,
-    allow_broaden_scope: bool, redact_secrets: bool = False,
+    allow_broaden_scope: bool, redact_secrets: bool = False, codex_override_ready: bool = False,
     backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
 ) -> dict[str, Any]:
     tp, is_p = tpp.profile, rule.scope == "project"
@@ -2475,7 +2484,12 @@ def apply_rule_to_target(
         if sh := [n for n in _ZED_PROJECT_INSTRUCTIONS[:first] if (workspace / n).is_file()]:
             warnings.append({"code": "zed_first_match_shadow_check", "profile": "zed", "present_files": sh, "message": f"Native Zed selects {sh[0]} before AGENTS.md; shadowing files are unchanged."})
 
-    if rule.kind == "always_on":
+    if rule.kind == "codex_shadowed":
+        if tp != "codex":
+            return act("instructions", rule.slug, "noop", reason="codex_override_shadows_base")
+        if not codex_override_ready:
+            return act("instructions", rule.slug, "deferred", reason="codex_override_not_restored")
+    if rule.kind in ("always_on", "codex_shadowed"):
         dst = (ddoc.parent / "AGENTS.override.md") if (tp == "codex" and rule.is_override and ddoc is not None) else ddoc
         if dst is None:
             if rdir is None:
@@ -2486,6 +2500,9 @@ def apply_rule_to_target(
             dst = rdir / f"{rule.slug}.md"
             return write_rule(dst, rule_body.strip() + "\n", auth_root=target_root(dst))
         root = target_root(dst)
+        if (rule.source_profile == "codex" and rule.is_override and tp != "codex"
+                and dst.exists() and dst.resolve() == rule.source_path.with_name("AGENTS.md").resolve()):
+            return act("instructions", rule.slug, "conflict", dst, reason="shared_codex_fallback")
         if dst.resolve(strict=False) == rule.source_path.resolve(strict=False):
             _ensure_private_if_needed(dst, has_secrets=_payload_has_secrets(rule_body.encode("utf-8")), dry_run=dry_run)
             return act("instructions", rule.slug, "noop", dst)
@@ -3391,6 +3408,13 @@ def _collect_unique_exclusions(invs: Iterable[ProfileInventory]) -> list[dict[st
     return excluded_all
 
 
+def _same_rule_definition(a: DiscoveredRule, b: DiscoveredRule) -> bool:
+    # Equal text can have different activation criteria or import dependencies.
+    return (a.body.strip() == b.body.strip() and a.globs == b.globs
+            and a.description == b.description and a.is_override == b.is_override
+            and rule_deferral(a) == rule_deferral(b))
+
+
 def _apply_grouped_candidates(
     items: Iterable[Any], *, key_fn: Callable[[Any], Any], eq_fn: Callable[[Any, Any], bool],
     conflict_fn: Callable[[Any], dict[str, Any]], apply_fn: Callable[[Any], dict[str, Any]],
@@ -3422,18 +3446,29 @@ def execute_inventories_to_targets(
         tpp = get_profile_paths(tprof, workspace, home)
         active = invs if is_bundle_import else ([i for i in invs if i.profile != tprof] if len(invs) > 1 else invs)
 
-        seen_rules: dict[tuple[str, str, str], DiscoveredRule] = {}
-        for inv in active:
-            for r in inv.rules:
-                rk = (r.scope, r.kind, r.slug)
-                if rk in seen_rules:
-                    if seen_rules[rk].body.strip() != r.body.strip() or seen_rules[rk].globs != r.globs:
-                        actions.append(act("instructions", r.slug, "conflict", target_profile=tprof, reason="conflicting_rules_across_sources"))
-                    continue
-                seen_rules[rk] = r
-                res = apply_rule_to_target(r, tpp, workspace=workspace, home=home, allow_broaden_scope=allow_broaden_scope, redact_secrets=redact_secrets, backups=backups, warnings=warnings, dry_run=dry_run)
-                res["target_profile"] = tprof
-                actions.append(res)
+        restored_overrides: set[str] = set()
+
+        def apply_resolved_rule(r: DiscoveredRule) -> dict[str, Any]:
+            res = apply_rule_to_target(
+                r, tpp, workspace=workspace, home=home, allow_broaden_scope=allow_broaden_scope,
+                redact_secrets=redact_secrets, codex_override_ready=r.scope in restored_overrides,
+                backups=backups, warnings=warnings, dry_run=dry_run,
+            )
+            if (tprof == r.source_profile == "codex" and r.is_override and r.kind == "always_on"
+                    and res["outcome"] in ("migrated", "noop")):
+                restored_overrides.add(r.scope)
+            return res
+
+        # Resolve all sources before merging into a live document. A conflict
+        # must not leave the first source installed, even in non-strict mode.
+        _apply_grouped_candidates(
+            (r for inv in active for r in inv.rules),
+            key_fn=lambda r: (r.scope, r.kind, r.slug),
+            eq_fn=_same_rule_definition,
+            conflict_fn=lambda r: act("instructions", r.slug, "conflict", reason="conflicting_rules_across_sources"),
+            apply_fn=apply_resolved_rule,
+            target_profile=tprof, out_actions=actions,
+        )
 
         _apply_grouped_candidates(
             (s for inv in active for s in inv.skills),
@@ -3763,6 +3798,15 @@ def cmd_import_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                     pinv.mcp_servers[esc].append(srv)
         else:
             pinv.doc_items.append(DiscoveredDocItem(cat, name, esc, bp, data, prof, executable=(e.get("executable") is True), subkind=str(e.get("subkind") or ""), secrets=list(e.get("secrets") or [])))
+
+    # Legacy bundles put both documents in always_on, sometimes base first.
+    # Nested instructions are never exported, so each scope has one directory.
+    if codex := inv_by_prof.get("codex"):
+        scopes = {r.scope for r in codex.rules if r.is_override and r.kind == "always_on"}
+        for rule in codex.rules:
+            if rule.scope in scopes and not rule.is_override and rule.kind == "always_on":
+                rule.kind = "codex_shadowed"
+        codex.rules.sort(key=lambda r: r.kind == "codex_shadowed")
 
     for (prof, esc, sname), files in sorted(skill_groups.items()):
         if Path("SKILL.md") not in files:
