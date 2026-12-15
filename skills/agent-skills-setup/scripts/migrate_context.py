@@ -68,7 +68,7 @@ _ensure_python_311()
 import tomllib
 
 D = chr(36)  # "$" placeholder prefix to keep template syntax intact
-SCHEMA_VERSION = "0.11.3"
+SCHEMA_VERSION = "0.11.4"
 
 PROFILE_ALIASES: dict[str, str] = {
     "claude": "claude-code", "claude-code": "claude-code", "cursor": "cursor",
@@ -2152,6 +2152,11 @@ def _scan_declared_exclusions(pp: ProfilePaths, workspace: Path, home: Path, wp:
                     seen.add(lp)
 
 
+# Leave room under the 255-byte component limit for atomic_write_bytes' temporary suffix.
+_RULE_LEAF_BYTES = 224
+_GENERATED_RULE_ID_BYTES = _RULE_LEAF_BYTES - len(".instructions.md")
+
+
 def _discover_profile_instructions(pp: ProfilePaths, workspace: Path, home: Path, wp: bool, wu: bool, inv: ProfileInventory) -> None:
     seen_rp: set[Path] = set()
     cands: list[tuple[str, Path, Path]] = []
@@ -2189,12 +2194,14 @@ def _discover_profile_instructions(pp: ProfilePaths, workspace: Path, home: Path
         if lc == "instructions" and ((ls == "project" and wp) or (ls == "user" and wu)):
             _collect_rule_path(ls, lp, workspace if ls == "project" else home)
 
+    ex_slugs = {(x.scope, x.kind, x.slug) for x in inv.rules}
+    siblings: dict[tuple[str, str, str], set[tuple[str, tuple[str, ...], str]]] = {}
+    collisions: list[tuple[DiscoveredRule, Path]] = []
     for rsc, rpath, aroot in cands:
         validate_contained(rpath, aroot, f"rule:{rpath.name}")
         if (rp := rpath.resolve()) in seen_rp:
             continue
         seen_rp.add(rp)
-        ex_slugs = {(x.scope, x.kind, x.slug) for x in inv.rules}
         rel = rpath.relative_to(aroot)
         rules_root = pp.proj_rules if rsc == "project" else pp.user_rules
         scoped = pp.profile == "codex" and rsc == "project" and len(rel.parts) > 1
@@ -2204,9 +2211,38 @@ def _discover_profile_instructions(pp: ProfilePaths, workspace: Path, home: Path
             pr.directory_scoped = scoped
             if scoped or nested:
                 pr.slug = f"{pr.slug}-{sha256_bytes(rel.as_posix().encode())[:12]}"
-            if (pr.scope, pr.kind, pr.slug) not in ex_slugs:
-                inv.rules.append(pr)
-                ex_slugs.add((pr.scope, pr.kind, pr.slug))
+            key = (pr.scope, pr.kind, pr.slug)
+            # Explicit section IDs and directory-qualified rules keep their existing precedence.
+            sibling = native_rule and not (scoped or nested) and (
+                pp.profile == "claude-code" or rpath.name not in _ROOT_INSTRUCTION_NAMES
+            )
+            if sibling:
+                signature = (pr.body.strip(), tuple(pr.globs), pr.description)
+                if key in ex_slugs:
+                    if key not in siblings or signature in siblings[key]:
+                        continue
+                    collisions.append((pr, rel))
+                siblings.setdefault(key, set()).add(signature)
+            elif key in ex_slugs:
+                continue
+            inv.rules.append(pr)
+            ex_slugs.add(key)
+
+    # Reserve all original names first, even those sorted after a colliding pair.
+    if collisions:
+        occupied = {(r.scope, r.slug) for r in inv.rules}
+        for rule, rel in collisions:
+            digest = sha256_bytes(rel.as_posix().encode())[:12]
+            number = 1
+            while True:
+                suffix = f"-{digest}" + (f"-{number}" if number > 1 else "")
+                # slugify emits ASCII. Shorten only a generated ID, never an explicit ID.
+                candidate = rule.slug[:_GENERATED_RULE_ID_BYTES - len(suffix)] + suffix
+                if (rule.scope, candidate) not in occupied:
+                    rule.slug = candidate
+                    occupied.add((rule.scope, candidate))
+                    break
+                number += 1
 
 
 def _discover_profile_skills(pp: ProfilePaths, workspace: Path, home: Path, wp: bool, wu: bool, inv: ProfileInventory) -> None:
@@ -3557,6 +3593,20 @@ def _render_transfer_markdown(
     return "\n".join(md).encode("utf-8")
 
 
+def _rule_transfer_leaf(index: int, rule: DiscoveredRule) -> str:
+    # Keep the logical source and rule ID in the manifest. Only alias the payload filename.
+    leaf = f"{index:02d}-{rule.slug}-{rule.source_path.name}"
+    encoded = leaf.encode("utf-8")
+    if len(encoded) <= _RULE_LEAF_BYTES:
+        try:
+            return checked_doc_name(leaf)
+        except SafetyRefusalError as exc:
+            if exc.code != "invalid_document_path":
+                raise
+    extension = ".mdc" if rule.source_path.suffix == ".mdc" else ".md"
+    return f"{index:02d}-rule-{sha256_bytes(encoded)[:16]}{extension}"
+
+
 def _stage_inventory_for_export(
     inv: ProfileInventory, *, ws: Path, home: Path, redact_secrets: bool,
     stage: Callable[..., None], excluded_all: list[dict[str, str]], seen_env: set[str],
@@ -3567,7 +3617,7 @@ def _stage_inventory_for_export(
             excluded_all.append({"path": logical_path_str(r.source_path, ws, home), "reason": reason})
             continue
         rule_data, rule_sec, _ = _prepare_resource_bytes(r.body.encode("utf-8"), redact_secrets)
-        stage(f"files/{prof}/{r.scope}/instructions/{idx:02d}-{r.slug}-{r.source_path.name}", rule_data, {
+        stage(f"files/{prof}/{r.scope}/instructions/{_rule_transfer_leaf(idx, r)}", rule_data, {
             "profile": prof, "category": "instructions", "scope": r.scope, "id": r.slug,
             "rule_kind": r.kind, "normalized_body": True, "globs": r.globs, "description": r.description,
             "logical_source": logical_path_str(r.source_path, ws, home),
@@ -3632,6 +3682,27 @@ def _stage_inventory_for_export(
             })
 
 
+def _require_new_transfer_path(out_dir: Path) -> None:
+    if out_dir.exists() or out_dir.is_symlink():
+        raise SafetyRefusalError("output_already_exists", f"Refusing to overwrite existing transfer path: {out_dir}")
+
+
+@contextlib.contextmanager
+def _pending_transfer(out_dir: Path, *, dry_run: bool):
+    """Expose a transfer only after the payloads, instructions and manifest all exist."""
+    if dry_run:
+        yield out_dir
+        return
+    if not out_dir.parent.exists():
+        ensure_dir(out_dir.parent, private=True)
+    with tempfile.TemporaryDirectory(prefix=".transfer-", dir=out_dir.parent) as tmp:
+        pending = Path(tmp) / "bundle"
+        ensure_dir(pending / "files", private=True)
+        yield pending
+        _require_new_transfer_path(out_dir)
+        pending.rename(out_dir)
+
+
 def cmd_export_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     ws, home = _resolve_ws_home(args)
     if args.output:
@@ -3641,8 +3712,7 @@ def cmd_export_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         out_dir = home / f"context-transfer-{ts}"
         if out_dir.exists() or out_dir.is_symlink():
             out_dir = home / f"context-transfer-{ts}-{os.getpid()}"
-    if out_dir.exists() or out_dir.is_symlink():
-        raise SafetyRefusalError("output_already_exists", f"Refusing to overwrite existing transfer path: {out_dir}")
+    _require_new_transfer_path(out_dir)
     if is_inside_autoload_dir(out_dir, ws, home):
         raise SafetyRefusalError("unsafe_output_dir", f"Transfer folder sits inside an auto-loaded context path: {out_dir}")
 
@@ -3658,26 +3728,24 @@ def cmd_export_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     excluded_all = _collect_unique_exclusions(invs)
     seen_env: set[str] = set()
 
-    if not args.dry_run:
-        ensure_dir(out_dir / "files", private=True, dry_run=False)
-
     def _stage(rel: str, data: bytes, meta: dict[str, Any], exec_bit: bool = False) -> None:
         mode = 0o700 if exec_bit else 0o600
         if not args.dry_run:
-            atomic_write_bytes(out_dir / rel, data, mode=mode, private_parent=True, dry_run=False)
+            atomic_write_bytes(pending / rel, data, mode=mode, private_parent=True, dry_run=False)
         entries.append({"bundle_path": rel, "sha256": sha256_bytes(data), "mode": oct(mode), **meta})
 
-    for inv in invs:
-        _stage_inventory_for_export(inv, ws=ws, home=home, redact_secrets=args.redact_secrets, stage=_stage, excluded_all=excluded_all, seen_env=seen_env)
+    with _pending_transfer(out_dir, dry_run=args.dry_run) as pending:
+        for inv in invs:
+            _stage_inventory_for_export(inv, ws=ws, home=home, redact_secrets=args.redact_secrets, stage=_stage, excluded_all=excluded_all, seen_env=seen_env)
 
-    by_cat: dict[str, int] = {}
-    for m in entries:
-        by_cat[m["category"]] = by_cat.get(m["category"], 0) + 1
+        by_cat: dict[str, int] = {}
+        for m in entries:
+            by_cat[m["category"]] = by_cat.get(m["category"], 0) + 1
 
-    manifest = {"schema_version": 1, "tool_version": SCHEMA_VERSION, "scope": args.scope, "redact_secrets": args.redact_secrets, "profiles": [i.profile for i in invs], "entries": entries, "excluded": excluded_all}
-    if not args.dry_run:
-        atomic_write_bytes(out_dir / "MIGRATION.md", _render_transfer_markdown(out_dir, invs, entries, excluded_all, by_cat, scope=args.scope, redact_secrets=args.redact_secrets), mode=0o600, private_parent=True, dry_run=False)
-        atomic_write_bytes(out_dir / "manifest.json", _json_utf8_bytes(manifest), mode=0o600, private_parent=True, dry_run=False)
+        manifest = {"schema_version": 1, "tool_version": SCHEMA_VERSION, "scope": args.scope, "redact_secrets": args.redact_secrets, "profiles": [i.profile for i in invs], "entries": entries, "excluded": excluded_all}
+        if not args.dry_run:
+            atomic_write_bytes(pending / "MIGRATION.md", _render_transfer_markdown(out_dir, invs, entries, excluded_all, by_cat, scope=args.scope, redact_secrets=args.redact_secrets), mode=0o600, private_parent=True, dry_run=False)
+            atomic_write_bytes(pending / "manifest.json", _json_utf8_bytes(manifest), mode=0o600, private_parent=True, dry_run=False)
 
     return {
         "ok": True, "command": "export-device", "version": SCHEMA_VERSION, "dry_run": args.dry_run,

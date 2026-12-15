@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.11.4] — Unreleased
+
+- Preserve distinct native rules of the same scope and activation type when their names normalize to the same ID. Keep existing explicit IDs and coalesce identical copies.
+- Use portable filenames for instruction payloads while retaining their logical source paths. Only expose a device-transfer directory after all files and the manifest are written.
+- Keep the device-transfer manifest schema at version 1. To recover rules omitted by an older export, re-export the intact source.
+
 ## [0.11.3] — Unreleased
 
 - Complete partial OS writes before atomically replacing configuration or backup files. Reject zero-progress writes, preserve the previous target on failure, and remove temporary files when replacement fails.

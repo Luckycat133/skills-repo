@@ -1,10 +1,13 @@
 # Release and publication gate
 
-Target candidate: **`0.11.2` (unpublished)**. Do not tag, create a GitHub release,
+Target source candidate: **`0.11.4` (unpublished)**. Do not tag, create a GitHub release,
 upload a marketplace archive, or announce compatibility until the owner separately
 authorizes publication and the items below are reviewed.
 
 ## Gate
+
+The completed checks below are historical evidence. Re-run validation on the exact
+revision before publication. Source version approval is not authorization to publish.
 
 - [x] `bash validate-all.sh` passes locally, including unit, torture, canary zero-leak,
   catalog routing, and deterministic zip packaging.

@@ -76,7 +76,8 @@ bash validate-all.sh
 See [docs/validation-status.md](docs/validation-status.md) for what has been verified
 locally (unit, torture, canary zero-leak, end-to-end CLI workflows, and `package_skill.py`)
 versus pending live native-IDE runtime checks (`evals/client-matrix.json`). Candidate version
-`0.11.3` is unpublished. Atomic writes now handle short writes and clean temporary files on failed replacement, preserving the previous target.
+`0.11.4` is unpublished. Transfers preserve distinct native rules that share a normalized name,
+use portable bundle names, and leave no partial bundle at the destination on a write failure.
 
 The refactor-branch CodeQL workflow saves Python and Actions SARIF as run artifacts
 for explicit findings review; a successful run does not mean zero findings or a
