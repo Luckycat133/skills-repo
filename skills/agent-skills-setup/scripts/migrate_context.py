@@ -3504,6 +3504,10 @@ def cmd_migrate(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     ws, home = _resolve_ws_home(args)
     if not (targets := [resolve_profile(t) for t in args.target.split(",") if t.strip()]):
         raise SafetyRefusalError("invalid_target", "At least one --target profile is required.")
+    if args.source == "":
+        raise SafetyRefusalError("invalid_source", "Specify a profile name or 'all' for --source.")
+    if args.categories == "":
+        raise SafetyRefusalError("invalid_categories", "Specify one or more category names or 'all' for --categories.")
     invs = select_profiles(args.source, ws, home, args.scope, parse_categories(args.categories))
     payload, code = execute_inventories_to_targets(
         invs, targets, workspace=ws, home=home, scope=args.scope, redact_secrets=args.redact_secrets,
@@ -3642,6 +3646,10 @@ def cmd_export_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if is_inside_autoload_dir(out_dir, ws, home):
         raise SafetyRefusalError("unsafe_output_dir", f"Transfer folder sits inside an auto-loaded context path: {out_dir}")
 
+    if args.profiles == "":
+        raise SafetyRefusalError("invalid_profiles", "Specify one or more profile names or 'all' for --profiles.")
+    if args.categories == "":
+        raise SafetyRefusalError("invalid_categories", "Specify one or more category names or 'all' for --categories.")
     invs = select_profiles(args.profiles, ws, home, args.scope, parse_categories(args.categories))
     selected_profiles = CANONICAL_PROFILES if args.profiles.strip().lower() in ("", "all") else [p.strip() for p in args.profiles.split(",") if p.strip()]
     if is_inside_autoload_dir(out_dir, ws, home, configured_product_roots(selected_profiles, ws, home)):
@@ -3697,7 +3705,12 @@ def _load_and_verify_bundle(raw_input: str) -> tuple[Path, dict[str, Any], list[
     if not isinstance(entries, list):
         raise SafetyRefusalError("corrupt_manifest", "Invalid entries list in manifest.json")
     verified: dict[str, bytes] = {}
-    for e in entries:
+    for entry_number, e in enumerate(entries, 1):
+        if not isinstance(e, dict):
+            raise SafetyRefusalError(
+                "corrupt_manifest", f"Transfer manifest entry {entry_number} must be an object",
+                {"entry_number": entry_number},
+            )
         brel = checked_doc_name(str(e.get("bundle_path", "")))
         if brel in verified:
             raise SafetyRefusalError("duplicate_bundle_path", "Duplicate path in transfer manifest")
@@ -3718,6 +3731,10 @@ def _load_and_verify_bundle(raw_input: str) -> tuple[Path, dict[str, Any], list[
 
 
 def cmd_import_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    for option, default in (("profiles", "all"), ("target", "same")):
+        raw = getattr(args, option, None)
+        if raw is not None and not any(item.strip() for item in raw.split(",")):
+            raise SafetyRefusalError(f"invalid_{option}", f"Specify at least one --{option} profile or '{default}'.")
     in_dir, manifest, entries, verified = _load_and_verify_bundle(args.input)
     ws, home = _resolve_ws_home(args)
     raw_profs = (getattr(args, "profiles", "all") or "all").strip()
@@ -3790,7 +3807,7 @@ def cmd_import_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             "verification": {"manifest_sha256": "verified", "native_ide_runtime": "not-run"},
         }, fcode
 
-    targets = [resolve_profile(t) for t in raw_t.split(",") if t.strip()]
+    targets = list(dict.fromkeys(resolve_profile(t) for t in raw_t.split(",") if t.strip()))
     payload, code = execute_inventories_to_targets(list(inv_by_prof.values()), targets, is_bundle_import=True, **exec_kw)
     payload["command"], payload["version"] = "import-device", SCHEMA_VERSION
     return payload, code
@@ -3909,6 +3926,11 @@ def cmd_copy_files(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
     def _copy_one(src_file: Path, dst_file: Path, dst_auth: Path, item_name: str) -> dict[str, Any]:
         validate_contained(dst_file, dst_auth, f"copy_files_dst:{item_name}")
+        for parent in dst_file.parents:
+            if parent.is_file():
+                return act("files", item_name, "conflict", dst_file, reason="destination_parent_is_file")
+            if parent.is_dir():
+                break
         data, _, has_sec = _prepare_resource_bytes(src_file.read_bytes(), args.redact_secrets)
         exe = os.name != "nt" and bool(src_file.stat().st_mode & stat.S_IXUSR)
         return _write_or_compare_target_bytes("files", item_name, dst_file, data, auth_root=dst_auth, ctx=ctx, src_path=src_file, has_secrets=has_sec, executable=exe, conflict_reason="existing_target_file_differs")
