@@ -2778,16 +2778,38 @@ def _apply_mcp_servers_toml(
 def _apply_mcp_servers_json(
     incoming: list[NormalizedMcp], existing_map: dict[str, NormalizedMcp], *, dst_path: Path, dst_key_path: str,
     dst_style: str, any_sec: bool, redact_secrets: bool, allow_git_tracked_secrets: bool, auth_root: Path | None,
-    backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
+    backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool, preserve_target_shapes: bool = False,
 ) -> list[dict[str, Any]]:
     with _locked_target_file(dst_path, dry_run=dry_run):
-        doc = _load_json_dict(dst_path) if (dst_path.exists() and dst_path.is_file()) else {}
+        doc = load_jsonc(dst_path.read_text(encoding="utf-8")) if dst_path.is_file() else {}
+        if not isinstance(doc, dict):
+            if preserve_target_shapes:
+                return [act("mcp", srv.name, "conflict", dst_path, reason="target_json_root_not_object") for srv in incoming]
+            doc = {}
         eff_kp = "mcp.servers" if (dst_style == "opencode" and dst_key_path == "mcp" and isinstance(doc.get("mcp"), dict) and isinstance(doc["mcp"].get("servers"), dict)) else dst_key_path
         parts = split_key_path(eff_kp)
-        container = dict(get_nested_dict(doc, parts))
+        if preserve_target_shapes:
+            target = doc
+            for part in parts:
+                if part not in target:
+                    target = {}
+                    break
+                target = target[part]
+                if not isinstance(target, dict):
+                    return [act("mcp", srv.name, "conflict", dst_path, reason="target_mcp_key_path_not_object") for srv in incoming]
+            container = dict(target)
+            # Compare against the same locked snapshot that is about to be written.
+            existing_map = {name: normalize_mcp_entry(name, value, dst_style)
+                            for name, value in container.items() if isinstance(value, dict)}
+            any_sec = any(srv.secret_summary()[0] for srv in existing_map.values())
+        else:
+            container = dict(get_nested_dict(doc, parts))
         results: list[dict[str, Any]] = []
         changed = False
         for srv in incoming:
+            if preserve_target_shapes and srv.name in container and not isinstance(container[srv.name], dict):
+                results.append(act("mcp", srv.name, "conflict", dst_path, reason="existing_target_server_not_object"))
+                continue
             if existing_res := _compare_existing_mcp_server(srv, existing_map, dst_path, redact_secrets=redact_secrets):
                 results.append(existing_res)
                 continue
@@ -2817,6 +2839,7 @@ def apply_mcp_servers_to_file(
     servers: list[NormalizedMcp], *, dst_path: Path, dst_key_path: str, dst_style: str, dst_fmt: str,
     redact_secrets: bool, allow_git_tracked_secrets: bool, claude_local_fallback_file: Path | None,
     workspace: Path, auth_root: Path | None = None, backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
+    preserve_json_target_shapes: bool = False,
 ) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     if not servers:
@@ -2859,10 +2882,13 @@ def apply_mcp_servers_to_file(
                 return results
 
     afmt = ("toml" if dst_path.suffix.lower() == ".toml" else "json") if dst_fmt == "auto" else dst_fmt
-    existing_map = read_mcp_file(dst_path, dst_key_path, "codex_toml" if afmt == "toml" else dst_style, fmt=afmt)
+    existing_map = {} if preserve_json_target_shapes and afmt != "toml" else read_mcp_file(
+        dst_path, dst_key_path, "codex_toml" if afmt == "toml" else dst_style, fmt=afmt)
     any_sec = any(es.secret_summary()[0] for es in existing_map.values())
     common_kw = dict(dst_path=dst_path, dst_key_path=dst_key_path, any_sec=any_sec, redact_secrets=redact_secrets, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run)
-    results.extend(_apply_mcp_servers_toml(incoming, existing_map, **common_kw) if afmt == "toml" else _apply_mcp_servers_json(incoming, existing_map, dst_style=dst_style, **common_kw))
+    results.extend(_apply_mcp_servers_toml(incoming, existing_map, **common_kw) if afmt == "toml" else
+                   _apply_mcp_servers_json(incoming, existing_map, dst_style=dst_style,
+                                           preserve_target_shapes=preserve_json_target_shapes, **common_kw))
     return results
 
 
@@ -3920,6 +3946,7 @@ def cmd_patch_mcp(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         selected, dst_path=dst_f, dst_key_path=dst_key, dst_style=d_style, dst_fmt=args.dst_format,
         redact_secrets=args.redact_secrets, allow_git_tracked_secrets=args.allow_git_tracked_secrets,
         claude_local_fallback_file=None, workspace=ws, auth_root=dst_auth, backups=backups, warnings=warnings, dry_run=args.dry_run,
+        preserve_json_target_shapes=True,
     )
     return _subcommand_outcome_payload("patch-mcp", args, res, backups, warnings)
 
