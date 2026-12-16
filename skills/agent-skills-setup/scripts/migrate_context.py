@@ -431,7 +431,10 @@ def _locked_target_file(dst_path: Path, *, dry_run: bool = False):
                 fcntl.flock(lock_stream.fileno(), fcntl.LOCK_UN)
 
 
-def atomic_write_bytes(dst: Path, data: bytes, *, mode: int = 0o644, private_parent: bool = False, dry_run: bool = False) -> None:
+def atomic_write_bytes(
+    dst: Path, data: bytes, *, mode: int = 0o644, private_parent: bool = False,
+    dry_run: bool = False, no_replace: bool = False,
+) -> None:
     if dry_run:
         return
     ensure_dir(dst.parent, private=private_parent, dry_run=False)
@@ -452,7 +455,11 @@ def atomic_write_bytes(dst: Path, data: bytes, *, mode: int = 0o644, private_par
         finally:
             os.close(fd)
         os.chmod(tmp, mode)
-        os.replace(tmp, dst)
+        if no_replace:
+            # Publish the complete private backup without replacing a concurrent winner.
+            os.link(tmp, dst)
+        else:
+            os.replace(tmp, dst)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -507,9 +514,21 @@ class BackupManager:
         for part in (*bpath.parents, bpath):
             if part.is_relative_to(self.root) and part.is_symlink():
                 raise SafetyRefusalError("unsafe_backup_path", "Backup paths cannot contain symlinks")
+        if bpath.resolve(strict=False) == resolved:
+            raise SafetyRefusalError(
+                "backup_target_collision",
+                "Rollback backup would point to the destination itself. Choose a different --backup-dir.",
+                {"path": str(bpath)},
+            )
+        conflict = "An earlier rollback backup already exists. Choose a new --backup-dir."
+        if bpath.exists():
+            raise SafetyRefusalError("backup_already_exists", conflict, {"path": str(bpath)})
         if not self.dry_run:
             ensure_dir(self.root, private=True, dry_run=False)
-            atomic_write_bytes(bpath, target.read_bytes(), mode=0o600, private_parent=True, dry_run=False)
+            try:
+                atomic_write_bytes(bpath, target.read_bytes(), mode=0o600, private_parent=True, dry_run=False, no_replace=True)
+            except FileExistsError as exc:
+                raise SafetyRefusalError("backup_already_exists", conflict, {"path": str(bpath)}) from exc
         self.backed_up[resolved] = bpath
         return str(bpath)
 
