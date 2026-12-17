@@ -139,6 +139,48 @@ class SkillContract(unittest.TestCase):
                 self.assertEqual((script_info.external_attr >> 16) & 0o777, 0o755)
                 self.assertEqual((doc_info.external_attr >> 16) & 0o777, 0o644)
 
+    def test_package_paths_reject_aliases_even_on_case_sensitive_hosts(self) -> None:
+        for paths in (
+            ["references/Setup Notes.md", "references/setup notes.md"],
+            ["references/café.md", "references/CAFE\u0301.md"],
+            ["references/Client/setup.md", "references/client/guide.md"],
+        ):
+            with self.subTest(paths=paths), self.assertRaisesRegex(
+                ValueError, "portable package path collision:"
+            ):
+                package._verify_portable_paths(paths)
+        package._verify_portable_paths([
+            "references/Client/setup.md", "references/Client/guide.md",
+            "assets/setup.md", "references/café.md", "references/cafè.md",
+        ])
+
+    def test_packaging_cli_stops_before_writing_a_colliding_reference_archive(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "fixture"
+            skill = fixture / "skills/agent-skills-setup"
+            shutil.copytree(SKILL, skill)
+            entry = fixture / "scripts/package_skill.py"
+            entry.parent.mkdir()
+            shutil.copyfile(ROOT / "scripts/package_skill.py", entry)
+            first = skill / "references/Setup Notes.md"
+            second = skill / "references/setup notes.md"
+            first.write_text("first reference\n", encoding="utf-8")
+            try:
+                with second.open("x", encoding="utf-8") as handle:
+                    handle.write("different reference\n")
+            except FileExistsError:
+                self.skipTest("fixture filesystem already prevents case aliases")
+            output = Path(tmp) / "skill.zip"
+            result = subprocess.run(
+                [sys.executable, "-B", str(entry), "--output", str(output)],
+                cwd=fixture, capture_output=True, text=True, encoding="utf-8", timeout=15,
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("portable package path collision:", result.stderr)
+            self.assertFalse(output.exists())
+            self.assertEqual(first.read_bytes(), b"first reference\n")
+            self.assertEqual(second.read_bytes(), b"different reference\n")
+
     def test_packaging_refuses_overwrite(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "existing.zip"

@@ -5,9 +5,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shutil
 from tempfile import TemporaryDirectory
+import unicodedata
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +35,25 @@ def _is_admitted_relpath(rel: str) -> bool:
     return len(parts) >= 2 and parts[0] in ("references", "assets") and rel.endswith(".md")
 
 
+def _verify_portable_paths(relative_paths: list[str]) -> None:
+    """Reject case or Unicode spelling aliases, including enclosing directories."""
+    seen: dict[tuple[str, ...], tuple[str, ...]] = {}
+    for relative in relative_paths:
+        parts = PurePosixPath(relative).parts
+        portable = tuple(
+            unicodedata.normalize("NFC", unicodedata.normalize("NFC", part).casefold())
+            for part in parts
+        )
+        for length in range(1, len(parts) + 1):
+            original = parts[:length]
+            previous = seen.setdefault(portable[:length], original)
+            if previous != original:
+                raise ValueError(
+                    "portable package path collision: "
+                    f"{'/'.join(previous)!r} and {'/'.join(original)!r}"
+                )
+
+
 def package_files(skill: Path = SKILL) -> list[Path]:
     if skill.is_symlink() or not skill.is_dir():
         raise ValueError("Skill root must be an ordinary directory")
@@ -51,10 +71,11 @@ def package_files(skill: Path = SKILL) -> list[Path]:
         if not _is_admitted_relpath(rel):
             raise ValueError(f"unexpected package file: {rel}")
         files.append(path)
-    actual = {p.relative_to(skill).as_posix() for p in files}
-    missing = REQUIRED_ROOT_FILES - actual
+    relative_paths = [path.relative_to(skill).as_posix() for path in files]
+    missing = REQUIRED_ROOT_FILES - set(relative_paths)
     if missing:
         raise ValueError(f"missing required package files: {sorted(missing)}")
+    _verify_portable_paths(relative_paths)
     return files
 
 
