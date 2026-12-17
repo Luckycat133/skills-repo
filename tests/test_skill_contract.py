@@ -181,6 +181,34 @@ class SkillContract(unittest.TestCase):
             self.assertEqual(first.read_bytes(), b"first reference\n")
             self.assertEqual(second.read_bytes(), b"different reference\n")
 
+    def test_packaging_cli_rejects_nonportable_directory_suffixes(self) -> None:
+        for suffix in (" ", "."):
+            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as tmp:
+                fixture = Path(tmp) / "fixture"
+                skill = fixture / "skills/agent-skills-setup"
+                shutil.copytree(SKILL, skill)
+                entry = fixture / "scripts/package_skill.py"
+                entry.parent.mkdir()
+                shutil.copyfile(ROOT / "scripts/package_skill.py", entry)
+                parent = skill / "references" / ("Client notes" + suffix)
+                try:
+                    parent.mkdir()
+                except OSError:
+                    self.skipTest("fixture filesystem rejects trailing dots or spaces")
+                if parent.name not in {path.name for path in parent.parent.iterdir()}:
+                    self.skipTest("fixture filesystem normalizes trailing dots or spaces")
+                reference = parent / "guide.md"
+                reference.write_bytes(b"original reference\n")
+                output = Path(tmp) / "skill.zip"
+                result = subprocess.run(
+                    [sys.executable, "-B", str(entry), "--output", str(output)],
+                    cwd=fixture, capture_output=True, text=True, encoding="utf-8", timeout=15,
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("trailing dot or space", result.stderr)
+                self.assertFalse(output.exists())
+                self.assertEqual(reference.read_bytes(), b"original reference\n")
+
     def test_packaging_refuses_overwrite(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "existing.zip"

@@ -36,10 +36,12 @@ def _is_admitted_relpath(rel: str) -> bool:
 
 
 def _verify_portable_paths(relative_paths: list[str]) -> None:
-    """Reject case or Unicode spelling aliases, including enclosing directories."""
+    """Reject spelling aliases and nonportable suffixes, including in directories."""
     seen: dict[tuple[str, ...], tuple[str, ...]] = {}
     for relative in relative_paths:
         parts = PurePosixPath(relative).parts
+        if any(part.endswith((".", " ")) for part in parts):
+            raise ValueError(f"nonportable package path (trailing dot or space): {relative!r}")
         portable = tuple(
             unicodedata.normalize("NFC", unicodedata.normalize("NFC", part).casefold())
             for part in parts
