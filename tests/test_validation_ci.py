@@ -28,6 +28,23 @@ class ValidationCI(unittest.TestCase):
                 str(path)], env=env, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    @unittest.skipUnless(os.name == 'posix' and shutil.which('bash'), 'Local validator requires Bash')
+    def test_explicit_python_must_confirm_version_even_if_command_exits_zero(self):
+        for candidate in ('true', '/no-such-python-for-validation-test'):
+            with self.subTest(candidate=candidate):
+                result = subprocess.run(
+                    ['bash', 'validate-all.sh'],
+                    cwd=ROOT,
+                    env=dict(os.environ, PYTHON=candidate),
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, '')
+                self.assertIn('PYTHON must identify a working Python 3.11+ interpreter', result.stderr)
+                self.assertNotIn('Ran ', result.stderr)
+
     def test_each_validator_has_its_own_unconditional_step(self):
         text = WORKFLOW.read_text(encoding='utf-8')
         self.assertNotIn('skills-ref', text)
