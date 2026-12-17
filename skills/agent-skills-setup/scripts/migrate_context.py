@@ -4031,6 +4031,8 @@ def cmd_copy_files(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     src = src_lex.resolve()
     src_auth = src_parent_auth if src_parent_auth in (ws, home) else (src.parent if src.is_file() else src)
     dst_lex, dst_parent_auth = _resolve_cli_endpoint(args.dst, ws_lex=ws_lex, ws=ws, home_lex=home_lex, home=home, label="copy_files_dst", forbid_root=True)
+    if src.is_dir() and src in dst_lex.resolve(strict=False).parents:
+        raise SafetyRefusalError("copy_destination_under_source", "Choose a copy destination outside the source directory.")
 
     backups = BackupManager(Path(args.backup_dir) if args.backup_dir else None, home=home, workspace=ws, dry_run=args.dry_run)
     warnings: list[dict[str, Any]] = []

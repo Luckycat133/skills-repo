@@ -59,3 +59,47 @@ class CopyFilesBlockedParent(unittest.TestCase):
                     self.assertEqual([a["outcome"] for a in again], ["noop", "conflict", "noop"])
             self.assertEqual({str(p.relative_to(src)): p.read_bytes() for p in src.rglob("*") if p.is_file()}, source)
             self.assertEqual(list(home.iterdir()), [])
+
+
+    def test_nested_copy_refuses_before_writes_and_preserves_valid_copy_modes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            home, workspace = root / "home", root / "workspace"
+            home.mkdir()
+            src = workspace / "source"
+            src.mkdir(parents=True)
+            asset = src / "asset.md"
+            asset.write_bytes(b"synthetic asset\n")
+            nested = src / "backup"
+
+            def invoke(dst, *options):
+                return subprocess.run(
+                    [sys.executable, "-I", "-S", "-B", str(SCRIPT), "copy-files",
+                     "--src", str(src), "--dst", str(dst), "--workspace", str(workspace),
+                     "--home", str(home), *options], capture_output=True,
+                )
+
+            for opts in (("--dry-run",), ()):
+                refused = invoke(nested, *opts)
+                self.assertEqual(refused.returncode, 2, refused.stderr)
+                self.assertEqual(json.loads(refused.stdout)["error"], "copy_destination_under_source")
+                self.assertFalse(nested.exists())
+                self.assertEqual(list(src.iterdir()), [asset])
+
+            nested.mkdir()
+            existing = nested / "manual.md"
+            existing.write_bytes(b"keep existing content\n")
+            self.assertEqual(invoke(nested).returncode, 2)
+            self.assertEqual(list(nested.iterdir()), [existing])
+            self.assertEqual(existing.read_bytes(), b"keep existing content\n")
+
+            same = invoke(src)
+            self.assertEqual(same.returncode, 0, same.stderr)
+            self.assertTrue(all(row["outcome"] == "noop" for row in json.loads(same.stdout)["actions"]))
+            sibling = workspace / "source-backup"
+            self.assertEqual(invoke(sibling).returncode, 0)
+            self.assertEqual((sibling / asset.name).read_bytes(), asset.read_bytes())
+            again = invoke(sibling)
+            self.assertEqual(again.returncode, 0, again.stderr)
+            self.assertTrue(all(row["outcome"] == "noop" for row in json.loads(again.stdout)["actions"]))
+            self.assertEqual(list(home.iterdir()), [])
