@@ -209,6 +209,31 @@ class SkillContract(unittest.TestCase):
                 self.assertFalse(output.exists())
                 self.assertEqual(reference.read_bytes(), b"original reference\n")
 
+    def test_packaging_cli_rejects_reserved_windows_device_components(self) -> None:
+        for relative in ("references/aux.md", "assets/Com1.notes/readme.md",
+                         "references/Clients/LPT².md"):
+            with self.subTest(relative=relative), tempfile.TemporaryDirectory() as tmp:
+                fixture = Path(tmp) / "fixture"
+                skill = fixture / "skills/agent-skills-setup"
+                shutil.copytree(SKILL, skill)
+                entry = fixture / "scripts/package_skill.py"
+                entry.parent.mkdir()
+                shutil.copyfile(ROOT / "scripts/package_skill.py", entry)
+                reference = skill / relative
+                if os.name == "nt":
+                    self.skipTest("Windows reserves these names on the fixture filesystem")
+                reference.parent.mkdir(parents=True, exist_ok=True)
+                reference.write_bytes(b"notes\n")
+                output = Path(tmp) / "skill.zip"
+                result = subprocess.run(
+                    [sys.executable, "-B", str(entry), "--output", str(output)],
+                    cwd=fixture, capture_output=True, text=True, encoding="utf-8", timeout=15,
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("reserved Windows device name", result.stderr)
+                self.assertFalse(output.exists())
+                self.assertEqual(reference.read_bytes(), b"notes\n")
+
     def test_packaging_refuses_overwrite(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "existing.zip"

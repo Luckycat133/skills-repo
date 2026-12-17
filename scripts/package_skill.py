@@ -16,6 +16,9 @@ SKILL = ROOT / "skills" / "agent-skills-setup"
 EXECUTABLE_REL_PATHS = frozenset({
     "scripts/migrate_context.py",
 })
+WINDOWS_DEVICE_NAMES = frozenset({"CON", "PRN", "AUX", "NUL"}) | frozenset(
+    kind + number for kind in ("COM", "LPT") for number in "123456789¹²³"
+)
 REQUIRED_ROOT_FILES = frozenset({
     "LICENSE",
     "SKILL.md",
@@ -42,6 +45,8 @@ def _verify_portable_paths(relative_paths: list[str]) -> None:
         parts = PurePosixPath(relative).parts
         if any(part.endswith((".", " ")) for part in parts):
             raise ValueError(f"nonportable package path (trailing dot or space): {relative!r}")
+        if any(part.partition(".")[0].rstrip(" ").upper() in WINDOWS_DEVICE_NAMES for part in parts):
+            raise ValueError(f"nonportable package path (reserved Windows device name): {relative!r}")
         portable = tuple(
             unicodedata.normalize("NFC", unicodedata.normalize("NFC", part).casefold())
             for part in parts
