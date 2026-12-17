@@ -3583,7 +3583,8 @@ def execute_inventories_to_targets(
 
 def cmd_migrate(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     ws, home = _resolve_ws_home(args)
-    if not (targets := [resolve_profile(t) for t in args.target.split(",") if t.strip()]):
+    targets = list(dict.fromkeys(resolve_profile(t) for t in args.target.split(",") if t.strip()))
+    if not targets:
         raise SafetyRefusalError("invalid_target", "At least one --target profile is required.")
     if args.source == "":
         raise SafetyRefusalError("invalid_source", "Specify a profile name or 'all' for --source.")

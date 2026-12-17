@@ -13,6 +13,28 @@ from support import ROOT, WorkspaceTestCase, run_cli
 
 
 class EndToEndWorkflowTests(WorkspaceTestCase):
+    def test_migrate_alias_targets_are_processed_once_in_first_seen_order(self) -> None:
+        original = "---\nname: fixture\ndescription: Offline review\n---\nReview example.\n"
+        source = self.write(".cursor/skills/fixture/SKILL.md", original)
+        args = ("--source", "cursor", "--target", "claude,codex,Claude-Code",
+                "--scope", "project", "--categories", "skills")
+
+        preview = self.run_cli("migrate", *args, "--dry-run")
+        self.assertEqual([(a["target_profile"], a["outcome"]) for a in preview["actions"]],
+                         [("claude-code", "migrated"), ("codex", "migrated")])
+        self.assertFalse((self.ws / ".claude").exists())
+        self.assertFalse((self.ws / ".agents").exists())
+
+        applied = self.run_cli("migrate", *args)
+        self.assertEqual(applied["actions"], preview["actions"])
+        for action in applied["actions"]:
+            self.assertEqual((Path(action["destination"]) / "SKILL.md").read_bytes(), source.read_bytes())
+
+        again = self.run_cli("migrate", *args)
+        self.assertEqual([(a["target_profile"], a["outcome"]) for a in again["actions"]],
+                         [("claude-code", "noop"), ("codex", "noop")])
+        self.assertEqual(source.read_text(encoding="utf-8"), original)
+
     def test_one_sentence_full_cursor_to_claude_and_codex_workflow(self) -> None:
         canary = "sk-ant-E2E-WORKFLOW-KEY-776655"
         self.write(".cursor/skills/agent-skills-setup/SKILL.md", "---\nname: agent-skills-setup\ndescription: self\n---\nSelf\n")
