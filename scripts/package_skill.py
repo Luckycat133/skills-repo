@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterator
 import hashlib
 import os
 from pathlib import Path, PurePosixPath
 import shutil
+import stat
 from tempfile import TemporaryDirectory
 import unicodedata
 import zipfile
@@ -65,23 +67,30 @@ def _verify_portable_paths(relative_paths: list[str]) -> None:
                 )
 
 
-def package_files(skill: Path = SKILL) -> list[Path]:
-    if skill.is_symlink() or not skill.is_dir():
-        raise ValueError("Skill root must be an ordinary directory")
-    files = []
-    for path in sorted(skill.rglob("*"), key=lambda entry: entry.relative_to(skill).parts):
-        if path.is_symlink():
+def _iter_package_files(directory: Path, skill: Path) -> Iterator[Path]:
+    # Unlike rglob, iterdir propagates scan errors instead of silently omitting
+    # unreadable subtrees. Use lstat so unreadable/non-regular entries also fail.
+    for path in sorted(directory.iterdir(), key=lambda entry: entry.name):
+        mode = path.lstat().st_mode
+        if stat.S_ISLNK(mode):
             raise ValueError(f"symlink is not allowed: {path}")
         if "__pycache__" in path.parts or path.suffix == ".pyc":
             raise ValueError(f"bytecode cache is not allowed in Skill package: {path}")
-        if path.is_dir():
+        if stat.S_ISDIR(mode):
+            yield from _iter_package_files(path, skill)
             continue
-        if not path.is_file():
+        if not stat.S_ISREG(mode):
             raise ValueError(f"non-regular package entry: {path}")
         rel = path.relative_to(skill).as_posix()
         if not _is_admitted_relpath(rel):
             raise ValueError(f"unexpected package file: {rel}")
-        files.append(path)
+        yield path
+
+
+def package_files(skill: Path = SKILL) -> list[Path]:
+    if skill.is_symlink() or not skill.is_dir():
+        raise ValueError("Skill root must be an ordinary directory")
+    files = list(_iter_package_files(skill, skill))
     relative_paths = [path.relative_to(skill).as_posix() for path in files]
     missing = REQUIRED_ROOT_FILES - set(relative_paths)
     if missing:

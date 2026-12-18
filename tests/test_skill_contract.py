@@ -292,6 +292,36 @@ class SkillContract(unittest.TestCase):
                 self.assertFalse(output.exists())
                 self.assertEqual(reference.read_bytes(), b"original reference\n")
 
+    def test_package_cli_does_not_publish_an_incomplete_archive(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "fixture"
+            skill = fixture / "skills/agent-skills-setup"
+            shutil.copytree(SKILL, skill)
+            entry = fixture / "scripts/package_skill.py"
+            entry.parent.mkdir()
+            shutil.copyfile(ROOT / "scripts/package_skill.py", entry)
+            hidden = skill / "references" / "unreadable"
+            hidden.mkdir()
+            (hidden / "guide.md").write_text("Still part of the skill", encoding="utf-8")
+            output = Path(tmp) / "candidate.zip"
+            try:
+                hidden.chmod(0)
+                try:
+                    list(hidden.iterdir())
+                except PermissionError:
+                    pass
+                else:
+                    self.skipTest("current account/filesystem can still read chmod 000 directories")
+                result = subprocess.run(
+                    [sys.executable, "-B", str(entry), "--output", str(output)],
+                    cwd=fixture, capture_output=True, text=True, encoding="utf-8", timeout=15,
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(str(hidden), result.stderr)
+                self.assertFalse(output.exists())
+            finally:
+                hidden.chmod(0o700)
+
     def test_packaging_refuses_overwrite(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "existing.zip"
