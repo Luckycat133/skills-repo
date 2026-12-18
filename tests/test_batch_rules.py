@@ -27,6 +27,24 @@ class BatchRulesTests(WorkspaceTestCase):
         self.assertIn("Always use fixtures.", (self.workspace / "AGENTS.md").read_text(encoding="utf-8"))
         self.assertIn("alwaysApply: false", (self.workspace / ".cursor/rules/scoped.mdc").read_text(encoding="utf-8"))
 
+    def test_indentless_paths_list_remains_scoped_after_migration(self):
+        # YAML writers commonly align block-sequence dashes with the key.
+        rule = self.write(".claude/rules/fixtures.md",
+                          "---\npaths:\n- 'tests/**'\n- 'fixtures/**'  # generated path\n"
+                          "description: Fixture rules\n---\nUse fixtures only here.\n")
+        original = rule.read_bytes()
+        expected = ("glob_scoped", ["tests/**", "fixtures/**"])
+        observed, = self.rules("claude-code")
+        self.assertEqual((observed["kind"], observed["globs"]), expected)
+        options = ("--source", "claude-code", "--target", "cursor", "--categories",
+                   "instructions", "--strict-conflicts")
+        self.assertEqual(self.cli_proj("migrate", *options)["summary"]["migrated"], 1)
+        target, = self.rules("cursor")
+        self.assertEqual((target["kind"], target["globs"]), expected)
+        self.assertFalse((self.workspace / "AGENTS.md").exists())
+        self.assertEqual(self.cli_proj("migrate", *options)["summary"]["noop"], 1)
+        self.assertEqual(rule.read_bytes(), original)
+
     def test_windows_utf8_bom_does_not_widen_a_scoped_rule(self):
         # A Windows editor may emit both a UTF-8 signature and CRLF. They
         # aren't Markdown content and must not hide the paths frontmatter.

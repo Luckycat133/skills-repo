@@ -709,7 +709,10 @@ def parse_frontmatter(text: str) -> tuple[dict[str, Any], str]:
                 continue
             meta[cur_key] = " ".join(cur_folded)
             cur_folded = None
-        if indent > 0 and stripped.startswith("- ") and cur_key is not None:
+        # A block sequence used as a mapping value may start at the same
+        # column as its key. Recognize it only for a pending list, not
+        # after an unrelated scalar field.
+        if stripped.startswith("- ") and cur_key is not None and (indent > 0 or cur_list is not None):
             if cur_list is None:
                 cur_list = meta[cur_key] = []
             cur_list.append(parse_scalar_yaml(stripped[2:]))
