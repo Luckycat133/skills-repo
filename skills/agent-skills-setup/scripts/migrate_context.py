@@ -685,7 +685,9 @@ def parse_frontmatter(text: str) -> tuple[dict[str, Any], str]:
     lines = text.splitlines(keepends=True)
     if not lines or lines[0].strip() != "---":
         return {}, text
-    end_idx = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+    # A literal or folded YAML field can contain an indented "---" as data.
+    # Only a closing marker at column zero ends the frontmatter.
+    end_idx = next((i for i in range(1, len(lines)) if lines[i].rstrip(" \t\r\n") == "---"), None)
     if end_idx is None:
         return {}, text
     body = "".join(lines[end_idx + 1 :]).lstrip("\r\n")

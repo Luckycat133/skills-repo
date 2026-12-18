@@ -35,6 +35,40 @@ class EndToEndWorkflowTests(WorkspaceTestCase):
                          [("claude-code", "noop"), ("codex", "noop")])
         self.assertEqual(source.read_text(encoding="utf-8"), original)
 
+    def test_scoped_rule_keeps_glob_after_indented_frontmatter_delimiter(self) -> None:
+        original = (
+            "---\n"
+            "description: |-\n"
+            "  Review examples that use a Markdown divider.\n"
+            "  ---\n"
+            "  Notes for this scoped check.\n"
+            'globs: "docs/**/*.md"\n'
+            "alwaysApply: false\n"
+            "---  \n"
+            "\n"
+            "Use the project glossary when editing examples.\n"
+        )
+        source = self.write(".cursor/rules/example-review.mdc", original)
+        root_instructions = self.write("CLAUDE.md", "# Preserve existing instructions.\n")
+        args = ("--source", "cursor", "--target", "claude-code",
+                "--scope", "project", "--categories", "instructions")
+
+        preview = self.run_cli("migrate", *args, "--dry-run")
+        self.assertFalse((self.ws / ".claude").exists())
+        result = self.run_cli("migrate", *args)
+        self.assertEqual(result["actions"], preview["actions"])
+
+        rule = self.ws / ".claude/rules/example-review.md"
+        self.assertTrue(rule.is_file(), result["actions"])
+        migrated = rule.read_text(encoding="utf-8")
+        self.assertIn('"docs/**/*.md"', migrated)
+        self.assertTrue(migrated.endswith("Use the project glossary when editing examples.\n"))
+        self.assertNotIn("alwaysApply", migrated)
+        self.assertNotIn("Notes for this scoped check.", migrated)
+        self.assertEqual(root_instructions.read_text(encoding="utf-8"), "# Preserve existing instructions.\n")
+        self.assertEqual(source.read_text(encoding="utf-8"), original)
+        self.assertEqual(self.run_cli("migrate", *args)["actions"][0]["outcome"], "noop")
+
     def test_one_sentence_full_cursor_to_claude_and_codex_workflow(self) -> None:
         canary = "sk-ant-E2E-WORKFLOW-KEY-776655"
         self.write(".cursor/skills/agent-skills-setup/SKILL.md", "---\nname: agent-skills-setup\ndescription: self\n---\nSelf\n")
