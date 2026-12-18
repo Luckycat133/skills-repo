@@ -672,7 +672,9 @@ def parse_scalar_yaml(val: str) -> Any:
         return None
     if v.startswith("[") and v.endswith("]"):
         return split_globs(v[1:-1]) if v[1:-1].strip() else []
-    if (v.startswith('"') and v.endswith('"')) or (v.startswith("'") and v.endswith("'")):
+    if v.startswith('"') and v.endswith('"'):
+        return re.sub(r'\\(["\\])', r'\1', v[1:-1])
+    if v.startswith("'") and v.endswith("'"):
         return v[1:-1]
     return int(v) if re.fullmatch(r"-?\d+", v) else v
 
