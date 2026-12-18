@@ -90,8 +90,14 @@ def package_files(skill: Path = SKILL) -> list[Path]:
     return files
 
 
+def _source_stamp(st: os.stat_result) -> tuple[int, int, int, int, int]:
+    # Ignore atime, which may change just because we read an input.
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
 def build(output: Path, skill: Path = SKILL) -> str:
     files = package_files(skill)
+    stamps = {path: _source_stamp(path.stat()) for path in files}
     output = output.absolute()
     if output == skill.resolve() or skill.resolve() in output.resolve().parents:
         raise ValueError("Output must be outside the Skill source")
@@ -109,14 +115,20 @@ def build(output: Path, skill: Path = SKILL) -> str:
                 info.compress_type = zipfile.ZIP_DEFLATED
                 mode = 0o100755 if rel in EXECUTABLE_REL_PATHS else 0o100644
                 info.external_attr = mode << 16
-                info.file_size = path.stat().st_size
-                with path.open("rb") as source, archive.open(info, "w") as entry:
-                    shutil.copyfileobj(source, entry)
+                with path.open("rb") as source:
+                    current = os.fstat(source.fileno())
+                    if _source_stamp(current) != stamps[path]:
+                        raise ValueError(f"Skill source changed while packaging: {rel!r}; retry")
+                    info.file_size = current.st_size
+                    with archive.open(info, "w") as entry:
+                        shutil.copyfileobj(source, entry)
         with candidate.open("rb") as stream:
             hasher = hashlib.sha256()
             for chunk in iter(lambda: stream.read(65536), b""):
                 hasher.update(chunk)
             digest = hasher.hexdigest()
+        if package_files(skill) != files or any(_source_stamp(path.stat()) != stamps[path] for path in files):
+            raise ValueError("Skill source changed while packaging; retry")
         os.link(candidate, output)
     return digest
 

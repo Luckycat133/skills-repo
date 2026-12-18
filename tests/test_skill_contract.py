@@ -13,6 +13,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from unittest import mock
 from urllib.parse import unquote
 import zipfile
 
@@ -138,6 +139,39 @@ class SkillContract(unittest.TestCase):
                 doc_info = z.getinfo("agent-skills-setup/SKILL.md")
                 self.assertEqual((script_info.external_attr >> 16) & 0o777, 0o755)
                 self.assertEqual((doc_info.external_attr >> 16) & 0o777, 0o644)
+
+    def test_package_cli_rejects_source_changes_during_build(self) -> None:
+        for change in ("edited", "added"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
+                fixture = Path(tmp) / "skill"
+                shutil.copytree(SKILL, fixture)
+                out = Path(tmp) / "skill.zip"
+                target = fixture / "LICENSE"
+                default_build = package.build
+                copy = shutil.copyfileobj
+                changed = False
+
+                def mutate_after_copy(source, entry):
+                    nonlocal changed
+                    copy(source, entry)
+                    if Path(source.name) == target and not changed:
+                        changed = True
+                        if change == "edited":
+                            target.write_bytes(target.read_bytes() + b"\n")
+                        else:
+                            (fixture / "references" / "new-note.md").write_text("Note", encoding="utf-8")
+
+                def build_fixture(output):
+                    return default_build(output, fixture)
+
+                with mock.patch.object(package, "build", side_effect=build_fixture), \
+                        mock.patch.object(package.shutil, "copyfileobj", side_effect=mutate_after_copy), \
+                        mock.patch.object(sys, "argv", ["package_skill.py", "--output", str(out)]):
+                    with self.assertRaises(SystemExit) as stopped:
+                        package.main()
+                self.assertTrue(changed)
+                self.assertEqual(stopped.exception.code, 1)
+                self.assertFalse(out.exists())
 
     def test_package_paths_reject_aliases_even_on_case_sensitive_hosts(self) -> None:
         for paths in (
