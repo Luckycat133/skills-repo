@@ -16,6 +16,7 @@ SKILL = ROOT / "skills" / "agent-skills-setup"
 EXECUTABLE_REL_PATHS = frozenset({
     "scripts/migrate_context.py",
 })
+WINDOWS_FORBIDDEN_CHARS = frozenset('<>:"/\\|?*')
 WINDOWS_DEVICE_NAMES = frozenset({"CON", "PRN", "AUX", "NUL"}) | frozenset(
     kind + number for kind in ("COM", "LPT") for number in "123456789¹²³"
 )
@@ -43,6 +44,9 @@ def _verify_portable_paths(relative_paths: list[str]) -> None:
     seen: dict[tuple[str, ...], tuple[str, ...]] = {}
     for relative in relative_paths:
         parts = PurePosixPath(relative).parts
+        if any(char in WINDOWS_FORBIDDEN_CHARS or ord(char) < 32
+               for part in parts for char in part):
+            raise ValueError(f"nonportable package path (forbidden Windows character): {relative!r}")
         if any(part.endswith((".", " ")) for part in parts):
             raise ValueError(f"nonportable package path (trailing dot or space): {relative!r}")
         if any(part.partition(".")[0].rstrip(" ").upper() in WINDOWS_DEVICE_NAMES for part in parts):

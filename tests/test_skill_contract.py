@@ -234,6 +234,30 @@ class SkillContract(unittest.TestCase):
                 self.assertFalse(output.exists())
                 self.assertEqual(reference.read_bytes(), b"notes\n")
 
+    @unittest.skipIf(os.name == "nt", "fixture filesystem prohibits these characters")
+    def test_packaging_cli_rejects_windows_forbidden_characters(self) -> None:
+        for relative in ("references/Which client?.md", "assets/Client: Notes/setup.md",
+                         r"references/Greeting\Notes.md", "references/Line\nBreak.md"):
+            with self.subTest(relative=relative), tempfile.TemporaryDirectory() as tmp:
+                fixture = Path(tmp) / "fixture"
+                skill = fixture / "skills/agent-skills-setup"
+                shutil.copytree(SKILL, skill)
+                entry = fixture / "scripts/package_skill.py"
+                entry.parent.mkdir()
+                shutil.copyfile(ROOT / "scripts/package_skill.py", entry)
+                reference = skill / relative
+                reference.parent.mkdir(parents=True, exist_ok=True)
+                reference.write_bytes(b"original reference\n")
+                output = Path(tmp) / "skill.zip"
+                result = subprocess.run(
+                    [sys.executable, "-B", str(entry), "--output", str(output)],
+                    cwd=fixture, capture_output=True, text=True, encoding="utf-8", timeout=15,
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("forbidden Windows character", result.stderr)
+                self.assertFalse(output.exists())
+                self.assertEqual(reference.read_bytes(), b"original reference\n")
+
     def test_packaging_refuses_overwrite(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "existing.zip"
