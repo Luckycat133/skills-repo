@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from support import WorkspaceTestCase
+from support import WorkspaceTestCase, load_script_module
 
 
 class BatchRulesTests(WorkspaceTestCase):
@@ -26,6 +26,31 @@ class BatchRulesTests(WorkspaceTestCase):
         self.cli_proj("migrate", "--source", "claude-code", "--target", "cursor", "--categories", "instructions", "--strict-conflicts")
         self.assertIn("Always use fixtures.", (self.workspace / "AGENTS.md").read_text(encoding="utf-8"))
         self.assertIn("alwaysApply: false", (self.workspace / ".cursor/rules/scoped.mdc").read_text(encoding="utf-8"))
+
+    def test_windows_utf8_bom_does_not_widen_a_scoped_rule(self):
+        # A Windows editor may emit both a UTF-8 signature and CRLF. They
+        # aren't Markdown content and must not hide the paths frontmatter.
+        rule = self.write(".claude/rules/fixture.md", "")
+        source = "\ufeff---\r\npaths: [tests/**]\r\n---\r\nOnly use fixture data.\r\n".encode()
+        rule.write_bytes(source)
+        observed, = self.rules("claude-code")
+        self.assertEqual((observed["kind"], observed["globs"]), ("glob_scoped", ["tests/**"]))
+        options = ("--source", "claude-code", "--target", "cursor", "--categories", "instructions",
+                   "--strict-conflicts")
+        self.assertEqual(self.cli_proj("migrate", *options)["summary"]["migrated"], 1)
+        target, = self.rules("cursor")
+        self.assertEqual((target["kind"], target["globs"]), ("glob_scoped", ["tests/**"]))
+        self.assertFalse((self.workspace / "AGENTS.md").exists())
+        self.assertEqual(self.cli_proj("migrate", *options)["summary"]["noop"], 1)
+        self.assertEqual(rule.read_bytes(), source)
+
+    def test_bom_only_changes_recognition_of_a_complete_header(self):
+        parse = load_script_module().parse_frontmatter
+        for text in ("\ufeffPlain Markdown.\n", "\ufeff---\nNo closing delimiter.\n"):
+            self.assertEqual(parse(text), ({}, text))
+        meta, body = parse("\ufeff---\ntrigger: manual\n---\nbody\ufefftext\n")
+        self.assertEqual(meta, {"trigger": "manual"})
+        self.assertEqual(body, "body\ufefftext\n")
 
     def test_nested_basename_rules_remain_distinct_and_idempotent(self):
         self.write(".cursor/rules/a/check.mdc", "---\nalwaysApply: true\n---\nFirst fixture.\n")

@@ -680,9 +680,12 @@ def parse_scalar_yaml(val: str) -> Any:
 
 
 def parse_frontmatter(text: str) -> tuple[dict[str, Any], str]:
-    if not text.startswith("---"):
+    # A UTF-8 signature is outside the document, not part of its first
+    # delimiter. Keep an unrecognized/plain document byte-for-byte as before.
+    document = text.removeprefix("\ufeff")
+    if not document.startswith("---"):
         return {}, text
-    lines = text.splitlines(keepends=True)
+    lines = document.splitlines(keepends=True)
     if not lines or lines[0].strip() != "---":
         return {}, text
     # A literal or folded YAML field can contain an indented "---" as data.
@@ -1756,7 +1759,7 @@ def parse_rule_files(path: Path, scope: str, profile: str, *, native_rule: bool 
         return sections
 
     meta, body = parse_frontmatter(text)
-    if not meta and not text.startswith("---"):
+    if not meta and not text.removeprefix("\ufeff").startswith("---"):
         return [DiscoveredRule(slug, scope, "always_on", text, source_path=path, source_profile=profile)]
     eff_body = body if body.strip() else text
     mk = lambda kind, globs=None, desc="": [DiscoveredRule(slug, scope, kind, eff_body, globs=globs or [], description=desc, source_path=path, source_profile=profile)]
@@ -3880,7 +3883,7 @@ def cmd_import_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         pinv = inv_by_prof.setdefault(prof, ProfileInventory(prof))
         if cat == "instructions":
             txt = data.decode("utf-8")
-            _, bdy = parse_frontmatter(txt) if (e.get("normalized_body") is not True and (e.get("rule_kind") != "always_on" or txt.startswith("---"))) else ({}, txt)
+            _, bdy = parse_frontmatter(txt) if (e.get("normalized_body") is not True and (e.get("rule_kind") != "always_on" or txt.removeprefix("\ufeff").startswith("---"))) else ({}, txt)
             pinv.rules.append(DiscoveredRule(name, esc, str(e.get("rule_kind", "always_on")), bdy if bdy.strip() else txt, list(e.get("globs") or []), str(e.get("description") or ""), bp, prof, is_override=bool(e.get("is_override"))))
         elif cat == "skills":
             rel = checked_doc_name(str(e.get("skill_rel_path", "")))
