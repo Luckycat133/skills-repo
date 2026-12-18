@@ -1,4 +1,6 @@
 import json
+import os
+import stat
 from pathlib import Path
 import subprocess
 import sys
@@ -103,3 +105,33 @@ class CopyFilesBlockedParent(unittest.TestCase):
             self.assertEqual(again.returncode, 0, again.stderr)
             self.assertTrue(all(row["outcome"] == "noop" for row in json.loads(again.stdout)["actions"]))
             self.assertEqual(list(home.iterdir()), [])
+
+    @unittest.skipIf(os.name == "nt", "POSIX executable modes")
+    def test_copy_files_does_not_claim_identical_mode_when_executability_differs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = Path(temp)
+            home = workspace / "home"
+            home.mkdir()
+            src, dst = workspace / "source", workspace / "target"
+            src.mkdir()
+            dst.mkdir()
+            content = b"synthetic content\n"
+            for name, source_mode, dest_mode in (("launch.sh", 0o755, 0o644),
+                                                ("notes.md", 0o644, 0o755),
+                                                ("same.sh", 0o755, 0o755)):
+                for folder, mode in ((src, source_mode), (dst, dest_mode)):
+                    path = folder / name
+                    path.write_bytes(content)
+                    path.chmod(mode)
+            original = {p.name: stat.S_IMODE(p.stat().st_mode) for p in dst.iterdir()}
+            command = [sys.executable, "-I", "-S", "-B", str(SCRIPT), "copy-files",
+                       "--src", str(src), "--dst", str(dst), "--workspace", str(workspace),
+                       "--home", str(home)]
+            for flags, code in ((["--strict-conflicts", "--dry-run"], 3),
+                                (["--strict-conflicts"], 3), ([], 0)):
+                result = subprocess.run(command + flags, capture_output=True)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual({x["id"]: x["outcome"] for x in json.loads(result.stdout)["actions"]},
+                                 {"launch.sh": "conflict", "notes.md": "conflict", "same.sh": "noop"})
+                self.assertEqual(original, {p.name: stat.S_IMODE(p.stat().st_mode) for p in dst.iterdir()})
+                self.assertTrue(all(p.read_bytes() == content for p in dst.iterdir()))

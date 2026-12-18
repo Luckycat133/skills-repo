@@ -4054,7 +4054,7 @@ def cmd_copy_files(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 break
         data, _, has_sec = _prepare_resource_bytes(src_file.read_bytes(), args.redact_secrets)
         exe = os.name != "nt" and bool(src_file.stat().st_mode & stat.S_IXUSR)
-        return _write_or_compare_target_bytes("files", item_name, dst_file, data, auth_root=dst_auth, ctx=ctx, src_path=src_file, has_secrets=has_sec, executable=exe, conflict_reason="existing_target_file_differs")
+        return _write_or_compare_target_bytes("files", item_name, dst_file, data, auth_root=dst_auth, ctx=ctx, src_path=src_file, has_secrets=has_sec, executable=exe, check_exec_mode=True, conflict_reason="existing_target_file_differs")
 
     if src.is_file():
         dst_file = (dst_lex / src.name) if (dst_lex.exists() and dst_lex.is_dir()) else dst_lex
