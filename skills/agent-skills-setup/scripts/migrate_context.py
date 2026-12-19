@@ -3020,7 +3020,13 @@ def _merge_json_settings_file(
 ) -> dict[str, Any]:
     validate_contained(dst_path, auth_root, f"{cat}:{dst_path.name}")
     with _locked_target_file(dst_path, dry_run=ctx.dry_run):
-        doc = _load_json_dict(dst_path) if (dst_path.exists() and dst_path.is_file()) else {}
+        # Preserve the on-disk shape. A JSON array, scalar, or explicit null
+        # is existing data, not an empty object to replace during restore.
+        doc = load_jsonc(dst_path.read_text(encoding="utf-8")) if dst_path.is_file() else {}
+        if not isinstance(doc, dict):
+            return act(cat, item_id, "conflict", dst_path, reason="target_json_root_not_object", has_secrets=has_secrets)
+        if container_key is not None and container_key in doc and not isinstance(doc[container_key], dict):
+            return act(cat, item_id, "conflict", dst_path, reason=f"existing_{container_key}_not_object", has_secrets=has_secrets)
         doc_sec = has_secrets or _document_has_secrets(doc)
         if replace_container:
             existing_val = doc if container_key is None else doc.get(container_key)
@@ -3035,7 +3041,7 @@ def _merge_json_settings_file(
             else:
                 doc[container_key] = incoming
         else:
-            target = doc if container_key is None else dict(doc.get(container_key) or {})
+            target = doc if container_key is None else dict(doc.get(container_key, {}))
             changed, conflicts = False, []
             for k, v in incoming.items():
                 if k not in target:
