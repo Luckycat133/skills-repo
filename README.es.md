@@ -54,20 +54,19 @@ agente anfitrión (por ejemplo `.claude/skills/agent-skills-setup`,
 `.cursor/skills/agent-skills-setup` o `.agents/skills/agent-skills-setup`). Las carpetas
 `dev/`, `evals/`, `docs/` y `tests/` son solo para el mantenimiento del repositorio.
 
-El siguiente ejemplo instala la versión estable verificada
-([**`v0.11.4`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4); consulta
-[GitHub Releases](https://github.com/Luckycat133/skills-repo/releases) para obtener la
-etiqueta y el SHA más recientes, y verifica siempre el SHA completo antes de copiar el Skill):
+El siguiente ejemplo instala la última versión estable publicada
+([**`v0.11.5`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5)).
+Comprueba siempre el SHA completo contra el registro oficial de GitHub Releases antes de copiar el Skill:
 
 ```bash
-git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.4 &&
-  test "$(git -C /tmp/skills-repo-v0.11.4 rev-parse HEAD)" = "c9e6bfd93f58baf9275afd354c3fe6d2ec482476" &&
-  cp -R /tmp/skills-repo-v0.11.4/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.11.4
+git clone --depth 1 --branch v0.11.5 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.5 &&
+  test "$(git -C /tmp/skills-repo-v0.11.5 rev-parse HEAD)" = "66290f714dae67766bf13e8b6fb8efe0462c27d0" &&
+  cp -R /tmp/skills-repo-v0.11.5/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.11.5
 ```
 
-**Alternativa para Windows / ZIP de lanzamiento**: Descarga `agent-skills-setup-<ver>.zip`
-y `SHA256SUMS` desde [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases),
+**Alternativa para Windows / ZIP de lanzamiento**: Descarga `agent-skills-setup-0.11.5.zip`
+y `SHA256SUMS` desde [GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5),
 comprueba el hash con `Get-FileHash -Algorithm SHA256` (PowerShell) o `sha256sum -c`, y
 extrae `agent-skills-setup/` en el directorio de Skills de tu cliente.
 
@@ -117,10 +116,9 @@ todas las opciones y los códigos de salida `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Versión de origen**: `0.11.5` (el ejemplo fijado arriba referencia la versión verificada
-  [`v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4), commit
-  `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`; consulta [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases)
-  para comprobar la última etiqueta, el SHA y `SHA256SUMS` antes de instalar).
+- **Versión de origen**: `0.11.5` ([GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5),
+  commit `66290f714dae67766bf13e8b6fb8efe0462c27d0`). Comprueba la etiqueta, el SHA de
+  commit y `SHA256SUMS` en GitHub Releases antes de instalar.
 - **Novedades de `0.11.5`**: Informe consistente de `conflict` (y salida `3` con
   `--strict-conflicts`) al restaurar ajustes JSON/TOML con claves mixtas en vista previa,
   primera ejecución y repeticiones, además del filtro selectivo `--categories` en

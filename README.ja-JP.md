@@ -44,19 +44,18 @@ MCP サーバー定義、プロンプト、スラッシュコマンド、ワー�
 `.cursor/skills/agent-skills-setup`、`.agents/skills/agent-skills-setup`）へ **`skills/agent-skills-setup/` のみ**
 を配置してください。`dev/`、`evals/`、`docs/`、`tests/` はリポジトリ管理専用です。
 
-以下は検証済み安定版（[**`v0.11.4`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)）の
-ピン留めインストール例です（最新のタグとコミット SHA は [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases)
-で確認し、配置前に必ず完全な SHA を照合してください）：
+以下は最新の公開済み安定版（[**`v0.11.5`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5)）を
+インストールする例です。配置前に必ず公式 GitHub Releases 記録と完全なコミット SHA を照合してください：
 
 ```bash
-git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.4 &&
-  test "$(git -C /tmp/skills-repo-v0.11.4 rev-parse HEAD)" = "c9e6bfd93f58baf9275afd354c3fe6d2ec482476" &&
-  cp -R /tmp/skills-repo-v0.11.4/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.11.4
+git clone --depth 1 --branch v0.11.5 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.5 &&
+  test "$(git -C /tmp/skills-repo-v0.11.5 rev-parse HEAD)" = "66290f714dae67766bf13e8b6fb8efe0462c27d0" &&
+  cp -R /tmp/skills-repo-v0.11.5/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.11.5
 ```
 
-**Windows / Release ZIP での導入**: [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases)
-から `agent-skills-setup-<ver>.zip` と `SHA256SUMS` をダウンロードし、`Get-FileHash -Algorithm SHA256`
+**Windows / Release ZIP での導入**: [GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5)
+から `agent-skills-setup-0.11.5.zip` と `SHA256SUMS` をダウンロードし、`Get-FileHash -Algorithm SHA256`
 （PowerShell）または `sha256sum -c` で検証後、`agent-skills-setup/` をクライアントの Skills ディレクトリへ展開してください。
 
 配置先はご利用のクライアントに合わせて変更してください（例: `~/.claude/skills/agent-skills-setup`、
@@ -104,9 +103,8 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **ソースバージョン**: `0.11.5`（上記の固定例は検証済みの [`v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)
-  / コミット `c9e6bfd93f58baf9275afd354c3fe6d2ec482476` を参照しています。最新のタグ・SHA・`SHA256SUMS` は
-  [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases) で確認してください）。
+- **ソースバージョン**: `0.11.5`（[GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5)、
+  コミット `66290f714dae67766bf13e8b6fb8efe0462c27d0`）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
 - **`0.11.5` の主な更新**: 競合キーと非競合キーが混在する JSON/TOML 設定復元で、プレビュー・初回適用・再実行の
   すべてで一貫して `conflict`（`--strict-conflicts` 時は終了コード `3`）を報告するよう修正し、`import-device` に
   `--categories` 選択復元を追加（`0.11.4` の 40 プロファイル、90 製品ガイド、Windows プライベート ACL 検証、

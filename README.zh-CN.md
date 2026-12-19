@@ -42,19 +42,18 @@
 `.agents/skills/agent-skills-setup`）。仓库中的 `dev/`、`evals/`、`docs/` 与 `tests/`
 仅用于维护，不面向终端用户分发。
 
-以下示例安装已核验的稳定版本（[**`v0.11.4`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)；
-请在 [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases) 查看最新标签与提交 SHA，
-复制前务必核对完整提交 SHA）：
+以下示例安装最新已发布的稳定版本（[**`v0.11.5`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5)）。
+复制前请务必核对官方 GitHub Releases 记录中的完整提交 SHA：
 
 ```bash
-git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.4 &&
-  test "$(git -C /tmp/skills-repo-v0.11.4 rev-parse HEAD)" = "c9e6bfd93f58baf9275afd354c3fe6d2ec482476" &&
-  cp -R /tmp/skills-repo-v0.11.4/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.11.4
+git clone --depth 1 --branch v0.11.5 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.5 &&
+  test "$(git -C /tmp/skills-repo-v0.11.5 rev-parse HEAD)" = "66290f714dae67766bf13e8b6fb8efe0462c27d0" &&
+  cp -R /tmp/skills-repo-v0.11.5/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.11.5
 ```
 
-**Windows / Release ZIP 方式**：从 [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases)
-下载 `agent-skills-setup-<ver>.zip` 与 `SHA256SUMS`，用 PowerShell `Get-FileHash -Algorithm SHA256`
+**Windows / Release ZIP 方式**：从 [GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5)
+下载 `agent-skills-setup-0.11.5.zip` 与 `SHA256SUMS`，用 PowerShell `Get-FileHash -Algorithm SHA256`
 或 `sha256sum -c` 校验摘要后，将 `agent-skills-setup/` 解压到对应客户端的 Skills 目录。
 
 按实际工具将 `.agents/skills/agent-skills-setup` 替换为对应目录（如 `~/.claude/skills/agent-skills-setup`
@@ -102,9 +101,8 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **源码版本**：`0.11.5`（上方固定安装示例对应已核验的 [`v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)，
-  提交 `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`；安装前请在 [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases)
-  核对最新标签、提交 SHA 与 `SHA256SUMS`）。
+- **源码版本**：`0.11.5`（[GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5)，
+  提交 `66290f714dae67766bf13e8b6fb8efe0462c27d0`）。安装前请核对官方发布标签、提交 SHA 与 `SHA256SUMS`。
 - **`0.11.5` 核心更新**：修复混合键 JSON/TOML 设置合并在预览、首次应用与重复执行中的 `conflict`
   一致性上报（`--strict-conflicts` 返回退出码 `3`），并为 `import-device` 新增 `--categories`
   按类别选择性恢复（延续 `0.11.4` 的 40 个内置档案、90 份独立产品参考、Windows 私有 ACL 校验、

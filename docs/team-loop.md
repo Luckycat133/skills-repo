@@ -87,11 +87,19 @@ All irreversible, remote, or external actions are bundled into a single numbered
   1. **Branch-cut origin parity guard**: Assert `git rev-parse HEAD == origin/main` (and keep external auto-syncs targeted away from `main`) before cutting any new cycle branch, preventing background commits on local `main` from polluting a cycle's base.
   2. **Automated release & post-release parity gate**: Use `scripts/build_release_bundle.py` for Gate C (`v0.11.5+`) and enforce `test_pinned_install_release_tag_and_sha_match_across_readmes_and_llms` in Stage 4 to eliminate manual 11-file SHA/URL/placeholder drift.
 
-### Cycle 3 (`2026-12-19`, branch `dev/2026-12-19-cycle3`, release `v0.11.5`)
+### Cycle 3 (`2026-12-19`, branch `dev/2026-12-19-cycle3` -> `main` `66290f7`, release `v0.11.5`)
 - **Focus**:
   1. Fix mixed-key JSON/TOML settings `--strict-conflicts` reporting (`_settings_merge_result`) and add `--categories` filtering to `import-device` (`0.11.4 -> 0.11.5`).
   2. Close remaining security/CLI test blind spots (`tests/test_security_edge_cases.py`: `--allow-broaden-scope`, `patch-mcp --dst-format`, `import-device` manifest tampering/corruption matrix, and `BackupManager` safety refusals).
   3. Add 4-language first-5-minute troubleshooting + Windows Release-ZIP install guidance (`README*.md`, `llms-full.txt`), add branch-scoped `concurrency:` to `.github/workflows/validate.yml`, align `SUPPORT.md`/`CONTRIBUTING.md`/`CHANGELOG.md`/`docs/release-checklist.md`, and dogfood `scripts/build_release_bundle.py` live for Gate C `v0.11.5`.
+- **KPIs**:
+  - **Validation health**: Local `bash validate-all.sh` PASS (`199` tests run, `0` failures/errors, `1` expected APFS skip; all `32/32` CLI flags in `migrate_context.py` covered); PR `#48` passed **first-shot `13/13` cross-OS CI + CodeQL checks** (Ubuntu, macOS-26, Windows, py3.11, py3.13, CodeQL).
+  - **First-pass QA & CI rate**: `100%` (`0` local rework loops, `0` CI retries).
+  - **Gates A–C delivery (dogfooded)**: PR `#48` squash-merged to `main` (`66290f714dae67766bf13e8b6fb8efe0462c27d0`), `dev/2026-12-19-cycle3` + 2 local `[gone]` historical branches pruned, annotated tag `v0.11.5` pushed, and GitHub Release `v0.11.5` published live using `scripts/build_release_bundle.py` (`reproducible_double_build: true`, `129` Skill files, `131` inner checksums, `0` credential markers).
+  - **Parity & closure**: Live `v0.11.5` SHA pinned across all 4 `README*.md`, `llms.txt`, `llms-full.txt`, and `docs/promotion/v0.11.5/` (`0` placeholders).
+- **Loop Status (Parked Cleanly)**:
+  - Engineering, cross-OS verification, release automation, and 4-language onboarding are complete on `v0.11.5`. Loop is **parked cleanly awaiting real user adoption & Gate D launch feedback** (`docs/promotion/v0.11.5/feedback-loop.md`) to drive Cycle 4 / `v0.12.0` priorities.
+
 
 
 

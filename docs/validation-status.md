@@ -89,17 +89,15 @@ Published release tag: `v0.11.4` (`c9e6bfd93f58baf9275afd354c3fe6d2ec482476`, sq
 | Full native IDE/GUI acceptance queue (`evals/client-matrix.json`, 90 rows) | NOT RUN | All 90 rows remain `not-run` until full 11-category / 7-check evidence is recorded |
 | Native WSL/remote & external marketplace uploads | NOT RUN | Not executed |
 
-## 0.11.5 local verification snapshot (2026-12-19)
+## v0.11.5 Cross-OS CI & Release Verification Snapshot (2026-12-19)
 
-Branch: `dev/2026-12-19-cycle3` (based on `origin/main` `4b2408d775e07b234c75f397c9de920ecc8308f8`).
-Host: macOS (`Darwin 27.3.0 arm64`), Python `3.12.15` (via `validate-all.sh`).
-This records local offline verification of `0.11.5`; it is **not** a native IDE/GUI certification or cross-OS CI pass on the `0.11.5` commit head.
+Published release tag: `v0.11.5` (`66290f714dae67766bf13e8b6fb8efe0462c27d0`, squash-merged via PR `#48` from verified head `f061218`).
 
 | Check | Status | Evidence / Scope |
 | --- | --- | --- |
-| `bash validate-all.sh` (unittest + CLI `--help` + `package_skill.py`) | PASS (local macOS) | Exit `0`; 199 offline unittest checks (`0` failures, `0` errors, `1` expected APFS case-insensitivity skip) covering mixed-key JSON/TOML settings `--strict-conflicts`, `import-device --categories`, `--allow-broaden-scope`, `patch-mcp --dst-format`, manifest tamper matrix, `BackupManager` guards, and `scripts/build_release_bundle.py` |
-| Deterministic 3-asset double-build smoke (`scripts/build_release_bundle.py`) | PASS (local macOS) | `reproducible_double_build: true`; `agent-skills-setup-0.11.5.zip` (`168,706` bytes, `129` Skill files, `0755` script mode, SHA-256 `8500f915b37d56aac52ebb0f267c1ac2e921085cb6b19d74bcda841806226db4`, zero credential markers) |
-| GitHub Actions 5-job OS/Python CI matrix (`0.11.5` PR head) | NOT RUN | Awaits push/PR trigger on exact `0.11.5` commit head |
+| GitHub Actions 5-job OS/Python CI matrix (`Validate skills` on PR `#48` @ `f061218`) | PASS (first-shot 13/13 checks incl. CodeQL) | `Validate (ubuntu-latest)` (`3.12`), `Validate (macos-26)` (`3.12`), `Validate (windows-latest)` (`3.12`), `Validate python matrix (py3.11)`, `Validate python matrix (py3.13)` + `CodeQL / Analyze (actions, python)` all green (`199` offline unittest checks covering all 32 CLI flags, mixed-key JSON/TOML `--strict-conflicts`, `import-device --categories`, manifest tampering matrix, `BackupManager` guards, and `scripts/build_release_bundle.py`) |
+| GitHub Release `v0.11.5` deterministic 3-asset double-build (`scripts/build_release_bundle.py`) | PASS | `agent-skills-setup-0.11.5.zip` (`8500f915b37d56aac52ebb0f267c1ac2e921085cb6b19d74bcda841806226db4`, `168,706` bytes, `129` Skill files, `0755` script mode), `skills-repo-v0.11.5-bundle.zip` (`f0e23c5e64934ed576fe0742f60a175320c37c685e84f95f92a846d75214e654`, `131` inner checksums), `SHA256SUMS` (`3c4634d136cf24f8761d31d1920397fa46bd5ec950f72f17f984775190174bf8`) matched byte-for-byte across two isolated builds with zero credential markers |
 | Official `skills-ref` validator | NOT RUN | Not installed locally or in CI |
-| Live host-agent behavior evals (`46` cases) & native IDE/GUI queue (`evals/client-matrix.json`, `90` rows) | NOT RUN | All `46` eval cases and `90` matrix rows remain `not-run` |
+| Live host-agent behavior evals (`evals/cases.json` 15, `evals/catalog-cases.json` 21, `evals/workflow-cases.json` 10) | NOT RUN | All `46` eval cases remain `behavior-not-run` / `not-run` |
+| Full native IDE/GUI acceptance queue (`evals/client-matrix.json`, `90` rows) | NOT RUN | All `90` matrix rows remain `not-run` |
 | Native Windows/WSL live runs & external marketplace uploads | NOT RUN | Not executed |
