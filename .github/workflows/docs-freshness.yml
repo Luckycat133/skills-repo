@@ -1,0 +1,27 @@
+name: Docs freshness
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-links:
+    name: Check product doc links
+    runs-on: ubuntu-latest
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Audit product doc links (live)
+        run: PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/check_doc_links.py --live --markdown-summary "$GITHUB_STEP_SUMMARY"
+      - name: Enforce zero malformed URLs
+        run: PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/check_doc_links.py --offline --fail-on-broken

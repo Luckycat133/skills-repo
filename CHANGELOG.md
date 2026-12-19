@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0] — 2026-12-20
+
+- **Migration drift preview (`diff`)**: Added the `diff` subcommand (`--summary`, `--fail-on-drift`, zero-context-leak) to preview configuration drift across profiles without exposing secret values.
+- **Expanded built-in profiles (`45 -> 55`)**: Added 10 new built-in declarative profiles in `migrate_context.py`.
+- **Cross-IDE hook event translation preview**: Added hook event translation previews across `Claude Code`, `Cursor`, `Antigravity`, and `Kiro`.
+- **Weekly docs freshness automation**: Added zero-dependency `scripts/check_doc_links.py` (`--offline`, `--live`, `--json`, `--markdown-summary`, `--fail-on-broken`, separating `blocked_bot_shield` 403/429 responses) and `.github/workflows/docs-freshness.yml`.
+
 ## [0.12.0] — 2026-12-19
 
 - **Full 91-product documentation refresh & `deepseek-harness`**: Completed a full `2026-12-19` audit across all 91 standalone per-product references (`references/products/<id>.md` + 25 category sub-files) via dedicated per-IDE research and independent review, adding `deepseek-harness` and aligning `evals/client-matrix.json` to 91 honest `not-run` native GUI rows.
