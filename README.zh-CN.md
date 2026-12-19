@@ -24,10 +24,12 @@
   Windows 在写入前校验私有 ACL（遇到共享权限目标以 `unsafe_windows_acl` 安全拒绝）。同时拦截向
   Git 已追踪文件静默写入明文密钥，在 `stdout` / `MIGRATION.md` 中**仅输出变量名、`has_secrets`
   与 8 位 SHA-256 指纹前缀（`sha256[:8]`）**；传入 `--redact-secrets` 可自动转为环境变量占位符。
-- **45 个内置声明式档案、91 份独立产品参考与 3 个通用原语**：运行 `inspect --list-profiles`
-  可查看当前脚本内置的 45 个声明式档案（涵盖 Claude Code、Cursor、Codex、VS Code、Copilot CLI、
+- **55 个内置声明式档案、91 份独立产品参考与 3 个通用原语**：运行 `inspect --list-profiles`
+  可查看当前脚本内置的 55 个声明式档案（涵盖 Claude Code、Cursor、Codex、VS Code、Copilot CLI、
   Gemini CLI、Antigravity、Windsurf、Cline、Kilo Code、Zed、OpenCode、Kiro、Junie、TRAE、
-  Qoder、CodeBuddy、GitLab Duo、Rovo Dev、Blackbox、Replit、Zencoder 等）。[产品目录](skills/agent-skills-setup/references/products.md)
+  Qoder、CodeBuddy、GitLab Duo、Rovo Dev、Blackbox、Replit、Zencoder、OpenClaw、Hermes、
+  TRAE Work、JetBrains AI、Ona、Codebuff、Amazon Q、Firebase Studio、IBM Bob、Letta Code 等）。
+  [产品目录](skills/agent-skills-setup/references/products.md)
   索引了 91 份独立客户端参考文档（外加 25 份专题子文档，全部 91 项均于 `2026-12-19` 完成逐一调研与独立复核，含新增 `deepseek-harness`），未内置客户端可通过通用原语
   `sync-skills`、`patch-mcp`、`copy-files` 组合完成。**收录或内置档案不等于真实原生 IDE 运行时认证。**
 - **默认完整复制与零残留目录**：默认按值完整拷贝文件和目录（除非用户明确要求，绝不创建软链接），
@@ -75,6 +77,7 @@ git clone --depth 1 --branch v0.12.0 https://github.com/Luckycat133/skills-repo.
 ```bash
 python3 skills/agent-skills-setup/scripts/migrate_context.py inspect --list-profiles
 python3 skills/agent-skills-setup/scripts/migrate_context.py inspect --workspace . --profiles cursor,claude-code,codex --summary
+python3 skills/agent-skills-setup/scripts/migrate_context.py diff --source cursor --target claude-code,codex --workspace . --summary
 python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cursor --target claude-code,codex --workspace . --dry-run
 python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cursor --target vscode --workspace . --redact-secrets --dry-run
 python3 skills/agent-skills-setup/scripts/migrate_context.py export-device --profiles antigravity,claude-code,codex --output ~/context-transfer
@@ -82,8 +85,7 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same --categories skills,mcp --dry-run
 ```
 
-对于 45 个内置档案之外的客户端，可直接组合 3 个通用原语：`sync-skills`、`patch-mcp` 与 `copy-files`
-（运行 `migrate_context.py --help` 查看完整参数及退出码 `0`/`2`/`3`）。
+共提供 8 个 CLI 子命令（`inspect`、`diff`、`migrate`、`export-device`、`import-device`、`patch-mcp`、`sync-skills`、`copy-files`）。对于 55 个内置档案之外的客户端，可直接组合 3 个通用原语：`sync-skills`、`patch-mcp` 与 `copy-files`（运行 `migrate_context.py --help` 查看完整参数及退出码 `0`/`2`/`3`）。
 
 ## 常见问题与安全拦截排查
 
@@ -101,13 +103,11 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **源码版本**：`0.12.0`（当前已发布标签仍为 [GitHub Release `v0.12.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0)，
+- **源码版本**：`0.13.0`（当前已发布标签为 [GitHub Release `v0.12.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0)，
   提交 `1eead0dd36ae3c5770471cdd2aa644c84e2a9d0b`，待发版后固定）。安装前请核对官方发布标签、提交 SHA 与 `SHA256SUMS`。
-- **`0.12.0` 核心更新**：完成全部 91 款产品 `2026-12-19` 文档刷新（含新增 `deepseek-harness`，`evals/client-matrix.json` 为 91 行如实 `not-run`），新增 5 个内置档案（`40 -> 45`：`gitlab-duo`、`rovodev`、`blackbox`、`replit`、`zencoder`），并刷新 `qoder-cn`、`copilot-cli`、`warp`、`windsurf` 路径参考（延续 `0.11.5` 混合键 JSON/TOML 冲突报告与 `import-device --categories`）。
+- **`0.13.0` 核心更新**：新增只读零泄密 `diff` 子命令（`--summary`、`--fail-on-drift` 退出码 `3`）、扩展至 **55 个内置档案**（新增 `openclaw`、`hermes`、`trae-work`、`jetbrains-ai`、`ona`、`codebuff`、`amazon-q`、`firebase-studio`、`ibm-bob`、`letta-code`）、为 Claude Code / Cursor / Antigravity / Kiro 增加跨 IDE Hooks 事件映射预览（默认仍不激活），并加入每周外链巡检工作流（`docs-freshness.yml` + `scripts/check_doc_links.py`）。
 - **验收边界**：已通过的跨平台 GitHub CI（Ubuntu、macOS-26、Windows + CodeQL）及本地契约、极端边界、
   金丝雀密钥零泄漏、端到端 CLI 与可复现打包结果，以及待执行的真实原生 GUI/IDE 验收队列
   （`evals/client-matrix.json`，91 行当前均为 `not-run`），均如实记录于 [docs/validation-status.md](docs/validation-status.md)。
-  金丝雀密钥零泄漏、端到端 CLI 与可复现打包结果，以及待执行的真实原生 GUI/IDE 验收队列
-  （`evals/client-matrix.json`，当前为 `not-run`），均如实记录于 [docs/validation-status.md](docs/validation-status.md)。
 
 [贡献](CONTRIBUTING.md) · [安全](SECURITY.md) · [支持](SUPPORT.md) · [变更日志](CHANGELOG.md) · [许可证 (MIT)](LICENSE)

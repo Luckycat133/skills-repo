@@ -26,10 +26,11 @@ MCP サーバー定義、プロンプト、スラッシュコマンド、ワー�
   `unsafe_windows_acl` で安全に拒否）。Git 管理下ファイルへの平文書き込みを防ぎ、`stdout` や
   `MIGRATION.md` には変数名、`has_secrets`、8 桁の `sha256[:8]` のみを出力します。秘密値を環境変数
   プレースホルダーに置換する場合は `--redact-secrets` を指定します。
-- **45 の組み込みプロファイル・91 の製品別ガイド・3 つの汎用プリミティブ**: `inspect --list-profiles`
-  で 45 の組み込み宣言型プロファイル（Claude Code、Cursor、Codex、VS Code、Copilot CLI、Gemini CLI、
+- **55 の組み込みプロファイル・91 の製品別ガイド・3 つの汎用プリミティブ**: `inspect --list-profiles`
+  で 55 の組み込み宣言型プロファイル（Claude Code、Cursor、Codex、VS Code、Copilot CLI、Gemini CLI、
   Antigravity、Windsurf、Cline、Kilo Code、Zed、OpenCode、Kiro、Junie、TRAE、Qoder、CodeBuddy、
-  GitLab Duo、Rovo Dev、Blackbox、Replit、Zencoder など）を
+  GitLab Duo、Rovo Dev、Blackbox、Replit、Zencoder、OpenClaw、Hermes、TRAE Work、JetBrains AI、
+  Ona、Codebuff、Amazon Q、Firebase Studio、IBM Bob、Letta Code など）を
   確認できます。[製品カタログ](skills/agent-skills-setup/references/products.md) が 91 の独立製品ガイド（+ 25 のカテゴリ別サブファイル、全 91 件を `2026-12-19` に個別調査・独立レビュー済み、`deepseek-harness` を含む）を案内し、その他のツールも汎用コマンド `sync-skills`、`patch-mcp`、
   `copy-files` で組み合わせ可能です。**掲載・組み込み済みであっても、実機ネイティブ IDE での実行認証とは別です。**
 - **デフォルト完全コピーと不要ディレクトリなし**: ファイルとフォルダを値コピーします（明示要求がない限り
@@ -77,6 +78,7 @@ git clone --depth 1 --branch v0.12.0 https://github.com/Luckycat133/skills-repo.
 ```bash
 python3 skills/agent-skills-setup/scripts/migrate_context.py inspect --list-profiles
 python3 skills/agent-skills-setup/scripts/migrate_context.py inspect --workspace . --profiles cursor,claude-code,codex --summary
+python3 skills/agent-skills-setup/scripts/migrate_context.py diff --source cursor --target claude-code,codex --workspace . --summary
 python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cursor --target claude-code,codex --workspace . --dry-run
 python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cursor --target vscode --workspace . --redact-secrets --dry-run
 python3 skills/agent-skills-setup/scripts/migrate_context.py export-device --profiles antigravity,claude-code,codex --output ~/context-transfer
@@ -84,8 +86,7 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same --categories skills,mcp --dry-run
 ```
 
-45 の組み込みプロファイル以外のクライアントには、汎用プリミティブ `sync-skills`、`patch-mcp`、`copy-files` を
-組み合わせて使用できます（詳細と終了コード `0`/`2`/`3` は `migrate_context.py --help` を参照）。
+8 つの CLI サブコマンド（`inspect`、`diff`、`migrate`、`export-device`、`import-device`、`patch-mcp`、`sync-skills`、`copy-files`）を備えています。55 の組み込みプロファイル以外のクライアントには、汎用プリミティブ `sync-skills`、`patch-mcp`、`copy-files` を組み合わせて使用できます（詳細と終了コード `0`/`2`/`3` は `migrate_context.py --help` を参照）。
 
 ## トラブルシューティングと安全拒否
 
@@ -103,13 +104,11 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **ソースバージョン**: `0.12.0`（公開済みタグは [GitHub Release `v0.12.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0)、
+- **ソースバージョン**: `0.13.0`（公開済みタグは [GitHub Release `v0.12.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0)、
   コミット `1eead0dd36ae3c5770471cdd2aa644c84e2a9d0b` のままタグ後ピン待ち）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
-- **`0.12.0` の主な更新**: 全 91 製品の `2026-12-19` ドキュメント刷新（`deepseek-harness` 追加、`evals/client-matrix.json` の 91 行を `not-run` として記録）、5 つの組み込みプロファイル追加（`40 -> 45`: `gitlab-duo`、`rovodev`、`blackbox`、`replit`、`zencoder`）、`qoder-cn`・`copilot-cli`・`warp`・`windsurf` のパス更新（`0.11.5` の混合キー設定競合報告と `import-device --categories` を継承）。
+- **`0.13.0` の主な更新**: 読み取り専用・ゼロ漏洩の `diff` サブコマンド（`--summary`、`--fail-on-drift` 終了コード `3`）、組み込みプロファイル **55 件**への拡張（`openclaw`、`hermes`、`trae-work`、`jetbrains-ai`、`ona`、`codebuff`、`amazon-q`、`firebase-studio`、`ibm-bob`、`letta-code` 追加）、Claude Code / Cursor / Antigravity / Kiro 向けクロス IDE Hooks イベント変換プレビュー（既定で無効）、および週次公式リンク巡回（`docs-freshness.yml` + `scripts/check_doc_links.py`）を追加。
 - **検証の境界**: クロス OS GitHub CI（Ubuntu、macOS-26、Windows + CodeQL）およびローカル検証（契約・
   極端境界・カナリア零漏洩・E2E CLI・再現可能なパッケージング）と、未実施の実機ネイティブ GUI IDE 検証キュー
   （`evals/client-matrix.json`、91 行が現在 `not-run`）の詳細は [docs/validation-status.md](docs/validation-status.md) を参照してください。
-  極端境界・カナリア零漏洩・E2E CLI・再現可能なパッケージング）と、未実施の実機ネイティブ GUI IDE 検証キュー
-  （`evals/client-matrix.json`、現在 `not-run`）の詳細は [docs/validation-status.md](docs/validation-status.md) を参照してください。
 
 [コントリビュート](CONTRIBUTING.md) · [セキュリティ](SECURITY.md) · [サポート](SUPPORT.md) · [変更履歴](CHANGELOG.md) · [ライセンス (MIT)](LICENSE)

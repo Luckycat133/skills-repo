@@ -89,6 +89,7 @@ Usa `--dry-run` para previsualizar cualquier operación sin escribir en disco:
 ```bash
 python3 skills/agent-skills-setup/scripts/migrate_context.py inspect --list-profiles
 python3 skills/agent-skills-setup/scripts/migrate_context.py inspect --workspace . --profiles cursor,claude-code,codex --summary
+python3 skills/agent-skills-setup/scripts/migrate_context.py diff --source cursor --target claude-code,codex --workspace . --summary
 python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cursor --target claude-code,codex --workspace . --dry-run
 python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cursor --target vscode --workspace . --redact-secrets --dry-run
 python3 skills/agent-skills-setup/scripts/migrate_context.py export-device --profiles antigravity,claude-code,codex --output ~/context-transfer
@@ -96,9 +97,11 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same --categories skills,mcp --dry-run
 ```
 
-Para clientes fuera de los 45 perfiles integrados, combina las 3 primitivas genéricas:
-`sync-skills`, `patch-mcp` y `copy-files` (ejecuta `migrate_context.py --help` para ver
-todas las opciones y los códigos de salida `0`/`2`/`3`).
+Hay 8 subcomandos CLI (`inspect`, `diff`, `migrate`, `export-device`, `import-device`,
+`patch-mcp`, `sync-skills`, `copy-files`). Para clientes fuera de los 55 perfiles
+integrados, combina las 3 primitivas genéricas: `sync-skills`, `patch-mcp` y
+`copy-files` (ejecuta `migrate_context.py --help` para ver todas las opciones y los
+códigos de salida `0`/`2`/`3`).
 
 ## Solución de problemas y rechazos de seguridad
 
@@ -116,18 +119,14 @@ todas las opciones y los códigos de salida `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Versión de origen**: `0.12.0` (la etiqueta publicada sigue siendo [GitHub Release `v0.12.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0),
+- **Versión de origen**: `0.13.0` (la etiqueta publicada sigue siendo [GitHub Release `v0.12.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0),
   commit `1eead0dd36ae3c5770471cdd2aa644c84e2a9d0b` hasta el fijado posterior a la etiqueta). Comprueba la etiqueta, el SHA de
   commit y `SHA256SUMS` en GitHub Releases antes de instalar.
-- **Novedades de `0.12.0`**: Actualización documental completa de los 91 productos (`2026-12-19`, incluyendo `deepseek-harness` y 91 filas `not-run` en `evals/client-matrix.json`), 5 nuevos perfiles integrados (`40 -> 45`: `gitlab-duo`, `rovodev`, `blackbox`, `replit`, `zencoder`) y actualización de rutas en `qoder-cn`, `copilot-cli`, `warp` y `windsurf`, sobre los informes de conflicto JSON/TOML y `--categories` de `0.11.5`.
+- **Novedades de `0.13.0`**: Nuevo subcomando `diff` de solo lectura y cero fugas (`--summary`, `--fail-on-drift` con salida `3`), **55 perfiles integrados** (`+openclaw`, `hermes`, `trae-work`, `jetbrains-ai`, `ona`, `codebuff`, `amazon-q`, `firebase-studio`, `ibm-bob`, `letta-code`), vista previa de mapeo de eventos Hooks entre Claude Code / Cursor / Antigravity / Kiro (inactivo por defecto) y comprobación semanal de enlaces oficiales (`docs-freshness.yml` + `scripts/check_doc_links.py`).
 - **Límite de evidencia**: Consulta [docs/validation-status.md](docs/validation-status.md)
   para distinguir el CI multiplataforma verificado (Ubuntu, macOS-26, Windows + CodeQL) y
   las pruebas deterministas locales (contrato, casos extremos, canary de cero fugas, CLI y
   empaquetado reproducible) de las pruebas pendientes en IDE nativos reales
   (`evals/client-matrix.json`, 91 filas actualmente `not-run`).
-  para distinguir el CI multiplataforma verificado (Ubuntu, macOS-26, Windows + CodeQL) y
-  las pruebas deterministas locales (contrato, casos extremos, canary de cero fugas, CLI y
-  empaquetado reproducible) de las pruebas pendientes en IDE nativos reales
-  (`evals/client-matrix.json`, actualmente `not-run`).
 
 [Contribuir](CONTRIBUTING.md) · [Seguridad](SECURITY.md) · [Soporte](SUPPORT.md) · [Historial de cambios](CHANGELOG.md) · [Licencia (MIT)](LICENSE)
