@@ -59,7 +59,7 @@ class CopyFilesBlockedParent(unittest.TestCase):
                     self.assertEqual(manual.read_bytes(), b"unrelated existing file\n")
                     again = run()
                     self.assertEqual([a["outcome"] for a in again], ["noop", "conflict", "noop"])
-            self.assertEqual({str(p.relative_to(src)): p.read_bytes() for p in src.rglob("*") if p.is_file()}, source)
+            self.assertEqual({p.relative_to(src).as_posix(): p.read_bytes() for p in src.rglob("*") if p.is_file()}, source)
             self.assertEqual(list(home.iterdir()), [])
 
 

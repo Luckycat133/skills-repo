@@ -107,6 +107,18 @@ def _source_stamp(st: os.stat_result) -> tuple[int, int, int, int, int]:
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
 
+def _opened_source_stamp(path: Path, fd: int) -> tuple[int, int, int, int, int]:
+    # On Windows, os.fstat(fd) uses CRT _fstat64 (st_ino=0, drive-index st_dev,
+    # 1-second timestamps) while path.stat() uses Win32 metadata. Combine
+    # path.stat() with the open descriptor's st_size on Windows; on POSIX
+    # os.fstat(fd) and path.stat() share identical kernel metadata.
+    opened = os.fstat(fd)
+    if os.name != "nt":
+        return _source_stamp(opened)
+    current = path.stat()
+    return current.st_dev, current.st_ino, opened.st_size, current.st_mtime_ns, current.st_ctime_ns
+
+
 def build(output: Path, skill: Path = SKILL) -> str:
     files = package_files(skill)
     stamps = {path: _source_stamp(path.stat()) for path in files}
@@ -128,10 +140,10 @@ def build(output: Path, skill: Path = SKILL) -> str:
                 mode = 0o100755 if rel in EXECUTABLE_REL_PATHS else 0o100644
                 info.external_attr = mode << 16
                 with path.open("rb") as source:
-                    current = os.fstat(source.fileno())
-                    if _source_stamp(current) != stamps[path]:
+                    current_stamp = _opened_source_stamp(path, source.fileno())
+                    if current_stamp != stamps[path]:
                         raise ValueError(f"Skill source changed while packaging: {rel!r}; retry")
-                    info.file_size = current.st_size
+                    info.file_size = current_stamp[2]
                     with archive.open(info, "w") as entry:
                         shutil.copyfileobj(source, entry)
         with candidate.open("rb") as stream:
