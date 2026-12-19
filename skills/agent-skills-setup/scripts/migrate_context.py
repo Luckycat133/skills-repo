@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
 from functools import cache, partial
 import contextlib
 import hashlib
@@ -1937,6 +1937,10 @@ def _toml_inline_value(val: Any) -> str:
         return str(val)
     if isinstance(val, float):
         return repr(val)
+    if isinstance(val, (date, time)):
+        # tomllib returns datetime (a date subclass), date, or time for native
+        # temporal literals. Quoting them would silently change their TOML type.
+        return val.isoformat()
     if isinstance(val, str):
         return toml_str(val)
     if isinstance(val, list):

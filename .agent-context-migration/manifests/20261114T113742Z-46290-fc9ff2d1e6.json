@@ -1,0 +1,145 @@
+{
+  "apply_safe": true,
+  "blockers": [],
+  "changes": [
+    {
+      "backup": null,
+      "backup_mode_sha256": null,
+      "backup_sha256": null,
+      "boundary": "/private/tmp/acb-bundle-replay.JAJBys/home",
+      "created": true,
+      "kind": "directory",
+      "path": "/private/tmp/acb-bundle-replay.JAJBys/home/.claude/skills/awesome-skill",
+      "post_mode_sha256": "ac0d2e3d12e90ac63442e53698be8da4a8ccffe536185a90e8d6730cee4deb4d",
+      "post_sha256": "0b152c760782e6ee30023bbacab05985ecff903126386fb5563ec80755252202"
+    },
+    {
+      "backup": "/Users/jack/Documents/projects/skills-repo/.agent-context-migration/backups/20261114T113742Z-46290-fc9ff2d1e6/0001-25588a69b82f",
+      "backup_mode_sha256": "ac0d2e3d12e90ac63442e53698be8da4a8ccffe536185a90e8d6730cee4deb4d",
+      "backup_sha256": "0b152c760782e6ee30023bbacab05985ecff903126386fb5563ec80755252202",
+      "boundary": "/private/tmp/acb-bundle-replay.JAJBys/home",
+      "created": false,
+      "kind": "directory",
+      "path": "/private/tmp/acb-bundle-replay.JAJBys/home/.cline/skills/awesome-skill",
+      "post_mode_sha256": "ac0d2e3d12e90ac63442e53698be8da4a8ccffe536185a90e8d6730cee4deb4d",
+      "post_sha256": "0b152c760782e6ee30023bbacab05985ecff903126386fb5563ec80755252202"
+    }
+  ],
+  "created_at": "2026-11-14T11:37:42.552027+00:00",
+  "include_lossy": false,
+  "items": [
+    {
+      "manual_actions": [],
+      "object_id": "0:skills",
+      "object_type": "skills",
+      "outcome": "applied",
+      "plan_index": 0,
+      "reason": "review before apply",
+      "source": {
+        "boundary": "/private/var/folders/01/0rp1lm5n6mn_p1zsnythhpt80000gp/T/acb-replay-stage-lon9v588/9a6c47de809ad2af/home",
+        "canonical_path": "~/.cline/skills",
+        "location_role": "canonical",
+        "object_type": "skills",
+        "path": "~/.cline/skills",
+        "policy": "validate-then-atomic-copy",
+        "precedence": 0,
+        "product": "cline",
+        "profile": "cli",
+        "resolved_path": "/private/var/folders/01/0rp1lm5n6mn_p1zsnythhpt80000gp/T/acb-replay-stage-lon9v588/9a6c47de809ad2af/home/.cline/skills/awesome-skill",
+        "scope": "user",
+        "source_format": "agent-skill",
+        "storage": "directory"
+      },
+      "status": "ready",
+      "target": {
+        "boundary": "/private/tmp/acb-bundle-replay.JAJBys/home",
+        "canonical_path": "~/.claude/skills",
+        "location_role": "canonical",
+        "object_type": "skills",
+        "path": "~/.claude/skills",
+        "policy": "validate-then-atomic-copy",
+        "precedence": 0,
+        "product": "claude",
+        "profile": "code-cli",
+        "resolved_path": "/private/tmp/acb-bundle-replay.JAJBys/home/.claude/skills/awesome-skill",
+        "scope": "user",
+        "source_format": "agent-skill",
+        "storage": "directory"
+      },
+      "target_group": "/private/tmp/acb-bundle-replay.JAJBys/home/.claude/skills/awesome-skill"
+    },
+    {
+      "manual_actions": [],
+      "object_id": "1:skills",
+      "object_type": "skills",
+      "outcome": "applied",
+      "plan_index": 1,
+      "reason": "review before apply",
+      "source": {
+        "boundary": "/private/var/folders/01/0rp1lm5n6mn_p1zsnythhpt80000gp/T/acb-replay-stage-lon9v588/9a6c47de809ad2af/home",
+        "canonical_path": "~/.cline/skills",
+        "location_role": "canonical",
+        "object_type": "skills",
+        "path": "~/.cline/skills",
+        "policy": "validate-then-atomic-copy",
+        "precedence": 0,
+        "product": "cline",
+        "profile": "cli",
+        "resolved_path": "/private/var/folders/01/0rp1lm5n6mn_p1zsnythhpt80000gp/T/acb-replay-stage-lon9v588/9a6c47de809ad2af/home/.cline/skills/awesome-skill",
+        "scope": "user",
+        "source_format": "agent-skill",
+        "storage": "directory"
+      },
+      "status": "ready",
+      "target": {
+        "boundary": "/private/tmp/acb-bundle-replay.JAJBys/home",
+        "canonical_path": "~/.cline/skills",
+        "location_role": "canonical",
+        "object_type": "skills",
+        "path": "~/.cline/skills",
+        "policy": "validate-then-atomic-copy",
+        "precedence": 0,
+        "product": "cline",
+        "profile": "cli",
+        "resolved_path": "/private/tmp/acb-bundle-replay.JAJBys/home/.cline/skills/awesome-skill",
+        "scope": "user",
+        "source_format": "agent-skill",
+        "storage": "directory"
+      },
+      "target_group": "/private/tmp/acb-bundle-replay.JAJBys/home/.cline/skills/awesome-skill"
+    }
+  ],
+  "loss_report": {
+    "items": [],
+    "lossy": false
+  },
+  "manifest_sha256": "8dcbe063367ec7f875f68aa4367b7ab39d3eb376e8828a00e610421080254111",
+  "operation_id": "20261114T113742Z-46290-fc9ff2d1e6",
+  "provenance": {
+    "adapter_versions": {
+      "apply-transaction": "2",
+      "cloud-rebuild": "1",
+      "git-preview": "2",
+      "instructions": "2",
+      "mcp-json": "1",
+      "mcp-json5": "manual-1",
+      "mcp-jsonc": "1",
+      "mcp-lua": "manual-1",
+      "mcp-toml": "manual-1",
+      "mcp-uuid-or-json": "manual-1",
+      "mcp-xml": "manual-1",
+      "mcp-yaml": "manual-1",
+      "skills": "1"
+    },
+    "bundle_id": "acb-20261114T113740Z",
+    "bundle_path": "/private/tmp/acb-bundle-replay.JAJBys/device.acb",
+    "plan_sha256": "d718de148cc3348123ab1bfd6776eca72a82a04ab31bbf378da3af36f9876dd9",
+    "registry_sha256": "75d7c704f896b081b9f09c9a47abf319270f8f9677848a83eedaa83f9877eef4"
+  },
+  "schema_version": 2,
+  "strict": false,
+  "summary": {
+    "applied": 2
+  },
+  "workspace": "/Users/jack/Documents/projects/skills-repo"
+}
