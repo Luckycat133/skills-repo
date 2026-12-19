@@ -1,8 +1,8 @@
-> **READY FOR OWNER PUBLISH — NOT POSTED AUTOMATICALLY**
+> **PUBLISHED LIVE ON X (`2026-12-19`, `@lucky_cat_233`)**
 >
-> - **Target channel**: X / Twitter developer thread (5 posts)
+> - **Live X Post URL**: https://x.com/lucky_cat_233/status/2134247225253613965
 > - **Verified Release**: https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5 (`66290f714dae67766bf13e8b6fb8efe0462c27d0`)
-> - **ClawHub**: https://clawhub.ai/Luckycat133/agent-skills-setup *(confirm async security scan promoted `0.11.5` to `latest` before posting)*
+> - **ClawHub (Verified Live `v0.11.5`)**: https://clawhub.ai/luckycat133/skills/agent-skills-setup
 > - **GitHub Discussion**: https://github.com/Luckycat133/skills-repo/discussions/50
 > - **Verified Assets**: `agent-skills-setup-0.11.5.zip` (`sha256:8500f915b37d56aac52ebb0f267c1ac2e921085cb6b19d74bcda841806226db4`), `skills-repo-v0.11.5-bundle.zip` (`sha256:f0e23c5e64934ed576fe0742f60a175320c37c685e84f95f92a846d75214e654`), `SHA256SUMS` (`sha256:3c4634d136cf24f8761d31d1920397fa46bd5ec950f72f17f984775190174bf8`)
 

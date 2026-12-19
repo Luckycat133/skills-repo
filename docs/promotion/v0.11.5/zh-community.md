@@ -1,8 +1,8 @@
-> **READY FOR OWNER PUBLISH — NOT POSTED AUTOMATICALLY**
+> **READY FOR OWNER PUBLISH — BLOCKED ON UNATTENDED RUN (`2026-12-19`: V2EX Cloudflare verification; Juejin/Zhihu login required)**
 >
-> - **目标渠道**：V2EX / 掘金 / 知乎（技术向开源发布帖）
+> - **目标渠道**：V2EX（Cloudflare 验证拦截）/ 掘金（未登录）/ 知乎（需短信/密码登录）
 > - **已发布版本**：https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5（不可变提交 `66290f714dae67766bf13e8b6fb8efe0462c27d0`）
-> - **ClawHub 页面**：https://clawhub.ai/Luckycat133/agent-skills-setup（发布前确认异步安全扫描已将 `0.11.5` 升为 `latest`）
+> - **ClawHub 页面（已验证上线 `v0.11.5`）**：https://clawhub.ai/luckycat133/skills/agent-skills-setup
 > - **GitHub 讨论帖**：https://github.com/Luckycat133/skills-repo/discussions/50
 > - **资产 SHA-256**：`agent-skills-setup-0.11.5.zip`（`sha256:8500f915b37d56aac52ebb0f267c1ac2e921085cb6b19d74bcda841806226db4`）、`skills-repo-v0.11.5-bundle.zip`（`sha256:f0e23c5e64934ed576fe0742f60a175320c37c685e84f95f92a846d75214e654`）、`SHA256SUMS`（`sha256:3c4634d136cf24f8761d31d1920397fa46bd5ec950f72f17f984775190174bf8`）
 
