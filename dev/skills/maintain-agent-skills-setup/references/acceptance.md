@@ -23,7 +23,12 @@ resolve; catalog Column 1 routes every canonical ID and alias; real-client statu
 never fabricated; the publishable archive contains only the explicit allowlist
 (`SKILL.md`, `references/`, `assets/`, `LICENSE`, and `scripts/migrate_context.py`),
 excludes `dev/`, `evals/`, `docs/` and `tests/`, builds reproducibly, and preserves
-an existing output. When recording size, report the byte length of the finished
-ZIP separately from the sum of its uncompressed member sizes. The packaging
-checks enforce which files ship and impose no fixed byte limit. Structural/script checks do not replace
+an existing output. For targeted local test runs use
+`PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -p 'test_<name>.py' -v`.
+For separately authorized GitHub Releases, build and double-verify all 3 deterministic
+assets (`agent-skills-setup-<ver>.zip`, `skills-repo-v<ver>-bundle.zip`, `SHA256SUMS`)
+with `python3 -B scripts/build_release_bundle.py --output-dir <new-empty-dir>`. When
+recording size, report the byte length of the finished ZIP separately from the sum of its
+uncompressed member sizes. The packaging checks enforce which files ship and impose no
+fixed byte limit. Structural/script checks do not replace
 [client-tests.md](client-tests.md).

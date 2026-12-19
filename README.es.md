@@ -54,15 +54,15 @@ agente anfitrión (por ejemplo `.claude/skills/agent-skills-setup`,
 `.cursor/skills/agent-skills-setup` o `.agents/skills/agent-skills-setup`). Las carpetas
 `dev/`, `evals/`, `docs/` y `tests/` son solo para el mantenimiento del repositorio.
 
-El siguiente ejemplo instala la versión estable verificada anterior (**`v0.11.1`**;
-consulta la página oficial de GitHub Releases para obtener la etiqueta y el SHA de
-commit más recientes, y comprueba siempre el SHA completo antes de copiar el Skill):
+El siguiente ejemplo instala la última versión estable publicada
+([**`v0.11.4`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)).
+Comprueba siempre el SHA completo contra el registro oficial de GitHub Releases antes de copiar el Skill:
 
 ```bash
-git clone --depth 1 --branch v0.11.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.1 &&
-  test "$(git -C /tmp/skills-repo-v0.11.1 rev-parse HEAD)" = "0d8449810fe0fd857598840258aecc73e7c604f6" &&
-  cp -R /tmp/skills-repo-v0.11.1/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.11.1
+git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.4 &&
+  test "$(git -C /tmp/skills-repo-v0.11.4 rev-parse HEAD)" = "c9e6bfd93f58baf9275afd354c3fe6d2ec482476" &&
+  cp -R /tmp/skills-repo-v0.11.4/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.11.4
 ```
 
 Sustituye `.agents/skills/agent-skills-setup` por la ruta de Skills de tu cliente (por
@@ -100,8 +100,9 @@ todas las opciones y los códigos de salida `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Versión de origen**: `0.11.4`. Comprueba la etiqueta, el SHA de commit y `SHA256SUMS`
-  en la página oficial de GitHub Releases antes de instalar.
+- **Versión de origen**: `0.11.4` ([GitHub Release `v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4),
+  commit `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`). Comprueba la etiqueta, el SHA de
+  commit y `SHA256SUMS` en GitHub Releases antes de instalar.
 - **Novedades de `0.11.4` frente a `v0.11.1`**: 40 perfiles declarativos integrados, 90
   guías independientes por producto (+ 25 subarchivos por categoría), equivalencia
   bidireccional/triple `Antigravity <-> Claude Code <-> Codex`, verificación de ACL

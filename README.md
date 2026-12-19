@@ -52,15 +52,15 @@ directory (for example `.claude/skills/agent-skills-setup`,
 `.cursor/skills/agent-skills-setup`, or `.agents/skills/agent-skills-setup`). Repository
 directories `dev/`, `evals/`, `docs/`, and `tests/` stay repository-only.
 
-The pinned example below installs prior reviewed release **`v0.11.1`** (check the
-official GitHub Releases page for the latest release tag and commit SHA, and always
-verify the full commit SHA before copying the Skill):
+The example below installs the latest published stable release
+([**`v0.11.4`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)). Always
+verify the full commit SHA against the official GitHub Releases record before copying the Skill:
 
 ```bash
-git clone --depth 1 --branch v0.11.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.1 &&
-  test "$(git -C /tmp/skills-repo-v0.11.1 rev-parse HEAD)" = "0d8449810fe0fd857598840258aecc73e7c604f6" &&
-  cp -R /tmp/skills-repo-v0.11.1/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.11.1
+git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.4 &&
+  test "$(git -C /tmp/skills-repo-v0.11.4 rev-parse HEAD)" = "c9e6bfd93f58baf9275afd354c3fe6d2ec482476" &&
+  cp -R /tmp/skills-repo-v0.11.4/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.11.4
 ```
 
 Replace `.agents/skills/agent-skills-setup` with your client's Skills directory (such as
@@ -98,8 +98,9 @@ syntax and exit codes `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Source version**: `0.11.4`. Verify the release tag, commit SHA, and `SHA256SUMS` on
-  GitHub Releases before installing.
+- **Source version**: `0.11.4` ([GitHub Release `v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4),
+  commit `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`). Verify the tag, commit SHA, and
+  `SHA256SUMS` on GitHub Releases before installing.
 - **What `0.11.4` adds over `v0.11.1`**: 40 built-in declarative profiles, 90 standalone
   per-product references (+ 25 category sub-files), 3-way `Antigravity <-> Claude Code <-> Codex`
   equivalence, Windows private ACL verification, atomic config/backup writes, preservation

@@ -142,6 +142,39 @@ class SkillContract(unittest.TestCase):
                 f"{doc_rel} does not reference current candidate version {version}",
             )
 
+    def test_pinned_install_release_tag_and_sha_match_across_readmes_and_llms(self) -> None:
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        tag_matches = re.findall(r"--branch (v0\.\d+\.\d+)\b", readme)
+        sha_matches = re.findall(r'rev-parse HEAD\)" = "([0-9a-f]{40})"', readme)
+        self.assertEqual(len(tag_matches), 1, f"Expected one pinned release tag in README.md: {tag_matches}")
+        self.assertEqual(len(sha_matches), 1, f"Expected one pinned release SHA in README.md: {sha_matches}")
+        pinned_tag, pinned_sha = tag_matches[0], sha_matches[0]
+
+        for doc_rel in ("README.zh-CN.md", "README.ja-JP.md", "README.es.md", "llms-full.txt"):
+            text = (ROOT / doc_rel).read_text(encoding="utf-8")
+            self.assertEqual(
+                re.findall(r"--branch (v0\.\d+\.\d+)\b", text), [pinned_tag],
+                f"{doc_rel} pinned tag drifts from README.md ({pinned_tag})",
+            )
+            self.assertEqual(
+                re.findall(r'rev-parse HEAD\)" = "([0-9a-f]{40})"', text), [pinned_sha],
+                f"{doc_rel} pinned SHA drifts from README.md ({pinned_sha})",
+            )
+
+        llms = (ROOT / "llms.txt").read_text(encoding="utf-8")
+        self.assertIn(pinned_tag, llms)
+        self.assertIn(pinned_sha, llms)
+
+        promo_dir = ROOT / "docs" / "promotion" / pinned_tag
+        if promo_dir.is_dir():
+            placeholders = ("<RELEASE_SHA>", "<SKILL_ZIP_SHA256>", "<BUNDLE_ZIP_SHA256>", "<ARCHIVE_SHA256>", "<RELEASE_URL>", "<PLACEHOLDER>")
+            for promo_file in sorted(promo_dir.glob("*.md")):
+                text = promo_file.read_text(encoding="utf-8")
+                if "DRAFT — DO NOT PUBLISH" in text:
+                    continue
+                for token in placeholders:
+                    self.assertNotIn(token, text, f"Unfilled placeholder {token} in {promo_file.relative_to(ROOT)}")
+
     def test_publication_excludes_development_and_preserves_script_exec_bit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "skill.zip"
@@ -189,6 +222,31 @@ class SkillContract(unittest.TestCase):
                 self.assertTrue(changed)
                 self.assertEqual(stopped.exception.code, 1)
                 self.assertFalse(out.exists())
+
+    def test_opened_source_stamp_handles_windows_crt_fstat_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sample = Path(tmp) / "sample.md"
+            sample.write_bytes(b"hello world\n")
+            real_stat = sample.stat()
+            expected_stamp = package._source_stamp(real_stat)
+
+            # Simulate Windows CRT _fstat64: st_ino=0, drive-index st_dev, truncated timestamps.
+            fake_crt_ok = os.stat_result((
+                real_stat.st_mode, 0, 2, 1, 0, 0, real_stat.st_size, 0, 0, 0,
+            ))
+            fake_crt_mutated_size = os.stat_result((
+                real_stat.st_mode, 0, 2, 1, 0, 0, real_stat.st_size + 5, 0, 0, 0,
+            ))
+
+            with mock.patch.object(package.os, "name", "nt"):
+                with mock.patch.object(package.os, "fstat", return_value=fake_crt_ok):
+                    self.assertEqual(package._opened_source_stamp(sample, 0), expected_stamp)
+                with mock.patch.object(package.os, "fstat", return_value=fake_crt_mutated_size):
+                    self.assertNotEqual(package._opened_source_stamp(sample, 0), expected_stamp)
+                sample.write_bytes(b"hello world!\n")
+                os.utime(sample, ns=(real_stat.st_atime_ns, real_stat.st_mtime_ns + 2_000_000_000))
+                with mock.patch.object(package.os, "fstat", return_value=fake_crt_ok):
+                    self.assertNotEqual(package._opened_source_stamp(sample, 0), expected_stamp)
 
     def test_package_paths_reject_aliases_even_on_case_sensitive_hosts(self) -> None:
         for paths in (

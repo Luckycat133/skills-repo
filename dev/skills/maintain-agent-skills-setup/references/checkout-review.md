@@ -42,9 +42,13 @@ old evidence dates or importing old policies as permission to write.
 
 1. Record `git rev-parse HEAD`, `git status --short`, loaded Skill digest/version,
    Python version and exact command in a private or redacted run report.
-2. Run `bash validate-all.sh` in the actual checkout. Capture exit code and counts.
+2. Run `bash validate-all.sh` in the actual checkout (or
+   `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -p 'test_<name>.py' -v`
+   for targeted runs without writing `__pycache__`). Capture exit code and counts.
 3. Verify packaging admits only allowlisted guidance and the single approved helper,
-   not the retired migrator or historical Registry.
+   not the retired migrator or historical Registry (`scripts/package_skill.py` for the
+   installable Skill ZIP, or `scripts/build_release_bundle.py` for the full 3-asset
+   double-verified release bundle).
 4. Execute `evals/workflow-cases.json` with a real host agent in isolated fixtures,
    alongside affected cases in the existing eval files. Do not give the agent the
    expected rubric. Review its file edits and tool trace, not only its final claim.

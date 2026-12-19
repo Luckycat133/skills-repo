@@ -44,15 +44,14 @@ MCP サーバー定義、プロンプト、スラッシュコマンド、ワー�
 `.cursor/skills/agent-skills-setup`、`.agents/skills/agent-skills-setup`）へ **`skills/agent-skills-setup/` のみ**
 を配置してください。`dev/`、`evals/`、`docs/`、`tests/` はリポジトリ管理専用です。
 
-以下は検証済みの従来安定版（**`v0.11.1`**）をインストールするピン留め例です（最新の
-リリースタグとコミット SHA は公式 GitHub Releases ページで確認し、配置前に必ず完全な
-コミット SHA を照合してください）：
+以下は最新の公開済み安定版（[**`v0.11.4`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)）を
+インストールする例です。配置前に必ず公式 GitHub Releases 記録と完全なコミット SHA を照合してください：
 
 ```bash
-git clone --depth 1 --branch v0.11.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.1 &&
-  test "$(git -C /tmp/skills-repo-v0.11.1 rev-parse HEAD)" = "0d8449810fe0fd857598840258aecc73e7c604f6" &&
-  cp -R /tmp/skills-repo-v0.11.1/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.11.1
+git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.4 &&
+  test "$(git -C /tmp/skills-repo-v0.11.4 rev-parse HEAD)" = "c9e6bfd93f58baf9275afd354c3fe6d2ec482476" &&
+  cp -R /tmp/skills-repo-v0.11.4/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.11.4
 ```
 
 配置先はご利用のクライアントに合わせて変更してください（例: `~/.claude/skills/agent-skills-setup`、
@@ -89,7 +88,8 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **ソースバージョン**: `0.11.4`。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
+- **ソースバージョン**: `0.11.4`（[GitHub Release `v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)、
+  コミット `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
 - **`0.11.4` の主な改善点（`v0.11.1` 以降）**: 40 の組み込み宣言型プロファイル、90 の独立製品ガイド（+ 25 の
   カテゴリ別サブファイル）、`Antigravity <-> Claude Code <-> Codex` の 3 方向等価移行、Windows プライベート
   ACL 検証、設定・バックアップの原子的書き込み、正規化名が重複する別個のネイティブルール保持、ポータブルな

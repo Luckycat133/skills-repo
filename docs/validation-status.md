@@ -73,3 +73,18 @@ This records local offline verification of `0.11.4`; it is **not** a native IDE/
 | Live host-agent behavior evals (`evals/cases.json` 15, `evals/catalog-cases.json` 21, `evals/workflow-cases.json` 10) | NOT RUN | All 46 cases remain `behavior-not-run` / `not-run` (only deterministic script-fixture subsets are exercised in `tests/test_e2e_workflows.py`) |
 | Native IDE/GUI discovery & activation (`evals/client-matrix.json`, 90 rows) | NOT RUN | All 90 entries remain `not-run` |
 | Native Windows, WSL, remote hosts & marketplace publication | NOT RUN | No live Windows/WSL execution or external publication performed |
+
+## v0.11.4 Cross-OS CI & Local CLI Probe Snapshot (2026-12-19)
+
+Published release tag: `v0.11.4` (`c9e6bfd93f58baf9275afd354c3fe6d2ec482476`, squash-merged via PR `#46` from verified head `747e5cc`).
+
+| Check | Status | Evidence / Scope |
+| --- | --- | --- |
+| GitHub Actions 5-job OS/Python CI matrix (`Validate skills` on PR `#46` @ `747e5cc`) | PASS (13/13 checks incl. CodeQL) | `Validate (ubuntu-latest)` (`3.12`), `Validate (macos-26)` (`3.12`), `Validate (windows-latest)` (`3.12`), `Validate python matrix (py3.11)`, `Validate python matrix (py3.13)` + `CodeQL / Analyze (actions, python)` all green (`184` offline checks at release tag; `191` offline checks on Cycle 2 branch including `scripts/build_release_bundle.py`, Windows stamp regression, and pinned-SHA parity tests) |
+| GitHub Release `v0.11.4` deterministic 3-asset double-build | PASS | `agent-skills-setup-0.11.4.zip` (`d21a36a9b5062ad3b245830da22c07ea540f82e47c6caf2ce8a1e9b3d6f13b8d`), `skills-repo-v0.11.4-bundle.zip` (`b91227f2ab921726978e402838816dfce2087c0ae2dfc44e7b24ec2e99e935f4`), `SHA256SUMS` (`17af5c0dd20f956c3653cf3a5e5d687c0c3e7a330734327716ba54dc737bc2c1`) matched byte-for-byte across two isolated builds |
+| Safe offline CLI probe — `claude-code` (`claude 2.1.346`, macOS arm64) | PARTIAL DISCOVERY PASS (project `.mcp.json` only) | In an isolated empty `HOME` / `CLAUDE_CONFIG_DIR` / untrusted temp workspace, `migrate_context.py` migrated `.cursor/mcp.json` -> `.mcp.json` and `claude mcp list` exited `0`, natively discovering `offline-probe: /usr/bin/false --inert - ⏸ Pending approval` without connecting or executing. Full 11-category / 7-check live activation remains `NOT RUN` |
+| Safe offline CLI probe — `trae-cn` (`1.107.1` / `Trae CN 3.4.25`, macOS arm64) | CLI LAUNCHER ONLY (native discovery `NOT RUN`) | `trae-cn --help` exposes VS Code GUI launcher flags (`--diff`, `--merge`, `--user-data-dir`, `--profile`) with no headless skill/rule/MCP inspector; full discovery requires live GUI launch |
+| Official `skills-ref` validator | NOT RUN | Not installed locally or in CI |
+| Live host-agent behavior evals (`evals/cases.json` 15, `evals/catalog-cases.json` 21, `evals/workflow-cases.json` 10) | NOT RUN | All 46 cases remain `behavior-not-run` / `not-run` |
+| Full native IDE/GUI acceptance queue (`evals/client-matrix.json`, 90 rows) | NOT RUN | All 90 rows remain `not-run` until full 11-category / 7-check evidence is recorded |
+| Native WSL/remote & external marketplace uploads | NOT RUN | Not executed |

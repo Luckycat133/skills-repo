@@ -1,7 +1,8 @@
-> **DRAFT — DO NOT PUBLISH WITHOUT OWNER APPROVAL**
+> **READY FOR OWNER PUBLISH — NOT POSTED AUTOMATICALLY**
 >
-> Target channels: Hacker News (`Show HN`) and Reddit (`r/ClaudeAI`, `r/cursor`, `r/ChatGPTCoding`).
-> Only publish after Gate C (`v0.11.4` GitHub Release is live) and fill `<RELEASE_URL>` / `<RELEASE_SHA>`.
+> - **Target channels**: Hacker News (`Show HN`) and Reddit (`r/ClaudeAI`, `r/cursor`, `r/ChatGPTCoding`)
+> - **Verified Release**: https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4 (`c9e6bfd93f58baf9275afd354c3fe6d2ec482476`)
+> - **Verified Assets**: `agent-skills-setup-0.11.4.zip` (`sha256:d21a36a9b5062ad3b245830da22c07ea540f82e47c6caf2ce8a1e9b3d6f13b8d`), `skills-repo-v0.11.4-bundle.zip` (`sha256:b91227f2ab921726978e402838816dfce2087c0ae2dfc44e7b24ec2e99e935f4`), `SHA256SUMS` (`sha256:17af5c0dd20f956c3653cf3a5e5d687c0c3e7a330734327716ba54dc737bc2c1`)
 
 # Hacker News & Reddit Technical Post Drafts (`v0.11.4`)
 
@@ -25,9 +26,9 @@ Design choices:
 - **Coverage**: 40 built-in declarative profiles (`inspect --list-profiles`), 90 standalone per-product references in `references/products/`, plus 3 generic primitives (`sync-skills`, `patch-mcp`, `copy-files`).
 
 What is *not* claimed (important):
-- Built-in profiles and documented product references are **not** live native GUI IDE runtime certification. Our automated test suite covers contract, torture, canary zero-leak, end-to-end CLI workflows, and reproducible packaging across Linux/macOS/Windows, while the 90-entry live native GUI acceptance queue (`evals/client-matrix.json`) is explicitly tracked as `not-run` in `docs/validation-status.md`.
+- Built-in profiles and documented product references are **not** live native GUI IDE runtime certification. Our automated test suite (184 tests across Ubuntu, macOS-26, and Windows on Python 3.11–3.13 + CodeQL) covers contract, torture, canary zero-leak, end-to-end CLI workflows, and reproducible packaging, while the 90-entry live native GUI acceptance queue (`evals/client-matrix.json`) is explicitly tracked as `not-run` in `docs/validation-status.md`.
 
-Repo & verified-SHA install (`v0.11.4`, commit `<RELEASE_SHA>`): <RELEASE_URL>
+Release & verified-SHA install (`v0.11.4`, immutable commit `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`, with `SHA256SUMS`): https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4
 
 Curious which cross-IDE pairs or edge cases (glob rule precedence, MCP `cwd`/env syntax, Windows ACLs) bite you most in practice.
 
@@ -55,8 +56,8 @@ We just released `v0.11.4` of `agent-skills-setup` (MIT, zero external dependenc
 
 **Honest status**:
 - Includes 40 built-in declarative profiles, 90 standalone per-product references, and 3 generic commands (`sync-skills`, `patch-mcp`, `copy-files`).
-- Deterministic contract, torture, canary zero-leak, E2E CLI, and packaging tests are automated; live GUI-IDE runtime tests in `evals/client-matrix.json` are still `not-run` and tracked openly in `docs/validation-status.md`.
+- Deterministic contract, torture, canary zero-leak, E2E CLI, and reproducible packaging tests passed on Ubuntu, macOS, and Windows CI (`184` tests + CodeQL); live GUI-IDE runtime tests in `evals/client-matrix.json` are still `not-run` and tracked openly in `docs/validation-status.md`.
 
-GitHub Release (pinned commit `<RELEASE_SHA>`): <RELEASE_URL>
+GitHub Release (pinned commit `c9e6bfd93f58baf9275afd354c3fe6d2ec482476` + `SHA256SUMS`): https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4
 
 Feedback welcome — especially which IDE pair (`A -> B`) you'd like tested on real desktop builds first!
