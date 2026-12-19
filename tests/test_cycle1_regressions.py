@@ -248,9 +248,9 @@ class Cycle1RegressionTests(WorkspaceTestCase):
         self.assertNotIn(canary, imp.stdout + imp.stderr)
         payload = json.loads(imp.stdout)
         action = payload["actions"][0]
-        self.assertEqual(action["outcome"], "migrated")
-        self.assertIn("Preserved conflicting target keys:", action.get("note", ""))
-        self.assertIn("themeMode", action.get("note", ""))
+        self.assertEqual(action["outcome"], "conflict")
+        self.assertIn("themeMode", action.get("reason", ""))
+        self.assertIn("Added nonconflicting settings", action.get("note", ""))
         final_doc = json.loads(dst_cfg.read_text(encoding="utf-8"))
         self.assertEqual(final_doc["userSettings"]["themeMode"], "light")
         self.assertEqual(final_doc["userSettings"]["newOption"], "enabled")
@@ -336,6 +336,82 @@ class Cycle1RegressionTests(WorkspaceTestCase):
         self.assertEqual(synced["conflicts"][0]["reason"], "conflicting_skill_variants_across_scopes")
         self.assertFalse((dst_skills / "shared-sk").exists())
         self.assertTrue((dst_skills / "unique-sk/SKILL.md").is_file())
+
+    def test_import_device_categories_filter_and_validation(self) -> None:
+        canary = "sk-ant-IMPORT-CAT-CANARY-90210"
+        self.write("CLAUDE.md", "Project instruction.\n")
+        self.write(".claude/skills/helper/SKILL.md", "---\nname: helper\ndescription: Helper\n---\nBody.\n")
+        self.write(".mcp.json", {"mcpServers": {"demo": {"command": "node", "args": ["srv.mjs"]}}})
+        self.write(".env", f"ANTHROPIC_API_KEY={canary}\nMODE=offline\n")
+
+        bundle = self.root / "cat-bundle"
+        exp = run_raw(
+            "export-device", "--output", str(bundle), "--profiles", "claude-code",
+            "--scope", "project", "--workspace", str(self.ws), "--home", str(self.home),
+            env=self.env,
+        )
+        self.assertEqual(exp.returncode, 0, exp.stderr)
+        self.assertNotIn(canary, exp.stdout + exp.stderr)
+
+        # Validation: empty CSV and unknown category exit 2 without writing
+        bad_ws = self.root / "bad_cat_ws"
+        bad_ws.mkdir()
+        self.assertEqual(
+            self.run_cli("import-device", "--input", str(bundle), "--target", "same", "--categories", " , ", workspace=bad_ws, code=2)["error"],
+            "invalid_categories",
+        )
+        self.assertEqual(
+            self.run_cli("import-device", "--input", str(bundle), "--target", "same", "--categories", "bogus", workspace=bad_ws, code=2)["error"],
+            "unknown_category",
+        )
+        self.assertEqual(list(bad_ws.iterdir()), [])
+
+        # Selective restore: skills,mcp only
+        sel_ws = self.root / "sel_cat_ws"
+        sel_ws.mkdir()
+        sel = run_raw(
+            "import-device", "--input", str(bundle), "--target", "same",
+            "--categories", "skills,mcp", "--workspace", str(sel_ws), "--home", str(self.home),
+            env=self.env,
+        )
+        self.assertEqual(sel.returncode, 0, sel.stderr)
+        self.assertNotIn(canary, sel.stdout + sel.stderr)
+        self.assertTrue((sel_ws / ".claude/skills/helper/SKILL.md").is_file())
+        self.assertTrue((sel_ws / ".mcp.json").is_file())
+        self.assertFalse((sel_ws / "CLAUDE.md").exists())
+        self.assertFalse((sel_ws / ".env").exists())
+
+        # Selective restore: env_secrets only (0600, zero canary leak)
+        env_ws = self.root / "env_cat_ws"
+        env_ws.mkdir()
+        env_res = run_raw(
+            "import-device", "--input", str(bundle), "--target", "same",
+            "--categories", "env_secrets", "--workspace", str(env_ws), "--home", str(self.home),
+            env=self.env,
+        )
+        self.assertEqual(env_res.returncode, 0, env_res.stderr)
+        self.assertNotIn(canary, env_res.stdout + env_res.stderr)
+        self.assertTrue((env_ws / ".env").is_file())
+        self.assertIn(canary, (env_ws / ".env").read_text(encoding="utf-8"))
+        if os.name != "nt":
+            self.assertEqual(os.stat(env_ws / ".env").st_mode & 0o777, 0o600)
+        self.assertFalse((env_ws / "CLAUDE.md").exists())
+        self.assertFalse((env_ws / ".mcp.json").exists())
+
+        # Default (all) restores all 4 categories cleanly
+        all_ws = self.root / "all_cat_ws"
+        all_ws.mkdir()
+        all_res = run_raw(
+            "import-device", "--input", str(bundle), "--target", "same",
+            "--workspace", str(all_ws), "--home", str(self.home),
+            env=self.env,
+        )
+        self.assertEqual(all_res.returncode, 0, all_res.stderr)
+        self.assertNotIn(canary, all_res.stdout + all_res.stderr)
+        self.assertTrue((all_ws / "CLAUDE.md").is_file())
+        self.assertTrue((all_ws / ".claude/skills/helper/SKILL.md").is_file())
+        self.assertTrue((all_ws / ".mcp.json").is_file())
+        self.assertTrue((all_ws / ".env").is_file())
 
 
 if __name__ == "__main__":

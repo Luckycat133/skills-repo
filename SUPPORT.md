@@ -7,8 +7,8 @@ example. Never paste API keys, `.env` values, raw configuration files, or sessio
 public issues are not automatically sanitized.
 
 This is an agent-guidance Skill with a local stdlib helper (`scripts/migrate_context.py`),
-not a hosted migration service. Marketplace copies may differ from this unreleased
-branch; include where the Skill was installed.
+not a hosted migration service. Marketplace or local copies may differ from the latest
+tagged release; include where the Skill was installed and its commit SHA or version.
 
 Voluntary funding links are configured separately in `.github/FUNDING.yml`.
 No payment, star, account registration, or external upload is needed for migration.

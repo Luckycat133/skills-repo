@@ -43,7 +43,7 @@ python3 "<SKILL_DIR>/scripts/migrate_context.py" import-device \
   --input ~/context-transfer --target claude-code,codex --workspace .
 ```
 
-- **Strict scoping & zero stray directories**: Use `--profiles` to restore only the requested IDEs when the bundle holds multiple profiles. Neither `migrate` nor `import-device` creates `.migration-review/` or `~/.agent-skills-setup-backups/` — overwrite backups are written only when `--backup-dir <dir>` is explicitly supplied, and unactivated hooks, sidecars, or incompatible items are returned cleanly as structured `agent_handoff` entries in stdout JSON (pass `--activate-hooks` when you want compatible hooks/sidecars restored live).
+- **Strict scoping & zero stray directories**: Use `--profiles` and `--categories` (e.g., `--categories skills,mcp`) to restore only the requested IDEs and context types when the bundle holds multiple profiles or categories. Neither `migrate` nor `import-device` creates `.migration-review/` or `~/.agent-skills-setup-backups/` — overwrite backups are written only when `--backup-dir <dir>` is explicitly supplied, and unactivated hooks, sidecars, or incompatible items are returned cleanly as structured `agent_handoff` entries in stdout JSON (pass `--activate-hooks` when you want compatible hooks/sidecars restored live).
 - Merges root instructions idempotently and merges MCP per server name without clobbering unrelated settings on the new computer, isolating divergent items as `conflict`.
 - Report restored paths, conflicts, `agent_handoff` items, unverified live connections, and re-authentication steps honestly; do not claim "fully restored" when OAuth or runtime checks remain.
 

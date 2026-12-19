@@ -4,7 +4,7 @@
 
 - **Repository**: https://github.com/Luckycat133/skills-repo
 - **Author**: Luckycat133
-- **Source version**: 0.11.4 (published tag [`v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4), immutable commit `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`; native client runtime matrix `not-run`)
+- **Source version**: 0.11.5 (verified published release example [`v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4), immutable commit `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`; check GitHub Releases for the latest tag and `SHA256SUMS`; native client runtime matrix `not-run`)
 - **License**: MIT
 - **Runtime Requirement**: Python 3.11+ standard library only (zero external packages; PEP 723 metadata)
 
@@ -30,7 +30,7 @@ All operations run via `python3 "<SKILL_DIR>/scripts/migrate_context.py" <subcom
 | `inspect` | Bounded discovery of profiles, objects, secret fingerprints, exclusions | `--list-profiles`, `--workspace`, `--profiles`, `--summary` |
 | `migrate` | Migrate context & out-of-band secrets between built-in profiles | `--source`, `--target`, `--scope`, `--dry-run`, `--redact-secrets`, `--activate-hooks`, `--backup-dir`, `--strict-conflicts` |
 | `export-device` | Export private plain-folder bundle + SHA-256 manifest + redacted `MIGRATION.md` | `--profiles`, `--scope`, `--output`, `--redact-secrets`, `--dry-run` |
-| `import-device` | Verify SHA-256 checksums and restore or cross-migrate a transfer bundle | `--input`, `--target same\|<profiles>`, `--profiles`, `--activate-hooks`, `--backup-dir`, `--dry-run` |
+| `import-device` | Verify SHA-256 checksums and restore or cross-migrate a transfer bundle | `--input`, `--target same\|<profiles>`, `--profiles`, `--categories`, `--activate-hooks`, `--backup-dir`, `--dry-run` |
 | `patch-mcp` | Out-of-band MCP server + secret patcher for any JSON/JSONC/TOML map | `--src-file`, `--src-key-path`, `--dst-file`, `--dst-key-path`, `--servers`, `--redact-secrets`, `--dry-run` |
 | `sync-skills` | Full-copy `SKILL.md` directories from any profile or folder | `--src-profile` or `--src-dir`, `--dst-dir`, `--skills`, `--dry-run` |
 | `copy-files` | Generic out-of-band full-copy primitive (never symlinks) | `--src`, `--dst`, `--dry-run` |
@@ -44,7 +44,7 @@ All operations run via `python3 "<SKILL_DIR>/scripts/migrate_context.py" <subcom
 
 ## 3. Installation & Usage
 
-Install the latest reviewed stable release ([`v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)) after verifying its immutable commit SHA against the official GitHub Releases record:
+Install a verified stable release after checking its immutable commit SHA against the official GitHub Releases record (pinned example using [`v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4); on Windows, download `agent-skills-setup-<ver>.zip` + `SHA256SUMS` from GitHub Releases and verify with `Get-FileHash -Algorithm SHA256`):
 
 ```bash
 git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.4 &&
@@ -70,7 +70,14 @@ git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.
 3. **How are hooks and non-portable state handled?**
    Hooks, sidecars, and command policies remain inactive and are reported as structured `agent_handoff` items in `stdout` JSON unless `--activate-hooks` is explicitly approved. Chat histories, transcripts, SQLite/LevelDB databases, vector indexes, caches, OAuth cookies, approval/trust grants, and broken symlinks are always excluded.
 4. **How are device transfers protected against partial writes or name collisions?**
-   In `0.11.4`, distinct native rules of the same scope and activation type whose names normalize to the same ID are preserved, instruction payloads use portable filenames while keeping logical source paths, and `export-device` exposes the destination transfer directory only after all files and the SHA-256 manifest are written cleanly.
+   Distinct native rules of the same scope and activation type whose names normalize to the same ID are preserved, instruction payloads use portable filenames while keeping logical source paths, and `export-device` exposes the destination transfer directory only after all files and the SHA-256 manifest are written cleanly.
+5. **Common Safety Refusals & Quick Fixes**:
+   - **Git-tracked secret refusal (exit `2`)**: Pass `--redact-secrets`, target `--scope user`, or `git rm --cached` + `.gitignore` (`--allow-git-tracked-secrets` only when intentional).
+   - **Windows `unsafe_windows_acl` (exit `2`)**: Use a private user directory or restrict ACLs (`icacls <dir> /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F"`).
+   - **Hooks returned in `agent_handoff`**: Review source hooks first, then pass `--activate-hooks` for compatible targets.
+   - **Python `< 3.11` (e.g., macOS system `/usr/bin/python3` 3.9)**: Run with `uv run --python 3.12 python ...` or Homebrew `python@3.12`.
+   - **Selective device restore**: Pass `--categories skills,mcp` (or other supported categories) to `import-device`.
+   - **Mixed-key JSON/TOML settings conflicts (`0.11.5`)**: Non-conflicting keys are added while conflicting keys stay untouched and report `outcome="conflict"` (exit `3` under `--strict-conflicts`) consistently across preview, apply, and repeat runs.
 
 ---
 

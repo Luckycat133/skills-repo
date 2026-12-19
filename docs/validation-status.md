@@ -2,7 +2,7 @@
 
 Research date: 2026-11-07. Agent-first baseline:
 `2a65abed5cd0e80aeca2413dd1d183c01deabf42`.
-Current source version: `0.11.4`. The checks below are historical evidence snapshots, not a validation run for this version or a native-client certification.
+Current source version: `0.11.5`. The checks below are historical evidence snapshots, not a validation run for this version or a native-client certification.
 
 | Level | Status |
 | --- | --- |
@@ -88,3 +88,18 @@ Published release tag: `v0.11.4` (`c9e6bfd93f58baf9275afd354c3fe6d2ec482476`, sq
 | Live host-agent behavior evals (`evals/cases.json` 15, `evals/catalog-cases.json` 21, `evals/workflow-cases.json` 10) | NOT RUN | All 46 cases remain `behavior-not-run` / `not-run` |
 | Full native IDE/GUI acceptance queue (`evals/client-matrix.json`, 90 rows) | NOT RUN | All 90 rows remain `not-run` until full 11-category / 7-check evidence is recorded |
 | Native WSL/remote & external marketplace uploads | NOT RUN | Not executed |
+
+## 0.11.5 local verification snapshot (2026-12-19)
+
+Branch: `dev/2026-12-19-cycle3` (based on `origin/main` `4b2408d775e07b234c75f397c9de920ecc8308f8`).
+Host: macOS (`Darwin 27.3.0 arm64`), Python `3.12.15` (via `validate-all.sh`).
+This records local offline verification of `0.11.5`; it is **not** a native IDE/GUI certification or cross-OS CI pass on the `0.11.5` commit head.
+
+| Check | Status | Evidence / Scope |
+| --- | --- | --- |
+| `bash validate-all.sh` (unittest + CLI `--help` + `package_skill.py`) | PASS (local macOS) | Exit `0`; 199 offline unittest checks (`0` failures, `0` errors, `1` expected APFS case-insensitivity skip) covering mixed-key JSON/TOML settings `--strict-conflicts`, `import-device --categories`, `--allow-broaden-scope`, `patch-mcp --dst-format`, manifest tamper matrix, `BackupManager` guards, and `scripts/build_release_bundle.py` |
+| Deterministic 3-asset double-build smoke (`scripts/build_release_bundle.py`) | PASS (local macOS) | `reproducible_double_build: true`; `agent-skills-setup-0.11.5.zip` (`168,706` bytes, `129` Skill files, `0755` script mode, SHA-256 `8500f915b37d56aac52ebb0f267c1ac2e921085cb6b19d74bcda841806226db4`, zero credential markers) |
+| GitHub Actions 5-job OS/Python CI matrix (`0.11.5` PR head) | NOT RUN | Awaits push/PR trigger on exact `0.11.5` commit head |
+| Official `skills-ref` validator | NOT RUN | Not installed locally or in CI |
+| Live host-agent behavior evals (`46` cases) & native IDE/GUI queue (`evals/client-matrix.json`, `90` rows) | NOT RUN | All `46` eval cases and `90` matrix rows remain `not-run` |
+| Native Windows/WSL live runs & external marketplace uploads | NOT RUN | Not executed |

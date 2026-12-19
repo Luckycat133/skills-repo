@@ -42,8 +42,9 @@
 `.agents/skills/agent-skills-setup`）。仓库中的 `dev/`、`evals/`、`docs/` 与 `tests/`
 仅用于维护，不面向终端用户分发。
 
-以下示例安装最新已发布的稳定版本（[**`v0.11.4`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)）。
-复制前请务必核对官方 GitHub Releases 记录中的完整提交 SHA：
+以下示例安装已核验的稳定版本（[**`v0.11.4`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)；
+请在 [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases) 查看最新标签与提交 SHA，
+复制前务必核对完整提交 SHA）：
 
 ```bash
 git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.4 &&
@@ -51,6 +52,10 @@ git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.
   cp -R /tmp/skills-repo-v0.11.4/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
   rm -rf /tmp/skills-repo-v0.11.4
 ```
+
+**Windows / Release ZIP 方式**：从 [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases)
+下载 `agent-skills-setup-<ver>.zip` 与 `SHA256SUMS`，用 PowerShell `Get-FileHash -Algorithm SHA256`
+或 `sha256sum -c` 校验摘要后，将 `agent-skills-setup/` 解压到对应客户端的 Skills 目录。
 
 按实际工具将 `.agents/skills/agent-skills-setup` 替换为对应目录（如 `~/.claude/skills/agent-skills-setup`
 或 `.cursor/skills/agent-skills-setup`）。
@@ -75,10 +80,21 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cu
 python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cursor --target vscode --workspace . --redact-secrets --dry-run
 python3 skills/agent-skills-setup/scripts/migrate_context.py export-device --profiles antigravity,claude-code,codex --output ~/context-transfer
 python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same
+python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same --categories skills,mcp --dry-run
 ```
 
 对于 40 个内置档案之外的客户端，可直接组合 3 个通用原语：`sync-skills`、`patch-mcp` 与 `copy-files`
 （运行 `migrate_context.py --help` 查看完整参数及退出码 `0`/`2`/`3`）。
+
+## 常见问题与安全拦截排查
+
+| 现象 / 退出码 | 原因与安全处理方式 |
+| --- | --- |
+| 退出码 `2`：Git 已追踪文件密钥拦截 | 目标文件受 Git 追踪。可传 `--redact-secrets` 脱敏、改用 `--scope user`，或 `git rm --cached` + 加入 `.gitignore`（仅确认安全时传 `--allow-git-tracked-secrets`）。 |
+| 退出码 `2`：`unsafe_windows_acl` | Windows 目标目录或文件存在非所有者共享权限。改用私有用户目录或收紧 ACL（`icacls <dir> /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F"`）。 |
+| Hooks 返回在 `agent_handoff` 中 | 可执行 Hooks 默认不自动激活。先人工审查源 Hook 内容，确认安全后再传 `--activate-hooks` 激活兼容项。 |
+| Python `< 3.11`（如 macOS 系统 `/usr/bin/python3` 为 3.9） | `migrate_context.py` 依赖 Python 3.11+ 标准库（`tomllib`）。使用 `uv run --python 3.12 python ...` 或 Homebrew `python@3.12`。 |
+| 只想从换机备份恢复部分配置 | 在 `import-device` 上添加 `--categories skills,mcp`（支持 `rules`、`agents`、`commands`、`workflows`、`hooks`、`memory`、`settings`、`secrets` 等）。 |
 
 ## 验证与当前状态
 
@@ -86,13 +102,15 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **源码版本**：`0.11.4`（[GitHub Release `v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)，
-  提交 `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`）。安装前请核对官方发布标签、提交 SHA 与 `SHA256SUMS`。
-- **`0.11.4` 相比 `v0.11.1` 的核心演进**：内置声明式档案扩展至 40 个、90 份独立产品参考文档（+ 25 份专题子文档）、
-  `Antigravity <-> Claude Code <-> Codex` 三向等价迁移、Windows 私有 ACL 校验、配置文件与备份原子写入、
-  保留同名但不同的原生规则身份、可移植指令文件名，以及设备迁移目录整体原子发布（写入失败不留半成品）。
-- **验收边界**：本地契约、极端边界、金丝雀密钥零泄漏、端到端 CLI 及可复现 `package_skill.py` 打包结果，
-  与待执行的真实原生 GUI/IDE 验收队列（`evals/client-matrix.json`，当前为 `not-run`）均如实记录于
-  [docs/validation-status.md](docs/validation-status.md)。
+- **源码版本**：`0.11.5`（上方固定安装示例对应已核验的 [`v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)，
+  提交 `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`；安装前请在 [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases)
+  核对最新标签、提交 SHA 与 `SHA256SUMS`）。
+- **`0.11.5` 核心更新**：修复混合键 JSON/TOML 设置合并在预览、首次应用与重复执行中的 `conflict`
+  一致性上报（`--strict-conflicts` 返回退出码 `3`），并为 `import-device` 新增 `--categories`
+  按类别选择性恢复（延续 `0.11.4` 的 40 个内置档案、90 份独立产品参考、Windows 私有 ACL 校验、
+  原子写入与原生规则身份保留）。
+- **验收边界**：已通过的跨平台 GitHub CI（Ubuntu、macOS-26、Windows + CodeQL）及本地契约、极端边界、
+  金丝雀密钥零泄漏、端到端 CLI 与可复现打包结果，以及待执行的真实原生 GUI/IDE 验收队列
+  （`evals/client-matrix.json`，当前为 `not-run`），均如实记录于 [docs/validation-status.md](docs/validation-status.md)。
 
 [贡献](CONTRIBUTING.md) · [安全](SECURITY.md) · [支持](SUPPORT.md) · [变更日志](CHANGELOG.md) · [许可证 (MIT)](LICENSE)

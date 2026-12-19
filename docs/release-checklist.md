@@ -1,6 +1,9 @@
 # Release and publication gate
 
-Latest published release: **`v0.11.4` (`2026-12-19`)** — immutable `main` commit
+Target release version: **`0.11.5`** (dogfooding `scripts/build_release_bundle.py` as
+the standard Gate C double-build pipeline).
+
+Prior published release: **`v0.11.4` (`2026-12-19`)** — immutable `main` commit
 `c9e6bfd93f58baf9275afd354c3fe6d2ec482476` (PR `#46`, `13/13` cross-OS CI + CodeQL
 checks passed; Draft PR `#45` closed as superseded; live release at
 `https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4`):
@@ -10,8 +13,9 @@ checks passed; Draft PR `#45` closed as superseded; live release at
 - `SHA256SUMS`: `sha256:17af5c0dd20f956c3653cf3a5e5d687c0c3e7a330734327716ba54dc737bc2c1`
 
 Do not tag, create a GitHub release, upload a marketplace archive, or announce
-compatibility for any next version (`v0.11.5+`) until the owner separately authorizes
-publication and every gate item below is re-verified on the exact release commit.
+compatibility for `v0.11.5` (or any subsequent version) until the owner separately
+authorizes publication and every gate item below is re-verified on the exact release
+commit.
 
 ## Repeatable Release Gate (`v0.11.5+`)
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.5] — 2026-12-19
+
+- **Mixed-key settings conflict consistency (`--strict-conflicts`)**: Re-engineered `_settings_merge_result` for JSON and TOML settings merges so partial restores still add non-conflicting keys while consistently reporting `outcome="conflict"` (exit `3` under `--strict-conflicts`) with clear preview/apply notes across `--dry-run`, initial apply, and repeat runs.
+- **Selective device restore (`import-device --categories`)**: Added `--categories` filtering (default `"all"`, validated via `_require_nonempty_csv` and `parse_categories`) to `import-device`, enabling selective restoration of categories (such as `skills,mcp`, `env_secrets`, rules, etc.) from a full-computer transfer folder.
+- **Security, tamper & backup test hardening**: Added cross-OS coverage (`tests/test_security_edge_cases.py`) for `--allow-broaden-scope`, `patch-mcp --dst-format`, `import-device` manifest tampering/corruption refusals (`missing_manifest`, `corrupt_manifest`, `duplicate_bundle_path`, `missing_bundle_file`, `path_traversal`), and `BackupManager` symlink/collision/already-exists refusals.
+- **Onboarding, CI & release automation**: Added 4-language first-5-minute troubleshooting and Windows Release-ZIP + `SHA256SUMS` install guidance across `README*.md` and `llms-full.txt`; added branch-scoped `concurrency:` cancellation to `.github/workflows/validate.yml`; aligned `SUPPORT.md` and `CONTRIBUTING.md`; dogfooded `scripts/build_release_bundle.py` for Gate C release packaging.
+
 ## [0.11.4] — 2026-12-19
 
 > Note: Includes the cumulative changes from `0.11.2` and `0.11.3` (folded into `0.11.4` as the next published release since `v0.11.1`).
