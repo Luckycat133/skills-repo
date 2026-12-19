@@ -26,11 +26,11 @@ MCP サーバー定義、プロンプト、スラッシュコマンド、ワー�
   `unsafe_windows_acl` で安全に拒否）。Git 管理下ファイルへの平文書き込みを防ぎ、`stdout` や
   `MIGRATION.md` には変数名、`has_secrets`、8 桁の `sha256[:8]` のみを出力します。秘密値を環境変数
   プレースホルダーに置換する場合は `--redact-secrets` を指定します。
-- **40 の組み込みプロファイル・90 の製品別ガイド・3 つの汎用プリミティブ**: `inspect --list-profiles`
-  で 40 の組み込み宣言型プロファイル（Claude Code、Cursor、Codex、VS Code、Copilot CLI、Gemini CLI、
-  Antigravity、Windsurf、Cline、Kilo Code、Zed、OpenCode、Kiro、Junie、TRAE、Qoder、CodeBuddy など）を
-  確認できます。[製品カタログ](skills/agent-skills-setup/references/products.md) が 90 の独立製品ガイド
-  （+ 25 のカテゴリ別サブファイル）を案内し、その他のツールも汎用コマンド `sync-skills`、`patch-mcp`、
+- **45 の組み込みプロファイル・91 の製品別ガイド・3 つの汎用プリミティブ**: `inspect --list-profiles`
+  で 45 の組み込み宣言型プロファイル（Claude Code、Cursor、Codex、VS Code、Copilot CLI、Gemini CLI、
+  Antigravity、Windsurf、Cline、Kilo Code、Zed、OpenCode、Kiro、Junie、TRAE、Qoder、CodeBuddy、
+  GitLab Duo、Rovo Dev、Blackbox、Replit、Zencoder など）を
+  確認できます。[製品カタログ](skills/agent-skills-setup/references/products.md) が 91 の独立製品ガイド（+ 25 のカテゴリ別サブファイル、全 91 件を `2026-12-19` に個別調査・独立レビュー済み、`deepseek-harness` を含む）を案内し、その他のツールも汎用コマンド `sync-skills`、`patch-mcp`、
   `copy-files` で組み合わせ可能です。**掲載・組み込み済みであっても、実機ネイティブ IDE での実行認証とは別です。**
 - **デフォルト完全コピーと不要ディレクトリなし**: ファイルとフォルダを値コピーします（明示要求がない限り
   シンボリックリンクを作成しません）。`--source`/`--target`/`--profiles` の境界を厳守し、既定のバックアップ
@@ -84,7 +84,7 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same --categories skills,mcp --dry-run
 ```
 
-40 の組み込みプロファイル以外のクライアントには、汎用プリミティブ `sync-skills`、`patch-mcp`、`copy-files` を
+45 の組み込みプロファイル以外のクライアントには、汎用プリミティブ `sync-skills`、`patch-mcp`、`copy-files` を
 組み合わせて使用できます（詳細と終了コード `0`/`2`/`3` は `migrate_context.py --help` を参照）。
 
 ## トラブルシューティングと安全拒否
@@ -103,13 +103,12 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **ソースバージョン**: `0.11.5`（[GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5)、
-  コミット `66290f714dae67766bf13e8b6fb8efe0462c27d0`）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
-- **`0.11.5` の主な更新**: 競合キーと非競合キーが混在する JSON/TOML 設定復元で、プレビュー・初回適用・再実行の
-  すべてで一貫して `conflict`（`--strict-conflicts` 時は終了コード `3`）を報告するよう修正し、`import-device` に
-  `--categories` 選択復元を追加（`0.11.4` の 40 プロファイル、90 製品ガイド、Windows プライベート ACL 検証、
-  原子的書き込み、ネイティブルール識別子保持を継承）。
+- **ソースバージョン**: `0.12.0`（公開済みタグは [GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5)、
+  コミット `66290f714dae67766bf13e8b6fb8efe0462c27d0` のままタグ後ピン待ち）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
+- **`0.12.0` の主な更新**: 全 91 製品の `2026-12-19` ドキュメント刷新（`deepseek-harness` 追加、`evals/client-matrix.json` の 91 行を `not-run` として記録）、5 つの組み込みプロファイル追加（`40 -> 45`: `gitlab-duo`、`rovodev`、`blackbox`、`replit`、`zencoder`）、`qoder-cn`・`copilot-cli`・`warp`・`windsurf` のパス更新（`0.11.5` の混合キー設定競合報告と `import-device --categories` を継承）。
 - **検証の境界**: クロス OS GitHub CI（Ubuntu、macOS-26、Windows + CodeQL）およびローカル検証（契約・
+  極端境界・カナリア零漏洩・E2E CLI・再現可能なパッケージング）と、未実施の実機ネイティブ GUI IDE 検証キュー
+  （`evals/client-matrix.json`、91 行が現在 `not-run`）の詳細は [docs/validation-status.md](docs/validation-status.md) を参照してください。
   極端境界・カナリア零漏洩・E2E CLI・再現可能なパッケージング）と、未実施の実機ネイティブ GUI IDE 検証キュー
   （`evals/client-matrix.json`、現在 `not-run`）の詳細は [docs/validation-status.md](docs/validation-status.md) を参照してください。
 

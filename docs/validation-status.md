@@ -1,8 +1,8 @@
 # Validation status — agent-first documentation update
 
-Research date: 2026-11-07. Agent-first baseline:
+Research date: 2026-11-07 (full 91-product audit & independent review: 2026-12-19). Agent-first baseline:
 `2a65abed5cd0e80aeca2413dd1d183c01deabf42`.
-Current source version: `0.11.5`. The checks below are historical evidence snapshots, not a validation run for this version or a native-client certification.
+Current source version: `0.12.0` (45 built-in profiles, 91 standalone product references including `deepseek-harness`). The checks below are historical evidence snapshots, not a validation run for this version or a native-client certification.
 
 | Level | Status |
 | --- | --- |
@@ -111,3 +111,15 @@ Executed in isolated temporary workspaces with synthetic rules/skills/commands a
 | `claude-code` | `claude 2.1.346 (Claude Code)` | **PARTIAL DISCOVERY PASS** (project `.mcp.json` only) | `migrate_context.py migrate --source cursor --target claude-code --scope project` generated `.claude/rules/py-tests.md`, `.claude/skills/offline-check/SKILL.md`, `.claude/commands/qa-ping.md`, and `.mcp.json` (`migrated=4`). With isolated temp `HOME` and `CLAUDE_CONFIG_DIR`, `claude mcp list` (`rc=0`) and `claude mcp get qa-offline-mcp` (`rc=0`) natively discovered `qa-offline-mcp` (`Scope: Project config (shared via .mcp.json)`, `Type: stdio`, `Command: /usr/bin/false`, `Args: --qa-inert`, `Status: Pending approval`) without connecting or executing. Remaining 10 categories and live session activation remain `NOT RUN`. |
 | `trae-cn` | `Trae CN 3.4.25` (CLI `1.107.1`) | **BLOCKED: account login required in GUI** | `migrate_context.py migrate --source claude-code --target trae-cn --scope project` generated `.trae/rules/project-claude-md.md`, `.trae/rules/qa-python.md`, `.trae/skills/qa-offline-skill/SKILL.md`, and `.trae/mcp.json` (`migrated=4`). Opened and trusted the isolated temp folder in a fresh `Trae CN` GUI window via `cua-driver` (zero prior `Trae CN` windows; quit cleanly afterward). Visually confirmed `Trae CN 3.4.25` exposes `规则与记忆`, `技能与命令` (`SKILL.md` + custom slash commands), `MCP`, `智能体`, and `Hooks` in Settings, but all three target panels (`规则与记忆`, `技能与命令`, `MCP`) require signing into a TRAE CN account (`登录` / `Login`) before displaying or loading project entries. |
 | `minimax-code` | `MiniMax Code 3.1.27` | **SKIPPED (active user session)** | Existing user window detected on another macOS Space; intentionally untouched to avoid interrupting an active user workspace. |
+
+## 0.12.0 Candidate Audit & Verification Boundary (2026-12-19)
+
+Branch: `dev/2026-12-19-all-90-ide-audit` (91 standalone product references, 45 built-in declarative profiles).
+
+| Check | Status | Evidence / Scope |
+| --- | --- | --- |
+| Full 91-IDE per-agent research + independent review | COMPLETED (docs/catalog audit) | All 91 product references (including `deepseek-harness`) and 45 built-in profiles (`+gitlab-duo`, `rovodev`, `blackbox`, `replit`, `zencoder`; refreshed `qoder-cn`, `copilot-cli`, `warp`, `windsurf`) reviewed `2026-12-19` |
+| `0.12.0` cross-OS GitHub Actions CI matrix | NOT RUN | Awaiting push/PR trigger on exact `0.12.0` candidate commit |
+| Official `skills-ref` validator | NOT RUN | Not installed locally or in CI |
+| Live host-agent behavior evals (`evals/cases.json` 15, `evals/catalog-cases.json` 21, `evals/workflow-cases.json` 10) | NOT RUN | All `46` cases remain `NOT RUN` |
+| Native IDE/GUI discovery & activation (`evals/client-matrix.json`, `91` rows) | NOT RUN | All `91` rows remain `NOT RUN` (`not-run`) |

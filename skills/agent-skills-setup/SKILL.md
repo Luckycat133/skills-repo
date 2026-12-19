@@ -10,7 +10,7 @@ description: >-
   adapting per-IDE rules, Skills, prompts, agents, hooks, and MCP configs.
 license: MIT
 metadata:
-  version: "0.11.5"
+  version: "0.12.0"
 ---
 
 # Migrate AI Coding Context Safely

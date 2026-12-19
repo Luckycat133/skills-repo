@@ -40,6 +40,6 @@ Root key is **`mcpServers`**:
 - **Stdio**: Requires `command`; optional `args`, `cwd`, `env`.
 - **Streamable HTTP**: Uses **`url`** (canonical; legacy `serverUrl` is still accepted on read). `migrate_context.py` emits canonical `url` when targeting `antigravity` and accepts either `url` or `serverUrl` on read.
 - **No legacy HTTP+SSE**: Legacy 2024-11-05 `/sse` endpoints are NOT supported natively. Bridge SSE-only servers with `npx -y mcp-remote <url>` or mark as `deferred`/`agent_handoff`.
-- **Optional fields**: `timeoutSeconds` (mapped from/to `timeout`), `enabledTools` (tool allowlist), `disabledTools` (tool denylist).
+- **Optional fields**: `timeoutSeconds` (mapped from/to `timeout`), `enabledTools` (tool allowlist), `disabledTools` (tool denylist); CLI also supports `agy mcp` / `/mcp` and bundled Python fallback for local servers (v1.5.30).
 
 Official sources: [customization discovery](https://antigravity.google/docs/customization-discovery) · [mcp spec](https://modelcontextprotocol.io/specification/2025-03-26/basic/transports#streamable-http)

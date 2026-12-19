@@ -102,6 +102,12 @@ All irreversible, remote, or external actions are bundled into a single numbered
 - **Loop Status (Parked Cleanly)**:
   - Engineering, cross-OS verification, GitHub + multi-platform release automation (Gates C1 + C2), and 4-language onboarding are complete on `v0.11.5`. Loop is **parked cleanly awaiting real user adoption & Gate D launch feedback** (`docs/promotion/v0.11.5/feedback-loop.md`) to drive Cycle 4 / `v0.12.0` priorities.
 
+### Cycle 4 (`2026-12-19`, branch `dev/2026-12-19-all-90-ide-audit`, candidate `0.12.0`)
+- **Focus**:
+  1. Full 91-IDE per-agent research + independent review audit across all standalone product references (`references/products/*.md`), adding `deepseek-harness` and aligning `evals/client-matrix.json` to 91 honest `not-run` native GUI rows.
+  2. Expand built-in declarative profiles in `migrate_context.py` from `40` to `45` (`gitlab-duo`, `rovodev`, `blackbox`, `replit`, `zencoder`) and refresh profile paths for `qoder-cn`, `copilot-cli`, `warp`, and `windsurf`.
+  3. Sync 4-language `README*.md`, `llms.txt`, `llms-full.txt`, `CHANGELOG.md`, release/validation docs, and draft `docs/promotion/v0.12.0/github-release.md` while keeping pinned install commands on `v0.11.5` until post-tag pin.
+
 
 
 

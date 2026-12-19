@@ -59,7 +59,7 @@ class CatalogCoverageTests(unittest.TestCase):
 
     def test_canonical_and_historical_and_new_identifiers_all_route_in_column_one(self) -> None:
         self.assertEqual(len(self.ledger["historical_identifiers"]), 87)
-        self.assertEqual(len(self.ledger["records"]), 90)
+        self.assertEqual(len(self.ledger["records"]), 91)
         routed: dict[str, str] = {}
         for names, target, evidence in self.rows:
             self.assertIn(evidence, ALLOWED_EVIDENCE)
@@ -77,7 +77,7 @@ class CatalogCoverageTests(unittest.TestCase):
 
     def test_every_ledger_record_points_to_concise_sourced_section(self) -> None:
         product_files = sorted(PRODUCTS_DIR.glob("*.md"))
-        self.assertEqual(len(product_files), 90)
+        self.assertEqual(len(product_files), 91)
         for pf in product_files:
             self.assertLessEqual(len(pf.read_text(encoding="utf-8").splitlines()), 95, f"{pf} grew too large")
 
@@ -104,7 +104,7 @@ class CatalogCoverageTests(unittest.TestCase):
             self.assertGreaterEqual(len(urls), 1, f"{rid} lacks official source URL")
             all_urls.update(urls)
 
-        self.assertGreaterEqual(len(all_urls), 90)
+        self.assertGreaterEqual(len(all_urls), 91)
 
     def test_known_high_risk_semantic_traps_remain_explicit(self) -> None:
         checks = {
@@ -159,6 +159,7 @@ class CatalogCoverageTests(unittest.TestCase):
             "codearts.md": ["CodeArts"],
             "t3-code.md": ["t3code"],
             "coder-xum.md": ["coder/xum"],
+            "deepseek-harness.md": ["DeepSeek Harness"],
         }
         for filename, needles in checks.items():
             content = (PRODUCTS_DIR / filename).read_text(encoding="utf-8")
@@ -175,7 +176,7 @@ class CatalogCoverageTests(unittest.TestCase):
 
     def test_client_acceptance_queue_and_new_evals_remain_repo_only(self) -> None:
         matrix = json.loads(CLIENT_MATRIX_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(len(matrix["rows"]), 90)
+        self.assertEqual(len(matrix["rows"]), 91)
         self.assertEqual({r["id"] for r in matrix["rows"]}, {r["id"] for r in self.ledger["records"]})
         self.assertTrue(all(r["status"] == "not-run" for r in matrix["rows"]))
 

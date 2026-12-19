@@ -32,7 +32,7 @@ class WorkflowContract(unittest.TestCase):
         guidance = admitted - {"scripts/migrate_context.py"}
         for name in ("references/cli-workflow.md", "references/registry-v2.md"):
             self.assertIn(name, guidance)
-        self.assertEqual(len([p for p in guidance if re.fullmatch(r"references/products/[^/]+\.md", p)]), 90)
+        self.assertEqual(len([p for p in guidance if re.fullmatch(r"references/products/[^/]+\.md", p)]), 91)
         self.assertTrue(all(p.endswith(".md") or p == "LICENSE" for p in guidance))
         self.assertFalse(any(p.startswith(("dev/", "evals/", "scripts/", "docs/history/")) for p in guidance))
 

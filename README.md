@@ -30,12 +30,15 @@ prompt context**.
   silent writes of literal secrets into Git-tracked files, prints **only** variable
   names, `has_secrets`, and 8-char SHA-256 prefixes (`sha256[:8]`) on `stdout` /
   `MIGRATION.md`, and supports `--redact-secrets` to write env placeholders instead.
-- **40 Built-In Profiles, 90 Product References & 3 Generic Primitives**: Run
-  `inspect --list-profiles` to see the 40 declarative built-in profiles (including
+- **45 Built-In Profiles, 91 Product References & 3 Generic Primitives**: Run
+  `inspect --list-profiles` to see the 45 declarative built-in profiles (including
   Claude Code, Cursor, Codex, VS Code, Copilot CLI, Gemini CLI, Antigravity, Windsurf,
-  Cline, Kilo Code, Zed, OpenCode, Kiro, Junie, TRAE, Qoder, CodeBuddy, and more). The
-  [product catalog](skills/agent-skills-setup/references/products.md) routes 90
-  standalone per-product references (+ 25 progressive category sub-files), and
+  Cline, Kilo Code, Zed, OpenCode, Kiro, Junie, TRAE, Qoder, CodeBuddy, GitLab Duo,
+  Rovo Dev, Blackbox, Replit, Zencoder, and more). The
+  [product catalog](skills/agent-skills-setup/references/products.md) routes 91
+  standalone per-product references (+ 25 progressive category sub-files, all 91
+  reviewed `2026-12-19` via dedicated per-IDE research + independent review,
+  including `deepseek-harness`), and
   `sync-skills`, `patch-mcp`, and `copy-files` cover every other cataloged or unlisted
   tool. **Cataloged or built-in does not mean live native-IDE runtime certification.**
 - **Full Copy Default & Zero Stray Directories**: Copies complete files and folders by
@@ -53,7 +56,7 @@ directory (for example `.claude/skills/agent-skills-setup`,
 directories `dev/`, `evals/`, `docs/`, and `tests/` stay repository-only.
 
 The example below installs the latest published stable release
-([**`v0.11.5`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5)). Always
+(https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5). Always
 verify the full commit SHA against the official GitHub Releases record before copying the Skill:
 
 ```bash
@@ -94,7 +97,7 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same --categories skills,mcp --dry-run
 ```
 
-For clients outside the 40 built-in profiles, compose the 3 generic primitives directly:
+For clients outside the 45 built-in profiles, compose the 3 generic primitives directly:
 `sync-skills`, `patch-mcp`, and `copy-files` (run `migrate_context.py --help` for full
 syntax and exit codes `0`/`2`/`3`).
 
@@ -114,15 +117,20 @@ syntax and exit codes `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Source version**: `0.11.5` ([GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5),
-  commit `66290f714dae67766bf13e8b6fb8efe0462c27d0`). Verify the tag, commit SHA, and
+- **Source version**: `0.12.0` (published tag remains [GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5),
+  commit `66290f714dae67766bf13e8b6fb8efe0462c27d0` until post-tag pin). Verify the tag, commit SHA, and
   `SHA256SUMS` on GitHub Releases before installing.
-- **What `0.11.5` adds**: Consistent `conflict` reporting (and exit `3` under
-  `--strict-conflicts`) on mixed-key JSON/TOML settings restores across preview, apply,
-  and repeat runs, plus `--categories` selective filtering on `import-device`, on top of
-  `0.11.4`'s 40 built-in profiles, 90 standalone references, Windows private ACL
-  verification, atomic config/bundle writes, and native rule identity preservation.
+- **What `0.12.0` adds**: Full 91-product `2026-12-19` documentation refresh (including
+  `deepseek-harness`, 91 honest `not-run` native GUI matrix rows in
+  `evals/client-matrix.json`), 5 new built-in declarative profiles (`40 -> 45`:
+  `gitlab-duo`, `rovodev`, `blackbox`, `replit`, `zencoder`), and path/reference
+  refreshes for `qoder-cn`, `copilot-cli`, `warp`, and `windsurf`, on top of `0.11.5`'s
+  mixed-key JSON/TOML settings conflict reporting and `import-device --categories`.
 - **Evidence boundary**: See [docs/validation-status.md](docs/validation-status.md) for
+  verified cross-OS GitHub CI (Ubuntu, macOS-26, Windows + CodeQL) and local deterministic
+  results (contract, torture, canary zero-leak, E2E CLI, and reproducible packaging)
+  versus pending live native-IDE GUI runtime checks (`evals/client-matrix.json`,
+  91 rows currently `not-run`).
   verified cross-OS GitHub CI (Ubuntu, macOS-26, Windows + CodeQL) and local deterministic
   results (contract, torture, canary zero-leak, E2E CLI, and reproducible packaging)
   versus pending live native-IDE GUI runtime checks (`evals/client-matrix.json`,
