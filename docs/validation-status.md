@@ -133,3 +133,19 @@ Branch: `dev/2026-12-19-all-90-ide-audit` (91 standalone product references, 45 
   - `SHA256SUMS`: `sha256:50a677c316fc5fe81a3558c24f975a75fe6c5dfc9925bb8d071c03033aa0e7cd`
 - **Multi-Platform Status**: GitHub Release `v0.12.0` (`Latest`), GitHub Discussion `#54` (`Announcements`), ClawHub `0.12.0` submitted (`https://clawhub.ai/Luckycat133/agent-skills-setup`).
 - **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
+
+### Expanded Local Native CLI & GUI Probes (`2026-12-20`, macOS `arm64`, `v0.12.0`)
+Executed in isolated temporary workspaces/homes (zero real user secrets read; test-launched GUI apps closed immediately after observation; active user apps untouched):
+
+- **`codex` (`codex-cli 0.179.0-alpha.5.1`) — PARTIAL NATIVE PASS (User + Trusted Project MCP TOML)**:
+  - Migrated synthetic Cursor project + user context via `migrate_context.py migrate --source cursor --target codex --scope all`.
+  - In isolated `CODEX_HOME`, `codex mcp list` and `codex mcp get` natively parsed and displayed user `~/.codex/config.toml` (`stdio` + `env`), correctly hid untrusted project `.codex/config.toml`, and—once the temp workspace was marked trusted in temp `CODEX_HOME/config.toml`—natively parsed both migrated project `stdio` (`env`) and `streamable_http` (`url`) servers (`rc=0`). Remaining categories stay `NOT RUN`.
+- **`claude-code` (`claude 2.1.346`) — PARTIAL NATIVE PASS (User + Project MCP JSON)**:
+  - Migrated synthetic Cursor project + user context via `migrate_context.py migrate --source cursor --target claude-code --scope all`.
+  - With isolated `HOME`, `claude mcp list` and `claude mcp get` natively discovered both User-scope (`~/.claude.json`, `Scope: User config`, `env` preserved) and Project-scope (`.mcp.json`, `Scope: Project config`, `stdio` & `http`, `Pending approval`) servers (`rc=0`). `claude agents --json` returned `[]` in an untrusted non-interactive directory; remaining categories stay `NOT RUN`.
+- **`deepseek-harness` (`dsh 0.2.2-rc.5`) — CLI SCHEMA PROBE PASS**:
+  - Verified bundled `dsh --version`, `dsh --help`, and `dsh web --dump-default-config` (`rc=0`) in isolated `DSH_HOME`, confirming Cordis YAML profile layers under `$DSH_HOME/profiles` and `--patch` overlays; full migration round-trip stays `NOT RUN`.
+- **`workbuddy` (`WorkBuddy AI 5.12.4`) — GUI ENTRYPOINT PROBE (opened & quit cleanly)**:
+  - Launched fresh in a temporary session and inspected via `cua-driver`: confirmed main Electron window exposes `New Task`, `Scheduled`, `Library`, `Experts · Skills · Connectors`, and `Assistant BETA`. Quit cleanly afterward (`pgrep` verified empty); full category loading stays `NOT RUN`.
+- **`trae-cn` (`Trae CN 3.4.25` / CLI `1.107.1`) — BLOCKED: account login required in GUI** (recorded above; quit cleanly).
+- **Untouched / Not Installed**: User's active `Antigravity` (`2.42.0`) and `MiniMax Code` (`3.1.27`) windows were intentionally untouched; non-installed clients remain `NOT RUN` (`evals/client-matrix.json` retains all 91 rows as `not-run` because no single client completed all 11 categories × 7 checks).
