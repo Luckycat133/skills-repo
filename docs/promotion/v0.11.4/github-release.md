@@ -1,16 +1,17 @@
-> **DRAFT — DO NOT PUBLISH WITHOUT OWNER APPROVAL**
+> **PUBLISHED — LIVE ON GITHUB RELEASES (`2026-12-19`)**
 >
 > - **Release Title**: `Agent Skills Setup v0.11.4`
 > - **Tag**: `v0.11.4`
-> - **Placeholders to fill after Gate B (squash-merge to `main`) & asset build**:
->   - `<RELEASE_SHA>` — immutable 40-char `main` commit SHA tagged as `v0.11.4`
->   - `<SKILL_ZIP_SHA256>` — SHA-256 of `agent-skills-setup-0.11.4.zip`
->   - `<BUNDLE_ZIP_SHA256>` — SHA-256 of `skills-repo-v0.11.4-bundle.zip`
-> - Everything below the `---` divider is ready to publish verbatim as the GitHub Release body (once placeholders are substituted and PR #45 inclusion is confirmed).
+> - **Live URL**: https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4
+> - **Immutable Source Commit**: `c9e6bfd93f58baf9275afd354c3fe6d2ec482476` (squash-merge of PR `#46`, 13/13 CI + CodeQL checks green)
+> - **Verified Asset SHA-256 Digests** (two isolated deterministic builds matched byte-for-byte):
+>   - `agent-skills-setup-0.11.4.zip`: `sha256:d21a36a9b5062ad3b245830da22c07ea540f82e47c6caf2ce8a1e9b3d6f13b8d`
+>   - `skills-repo-v0.11.4-bundle.zip`: `sha256:b91227f2ab921726978e402838816dfce2087c0ae2dfc44e7b24ec2e99e935f4`
+>   - `SHA256SUMS`: `sha256:17af5c0dd20f956c3653cf3a5e5d687c0c3e7a330734327716ba54dc737bc2c1`
 
 ---
 
-Release for immutable source commit `<RELEASE_SHA>`. The install ZIP (`agent-skills-setup-0.11.4.zip`) contains only the canonical Skill (`skills/agent-skills-setup/`). The release bundle (`skills-repo-v0.11.4-bundle.zip`) includes the same Skill files, `llms.txt`, source provenance, and per-file SHA-256; the accompanying `SHA256SUMS` covers both ZIPs. Two isolated builds matched. No user configuration or live native IDE acceptance is included.
+Release for immutable source commit `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`. The install ZIP (`agent-skills-setup-0.11.4.zip`) contains only the canonical Skill (`skills/agent-skills-setup/`). The release bundle (`skills-repo-v0.11.4-bundle.zip`) includes the same Skill files, `llms.txt`, source provenance, and per-file SHA-256; the accompanying `SHA256SUMS` covers both ZIPs. Two isolated builds matched. No user configuration or live native IDE acceptance is included.
 
 ## Highlights Since `v0.11.1`
 
@@ -32,22 +33,22 @@ Install **only** `skills/agent-skills-setup/` into your host agent's documented 
 
 ```bash
 git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.4 &&
-  test "$(git -C /tmp/skills-repo-v0.11.4 rev-parse HEAD)" = "<RELEASE_SHA>" &&
+  test "$(git -C /tmp/skills-repo-v0.11.4 rev-parse HEAD)" = "c9e6bfd93f58baf9275afd354c3fe6d2ec482476" &&
   cp -R /tmp/skills-repo-v0.11.4/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
   rm -rf /tmp/skills-repo-v0.11.4
 ```
 
 ## Release Assets & Checksums
 
-- `agent-skills-setup-0.11.4.zip` — canonical publishable Skill (`SKILL.md`, `references/`, `assets/`, `LICENSE`, `0755` `scripts/migrate_context.py`): `sha256:<SKILL_ZIP_SHA256>`
-- `skills-repo-v0.11.4-bundle.zip` — Skill files + `llms.txt` + source provenance + per-file SHA-256: `sha256:<BUNDLE_ZIP_SHA256>`
-- `SHA256SUMS` — SHA-256 digests covering both ZIP archives
+- `agent-skills-setup-0.11.4.zip` — canonical publishable Skill (`SKILL.md`, `references/`, `assets/`, `LICENSE`, `0755` `scripts/migrate_context.py`): `sha256:d21a36a9b5062ad3b245830da22c07ea540f82e47c6caf2ce8a1e9b3d6f13b8d`
+- `skills-repo-v0.11.4-bundle.zip` — Skill files + `llms.txt` + source provenance + per-file SHA-256: `sha256:b91227f2ab921726978e402838816dfce2087c0ae2dfc44e7b24ec2e99e935f4`
+- `SHA256SUMS` — SHA-256 digests covering both ZIP archives: `sha256:17af5c0dd20f956c3653cf3a5e5d687c0c3e7a330734327716ba54dc737bc2c1`
 
 ## Verification Boundary (Honest Status)
 
 | Check | Status |
 | --- | --- |
-| Automated deterministic suite (`validate-all.sh` + 5-job GitHub CI across Ubuntu / macOS / Windows: contract, torture, canary zero-leak, E2E CLI, reproducible `package_skill.py`) | Passed on exact release commit `<RELEASE_SHA>` |
+| Automated deterministic suite (`validate-all.sh` + 5-job GitHub CI across Ubuntu / macOS-26 / Windows + CodeQL: contract, torture, canary zero-leak, E2E CLI, reproducible `package_skill.py`) | Passed (`13/13` CI + CodeQL checks on PR `#46`, squash commit `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`) |
 | Built-in profiles (40) & standalone product references (90) | Documented / declarative helper coverage — **not** live native-IDE runtime certification |
 | Live native GUI IDE discovery/activation (`evals/client-matrix.json`) | `not-run` (tracked transparently in `docs/validation-status.md`) |
 

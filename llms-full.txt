@@ -4,7 +4,7 @@
 
 - **Repository**: https://github.com/Luckycat133/skills-repo
 - **Author**: Luckycat133
-- **Source version**: 0.11.4 (native client runtime matrix `not-run`; verify the latest release commit SHA and `SHA256SUMS` on GitHub Releases before installing)
+- **Source version**: 0.11.4 (published tag [`v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4), immutable commit `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`; native client runtime matrix `not-run`)
 - **License**: MIT
 - **Runtime Requirement**: Python 3.11+ standard library only (zero external packages; PEP 723 metadata)
 
@@ -44,13 +44,13 @@ All operations run via `python3 "<SKILL_DIR>/scripts/migrate_context.py" <subcom
 
 ## 3. Installation & Usage
 
-Install a reviewed stable release after verifying its immutable commit SHA against the official GitHub Releases record. This pinned example uses prior release `v0.11.1` (check GitHub Releases for the latest tag and commit SHA):
+Install the latest reviewed stable release ([`v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)) after verifying its immutable commit SHA against the official GitHub Releases record:
 
 ```bash
-git clone --depth 1 --branch v0.11.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.1 &&
-  test "$(git -C /tmp/skills-repo-v0.11.1 rev-parse HEAD)" = "0d8449810fe0fd857598840258aecc73e7c604f6" &&
-  cp -R /tmp/skills-repo-v0.11.1/skills/agent-skills-setup /path/to/your-skills-dir/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.11.1
+git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.4 &&
+  test "$(git -C /tmp/skills-repo-v0.11.4 rev-parse HEAD)" = "c9e6bfd93f58baf9275afd354c3fe6d2ec482476" &&
+  cp -R /tmp/skills-repo-v0.11.4/skills/agent-skills-setup /path/to/your-skills-dir/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.11.4
 ```
 
 ### Natural Language Prompts

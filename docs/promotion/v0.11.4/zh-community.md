@@ -1,9 +1,10 @@
-> **DRAFT — DO NOT PUBLISH WITHOUT OWNER APPROVAL**
+> **READY FOR OWNER PUBLISH — NOT POSTED AUTOMATICALLY**
 >
-> Target channels: V2EX / 掘金 / 知乎（技术向开源发布帖）。
-> 仅在 Gate C（`v0.11.4` GitHub Release 正式发布）后填写 `<RELEASE_URL>` 与 `<RELEASE_SHA>` 并经 owner 批准后发布。
+> - **目标渠道**：V2EX / 掘金 / 知乎（技术向开源发布帖）
+> - **已发布版本**：https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4（不可变提交 `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`）
+> - **资产 SHA-256**：`agent-skills-setup-0.11.4.zip`（`sha256:d21a36a9b5062ad3b245830da22c07ea540f82e47c6caf2ce8a1e9b3d6f13b8d`）、`skills-repo-v0.11.4-bundle.zip`（`sha256:b91227f2ab921726978e402838816dfce2087c0ae2dfc44e7b24ec2e99e935f4`）、`SHA256SUMS`（`sha256:17af5c0dd20f956c3653cf3a5e5d687c0c3e7a330734327716ba54dc737bc2c1`）
 
-# 中文技术社区发布稿草稿（`v0.11.4`）
+# 中文技术社区发布稿（`v0.11.4`）
 
 **标题备选**：
 1. 开源：不把 API Key 喂给大模型上下文，一句话在 Cursor / Claude Code / Codex / Antigravity / TRAE / Qoder 间迁移 AI 编程配置（`agent-skills-setup v0.11.4`）
@@ -42,17 +43,17 @@
 
 - **40 个内置声明式档案**（`inspect --list-profiles`），覆盖 Claude Code、Cursor、Codex、VS Code、Copilot CLI、Gemini CLI、Antigravity、Windsurf、Cline、Kilo Code、Zed、OpenCode、Kiro、Junie、TRAE / TRAE CN、Qoder / Qoder CN、CodeBuddy、Comate、Kimi Code、Qwen Code、MiniMax Code 等，含 `Antigravity <-> Claude Code <-> Codex` 三向等价转换。
 - **90 份独立客户端参考文档**（+ 25 份专题子文档）以及 **3 个通用原语**（`sync-skills`、`patch-mcp`、`copy-files`）覆盖其余工具。
-- **诚实说明**：自动化测试已覆盖本地与 CI 的契约、极端边界、金丝雀密钥零泄漏、端到端 CLI 及可复现打包校验；但 **内置档案或目录收录不等于真实桌面 GUI IDE 的运行时认证**，`evals/client-matrix.json` 中的真机原生 IDE 验收队列目前仍如实标记为 `not-run`（详见仓库 `docs/validation-status.md`）。
+- **诚实说明**：跨平台自动化测试（Ubuntu / macOS-26 / Windows、Python 3.11–3.13 共 184 项测试 + CodeQL）已完整通过契约、极端边界、金丝雀密钥零泄漏、端到端 CLI 及可复现打包校验；但 **内置档案或目录收录不等于真实桌面 GUI IDE 的运行时认证**，`evals/client-matrix.json` 中的真机原生 IDE 验收队列目前仍如实标记为 `not-run`（详见仓库 `docs/validation-status.md`）。
 
 ### 校验 SHA 后安装（不建议直接跑未校验检出）
 
 ```bash
 git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.4 &&
-  test "$(git -C /tmp/skills-repo-v0.11.4 rev-parse HEAD)" = "<RELEASE_SHA>" &&
+  test "$(git -C /tmp/skills-repo-v0.11.4 rev-parse HEAD)" = "c9e6bfd93f58baf9275afd354c3fe6d2ec482476" &&
   cp -R /tmp/skills-repo-v0.11.4/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
   rm -rf /tmp/skills-repo-v0.11.4
 ```
 
-项目地址与发布页：<RELEASE_URL>
+项目发布页（含 `SHA256SUMS` 与离线压缩包）：https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4
 
 欢迎提 Issue 告诉我们你最常用的 **源工具 -> 目标工具** 组合，我们会按社区需求优先安排真机原生 IDE 验收与格式适配！
