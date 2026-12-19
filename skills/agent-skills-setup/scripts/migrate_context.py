@@ -3081,26 +3081,9 @@ def _insert_toml_scalars_and_tables(ex_text: str, scalar_lines: list[str], table
         return ("\n\n".join(parts) + "\n") if parts else ""
     out_text = ex_text
     if scalar_lines:
-        lines = out_text.splitlines(keepends=True)
-        insert_idx, in_triple = len(lines), None
-        for idx, ln in enumerate(lines):
-            s = ln.strip()
-            if in_triple:
-                if in_triple in s:
-                    in_triple = None
-                continue
-            for q3 in ('"""', "'''"):
-                if q3 in s and s.count(q3) % 2 == 1:
-                    in_triple = q3
-                    break
-            else:
-                if s.startswith("["):
-                    insert_idx = idx
-                    break
-        prefix, suffix = "".join(lines[:insert_idx]), "".join(lines[insert_idx:])
-        sep_before = "" if (not prefix or prefix.endswith("\n")) else "\n"
-        sep_after = "\n" if (suffix and not suffix.startswith("\n")) else ""
-        out_text = prefix + sep_before + "\n".join(scalar_lines) + "\n" + sep_after + suffix
+        # TOML has no header for returning to the root. Prepending is always
+        # root-scoped and leaves comments, multiline values and tables intact.
+        out_text = "\n".join(scalar_lines) + "\n\n" + out_text
     if table_blocks:
         out_text = out_text + _double_newline_sep(out_text) + "\n".join(b.rstrip("\n") + "\n" for b in table_blocks)
     return out_text
