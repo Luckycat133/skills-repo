@@ -2,6 +2,8 @@
 >
 > - **目标渠道**：V2EX / 掘金 / 知乎（技术向开源发布帖）
 > - **已发布版本**：https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5（不可变提交 `66290f714dae67766bf13e8b6fb8efe0462c27d0`）
+> - **ClawHub 页面**：https://clawhub.ai/Luckycat133/agent-skills-setup（发布前确认异步安全扫描已将 `0.11.5` 升为 `latest`）
+> - **GitHub 讨论帖**：https://github.com/Luckycat133/skills-repo/discussions/50
 > - **资产 SHA-256**：`agent-skills-setup-0.11.5.zip`（`sha256:8500f915b37d56aac52ebb0f267c1ac2e921085cb6b19d74bcda841806226db4`）、`skills-repo-v0.11.5-bundle.zip`（`sha256:f0e23c5e64934ed576fe0742f60a175320c37c685e84f95f92a846d75214e654`）、`SHA256SUMS`（`sha256:3c4634d136cf24f8761d31d1920397fa46bd5ec950f72f17f984775190174bf8`）
 
 # 中文技术社区发布稿（`v0.11.5`）
@@ -56,6 +58,8 @@ git clone --depth 1 --branch v0.11.5 https://github.com/Luckycat133/skills-repo.
 
 Windows 用户也可直接从发布页下载 `agent-skills-setup-0.11.5.zip` 与 `SHA256SUMS`，用 `Get-FileHash -Algorithm SHA256` 校验后解压安装。
 
-项目发布页（含 `SHA256SUMS` 与离线压缩包）：https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5
+- GitHub 发布页（含 `SHA256SUMS` 与离线压缩包）：https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5
+- ClawHub 商店页：https://clawhub.ai/Luckycat133/agent-skills-setup
+- 发布讨论区：https://github.com/Luckycat133/skills-repo/discussions/50
 
 欢迎提 Issue 告诉我们你最常用的 **源工具 -> 目标工具** 组合，我们会按社区需求优先安排真机原生 IDE 验收与格式适配！
