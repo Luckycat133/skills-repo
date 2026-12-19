@@ -44,8 +44,9 @@ MCP サーバー定義、プロンプト、スラッシュコマンド、ワー�
 `.cursor/skills/agent-skills-setup`、`.agents/skills/agent-skills-setup`）へ **`skills/agent-skills-setup/` のみ**
 を配置してください。`dev/`、`evals/`、`docs/`、`tests/` はリポジトリ管理専用です。
 
-以下は最新の公開済み安定版（[**`v0.11.4`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)）を
-インストールする例です。配置前に必ず公式 GitHub Releases 記録と完全なコミット SHA を照合してください：
+以下は検証済み安定版（[**`v0.11.4`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)）の
+ピン留めインストール例です（最新のタグとコミット SHA は [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases)
+で確認し、配置前に必ず完全な SHA を照合してください）：
 
 ```bash
 git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.4 &&
@@ -53,6 +54,10 @@ git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.
   cp -R /tmp/skills-repo-v0.11.4/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
   rm -rf /tmp/skills-repo-v0.11.4
 ```
+
+**Windows / Release ZIP での導入**: [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases)
+から `agent-skills-setup-<ver>.zip` と `SHA256SUMS` をダウンロードし、`Get-FileHash -Algorithm SHA256`
+（PowerShell）または `sha256sum -c` で検証後、`agent-skills-setup/` をクライアントの Skills ディレクトリへ展開してください。
 
 配置先はご利用のクライアントに合わせて変更してください（例: `~/.claude/skills/agent-skills-setup`、
 `.cursor/skills/agent-skills-setup`）。
@@ -77,10 +82,21 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cu
 python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cursor --target vscode --workspace . --redact-secrets --dry-run
 python3 skills/agent-skills-setup/scripts/migrate_context.py export-device --profiles antigravity,claude-code,codex --output ~/context-transfer
 python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same
+python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same --categories skills,mcp --dry-run
 ```
 
 40 の組み込みプロファイル以外のクライアントには、汎用プリミティブ `sync-skills`、`patch-mcp`、`copy-files` を
 組み合わせて使用できます（詳細と終了コード `0`/`2`/`3` は `migrate_context.py --help` を参照）。
+
+## トラブルシューティングと安全拒否
+
+| 症状 / 終了コード | 原因と安全な対処法 |
+| --- | --- |
+| 終了コード `2`: Git 管理下ファイルへの秘密値拒否 | 出力先が Git 追跡対象です。`--redact-secrets` または `--scope user` を使うか、`git rm --cached` + `.gitignore` へ追加してください（意図的な場合のみ `--allow-git-tracked-secrets`）。 |
+| 終了コード `2`: `unsafe_windows_acl` | Windows の対象フォルダ/ファイルに共有アクセス権限があります。個人ディレクトリを使うか ACL を制限してください（`icacls <dir> /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F"`）。 |
+| フックが `agent_handoff` で返る | 安全のためフックは既定で無効のまま返却されます。内容を確認した後、互換ターゲットで `--activate-hooks` を指定してください。 |
+| Python `< 3.11`（macOS 標準 `/usr/bin/python3` 3.9 等） | Python 3.11+ 標準ライブラリ（`tomllib`）が必要です。`uv run --python 3.12 python ...` または Homebrew の `python@3.12` を使用してください。 |
+| デバイス転送フォルダから一部のみ復元したい | `import-device` に `--categories skills,mcp` 等を指定してカテゴリ単位で復元できます。 |
 
 ## 検証と現在のステータス
 
@@ -88,14 +104,15 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **ソースバージョン**: `0.11.4`（[GitHub Release `v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)、
-  コミット `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
-- **`0.11.4` の主な改善点（`v0.11.1` 以降）**: 40 の組み込み宣言型プロファイル、90 の独立製品ガイド（+ 25 の
-  カテゴリ別サブファイル）、`Antigravity <-> Claude Code <-> Codex` の 3 方向等価移行、Windows プライベート
-  ACL 検証、設定・バックアップの原子的書き込み、正規化名が重複する別個のネイティブルール保持、ポータブルな
-  指示ファイル名、書き込み失敗時に不完全な出力を残さない原子的デバイス転送バンドル作成。
-- **検証の境界**: ローカル検証（契約・極端境界・カナリア零漏洩・E2E CLI・再現可能な `package_skill.py`）と、
-  未実施の実機ネイティブ GUI IDE 検証キュー（`evals/client-matrix.json`、現在 `not-run`）の詳細は
-  [docs/validation-status.md](docs/validation-status.md) を参照してください。
+- **ソースバージョン**: `0.11.5`（上記の固定例は検証済みの [`v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)
+  / コミット `c9e6bfd93f58baf9275afd354c3fe6d2ec482476` を参照しています。最新のタグ・SHA・`SHA256SUMS` は
+  [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases) で確認してください）。
+- **`0.11.5` の主な更新**: 競合キーと非競合キーが混在する JSON/TOML 設定復元で、プレビュー・初回適用・再実行の
+  すべてで一貫して `conflict`（`--strict-conflicts` 時は終了コード `3`）を報告するよう修正し、`import-device` に
+  `--categories` 選択復元を追加（`0.11.4` の 40 プロファイル、90 製品ガイド、Windows プライベート ACL 検証、
+  原子的書き込み、ネイティブルール識別子保持を継承）。
+- **検証の境界**: クロス OS GitHub CI（Ubuntu、macOS-26、Windows + CodeQL）およびローカル検証（契約・
+  極端境界・カナリア零漏洩・E2E CLI・再現可能なパッケージング）と、未実施の実機ネイティブ GUI IDE 検証キュー
+  （`evals/client-matrix.json`、現在 `not-run`）の詳細は [docs/validation-status.md](docs/validation-status.md) を参照してください。
 
 [コントリビュート](CONTRIBUTING.md) · [セキュリティ](SECURITY.md) · [サポート](SUPPORT.md) · [変更履歴](CHANGELOG.md) · [ライセンス (MIT)](LICENSE)

@@ -52,9 +52,10 @@ directory (for example `.claude/skills/agent-skills-setup`,
 `.cursor/skills/agent-skills-setup`, or `.agents/skills/agent-skills-setup`). Repository
 directories `dev/`, `evals/`, `docs/`, and `tests/` stay repository-only.
 
-The example below installs the latest published stable release
-([**`v0.11.4`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)). Always
-verify the full commit SHA against the official GitHub Releases record before copying the Skill:
+The pinned example below installs verified release
+([**`v0.11.4`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4); check
+[GitHub Releases](https://github.com/Luckycat133/skills-repo/releases) for the latest tag
+and commit SHA, and always verify the full SHA before copying the Skill):
 
 ```bash
 git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.4 &&
@@ -62,6 +63,11 @@ git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.
   cp -R /tmp/skills-repo-v0.11.4/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
   rm -rf /tmp/skills-repo-v0.11.4
 ```
+
+**Windows / Release-ZIP alternative**: Download `agent-skills-setup-<ver>.zip` and
+`SHA256SUMS` from [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases),
+verify the digest with `Get-FileHash -Algorithm SHA256` (PowerShell) or `sha256sum -c`,
+and extract `agent-skills-setup/` into your client's Skills directory.
 
 Replace `.agents/skills/agent-skills-setup` with your client's Skills directory (such as
 `~/.claude/skills/agent-skills-setup` or `.cursor/skills/agent-skills-setup`).
@@ -86,11 +92,22 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cu
 python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cursor --target vscode --workspace . --redact-secrets --dry-run
 python3 skills/agent-skills-setup/scripts/migrate_context.py export-device --profiles antigravity,claude-code,codex --output ~/context-transfer
 python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same
+python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same --categories skills,mcp --dry-run
 ```
 
 For clients outside the 40 built-in profiles, compose the 3 generic primitives directly:
 `sync-skills`, `patch-mcp`, and `copy-files` (run `migrate_context.py --help` for full
 syntax and exit codes `0`/`2`/`3`).
+
+## Troubleshooting & Safety Refusals
+
+| Symptom / Code | Cause & Safe Fix |
+| --- | --- |
+| Exit `2`: Git-tracked secret refusal | Target file is tracked in Git. Pass `--redact-secrets`, migrate to `--scope user`, or untrack + add it to `.gitignore` (`--allow-git-tracked-secrets` only if intentional). |
+| Exit `2`: `unsafe_windows_acl` | Windows target directory or file allows non-owner/shared access. Use a private user directory or restrict ACLs (`icacls <dir> /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F"`). |
+| Hooks listed as `agent_handoff` | Executable hooks stay inactive by default for safety. Review the source hooks first, then re-run with `--activate-hooks` for compatible targets. |
+| Python `< 3.11` (e.g., macOS `/usr/bin/python3` 3.9) | `migrate_context.py` requires Python 3.11+ stdlib (`tomllib`). Run via `uv run --python 3.12 python ...` or install Homebrew `python@3.12`. |
+| Want only specific items from a device backup | Pass `--categories skills,mcp` (or `rules`, `agents`, `commands`, `workflows`, `hooks`, `memory`, `settings`, `secrets`) on `import-device`. |
 
 ## Validation & Current Status
 
@@ -98,17 +115,20 @@ syntax and exit codes `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Source version**: `0.11.4` ([GitHub Release `v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4),
-  commit `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`). Verify the tag, commit SHA, and
-  `SHA256SUMS` on GitHub Releases before installing.
-- **What `0.11.4` adds over `v0.11.1`**: 40 built-in declarative profiles, 90 standalone
-  per-product references (+ 25 category sub-files), 3-way `Antigravity <-> Claude Code <-> Codex`
-  equivalence, Windows private ACL verification, atomic config/backup writes, preservation
-  of distinct native rules sharing a normalized name, portable instruction filenames, and
-  atomic device-transfer bundle publishing (no partial folder left behind on failure).
+- **Source version**: `0.11.5` (pinned install example above references verified
+  [`v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4), commit
+  `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`; check
+  [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases) for the latest
+  tag, commit SHA, and `SHA256SUMS` before installing).
+- **What `0.11.5` adds**: Consistent `conflict` reporting (and exit `3` under
+  `--strict-conflicts`) on mixed-key JSON/TOML settings restores across preview, apply,
+  and repeat runs, plus `--categories` selective filtering on `import-device`, on top of
+  `0.11.4`'s 40 built-in profiles, 90 standalone references, Windows private ACL
+  verification, atomic config/bundle writes, and native rule identity preservation.
 - **Evidence boundary**: See [docs/validation-status.md](docs/validation-status.md) for
-  exact local verification results (contract, torture, canary zero-leak, end-to-end CLI,
-  and deterministic `package_skill.py` checks) versus pending live native-IDE GUI runtime
-  checks (`evals/client-matrix.json`, currently `not-run`).
+  verified cross-OS GitHub CI (Ubuntu, macOS-26, Windows + CodeQL) and local deterministic
+  results (contract, torture, canary zero-leak, E2E CLI, and reproducible packaging)
+  versus pending live native-IDE GUI runtime checks (`evals/client-matrix.json`,
+  currently `not-run`).
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Support](SUPPORT.md) · [Changelog](CHANGELOG.md) · [License (MIT)](LICENSE)

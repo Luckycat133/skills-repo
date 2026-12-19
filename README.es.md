@@ -54,9 +54,10 @@ agente anfitrión (por ejemplo `.claude/skills/agent-skills-setup`,
 `.cursor/skills/agent-skills-setup` o `.agents/skills/agent-skills-setup`). Las carpetas
 `dev/`, `evals/`, `docs/` y `tests/` son solo para el mantenimiento del repositorio.
 
-El siguiente ejemplo instala la última versión estable publicada
-([**`v0.11.4`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4)).
-Comprueba siempre el SHA completo contra el registro oficial de GitHub Releases antes de copiar el Skill:
+El siguiente ejemplo instala la versión estable verificada
+([**`v0.11.4`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4); consulta
+[GitHub Releases](https://github.com/Luckycat133/skills-repo/releases) para obtener la
+etiqueta y el SHA más recientes, y verifica siempre el SHA completo antes de copiar el Skill):
 
 ```bash
 git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.4 &&
@@ -64,6 +65,11 @@ git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.
   cp -R /tmp/skills-repo-v0.11.4/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
   rm -rf /tmp/skills-repo-v0.11.4
 ```
+
+**Alternativa para Windows / ZIP de lanzamiento**: Descarga `agent-skills-setup-<ver>.zip`
+y `SHA256SUMS` desde [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases),
+comprueba el hash con `Get-FileHash -Algorithm SHA256` (PowerShell) o `sha256sum -c`, y
+extrae `agent-skills-setup/` en el directorio de Skills de tu cliente.
 
 Sustituye `.agents/skills/agent-skills-setup` por la ruta de Skills de tu cliente (por
 ejemplo `~/.claude/skills/agent-skills-setup` o `.cursor/skills/agent-skills-setup`).
@@ -88,11 +94,22 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cu
 python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cursor --target vscode --workspace . --redact-secrets --dry-run
 python3 skills/agent-skills-setup/scripts/migrate_context.py export-device --profiles antigravity,claude-code,codex --output ~/context-transfer
 python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same
+python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same --categories skills,mcp --dry-run
 ```
 
 Para clientes fuera de los 40 perfiles integrados, combina las 3 primitivas genéricas:
 `sync-skills`, `patch-mcp` y `copy-files` (ejecuta `migrate_context.py --help` para ver
 todas las opciones y los códigos de salida `0`/`2`/`3`).
+
+## Solución de problemas y rechazos de seguridad
+
+| Síntoma / Código | Causa y solución segura |
+| --- | --- |
+| Salida `2`: rechazo de secreto rastreado en Git | El archivo destino está rastreado en Git. Usa `--redact-secrets`, cambia a `--scope user` o aplica `git rm --cached` + `.gitignore` (`--allow-git-tracked-secrets` solo si es intencional). |
+| Salida `2`: `unsafe_windows_acl` | El directorio o archivo destino en Windows permite acceso compartido. Usa un directorio privado del usuario o restringe ACL (`icacls <dir> /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F"`). |
+| Hooks devueltos como `agent_handoff` | Los hooks ejecutables permanecen inactivos por defecto. Revisa los hooks de origen y vuelve a ejecutar con `--activate-hooks` en destinos compatibles. |
+| Python `< 3.11` (p. ej., `/usr/bin/python3` 3.9 en macOS) | `migrate_context.py` requiere Python 3.11+ (`tomllib`). Ejecuta con `uv run --python 3.12 python ...` o instala `python@3.12` vía Homebrew. |
+| Restaurar solo categorías concretas de un respaldo | Usa `--categories skills,mcp` (u otras como `rules`, `agents`, `commands`, `workflows`, `hooks`, `memory`, `settings`, `secrets`) en `import-device`. |
 
 ## Validación y estado actual
 
@@ -100,19 +117,19 @@ todas las opciones y los códigos de salida `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Versión de origen**: `0.11.4` ([GitHub Release `v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4),
-  commit `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`). Comprueba la etiqueta, el SHA de
-  commit y `SHA256SUMS` en GitHub Releases antes de instalar.
-- **Novedades de `0.11.4` frente a `v0.11.1`**: 40 perfiles declarativos integrados, 90
-  guías independientes por producto (+ 25 subarchivos por categoría), equivalencia
-  bidireccional/triple `Antigravity <-> Claude Code <-> Codex`, verificación de ACL
-  privadas en Windows, escrituras atómicas de configuración y respaldos, preservación de
-  reglas nativas distintas que comparten nombre normalizado, nombres portables para
-  instrucciones y publicación atómica de carpetas de transferencia entre equipos (sin
-  paquetes parciales ante fallos).
+- **Versión de origen**: `0.11.5` (el ejemplo fijado arriba referencia la versión verificada
+  [`v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4), commit
+  `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`; consulta [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases)
+  para comprobar la última etiqueta, el SHA y `SHA256SUMS` antes de instalar).
+- **Novedades de `0.11.5`**: Informe consistente de `conflict` (y salida `3` con
+  `--strict-conflicts`) al restaurar ajustes JSON/TOML con claves mixtas en vista previa,
+  primera ejecución y repeticiones, además del filtro selectivo `--categories` en
+  `import-device`, sobre los 40 perfiles, 90 guías por producto, ACL privadas en Windows,
+  escrituras atómicas y preservación de identidad de reglas nativas de `0.11.4`.
 - **Límite de evidencia**: Consulta [docs/validation-status.md](docs/validation-status.md)
-  para distinguir lo verificado localmente (pruebas de contrato, casos extremos, canary de
-  cero fugas, CLI de extremo a extremo y empaquetado reproducible `package_skill.py`) de
-  las pruebas pendientes en IDE nativos reales (`evals/client-matrix.json`, actualmente `not-run`).
+  para distinguir el CI multiplataforma verificado (Ubuntu, macOS-26, Windows + CodeQL) y
+  las pruebas deterministas locales (contrato, casos extremos, canary de cero fugas, CLI y
+  empaquetado reproducible) de las pruebas pendientes en IDE nativos reales
+  (`evals/client-matrix.json`, actualmente `not-run`).
 
 [Contribuir](CONTRIBUTING.md) · [Seguridad](SECURITY.md) · [Soporte](SUPPORT.md) · [Historial de cambios](CHANGELOG.md) · [Licencia (MIT)](LICENSE)
