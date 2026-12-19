@@ -57,18 +57,18 @@ directory (for example `.claude/skills/agent-skills-setup`,
 directories `dev/`, `evals/`, `docs/`, and `tests/` stay repository-only.
 
 The example below installs the latest published stable release
-(https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0). Always
+(https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0). Always
 verify the full commit SHA against the official GitHub Releases record before copying the Skill:
 
 ```bash
-git clone --depth 1 --branch v0.12.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.12.0 &&
-  test "$(git -C /tmp/skills-repo-v0.12.0 rev-parse HEAD)" = "1eead0dd36ae3c5770471cdd2aa644c84e2a9d0b" &&
-  cp -R /tmp/skills-repo-v0.12.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.12.0
+git clone --depth 1 --branch v0.13.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.13.0 &&
+  test "$(git -C /tmp/skills-repo-v0.13.0 rev-parse HEAD)" = "61955bb7f788de7d99537c2cfe86f594da2a9d60" &&
+  cp -R /tmp/skills-repo-v0.13.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.13.0
 ```
 
-**Windows / Release-ZIP alternative**: Download `agent-skills-setup-0.12.0.zip` and
-`SHA256SUMS` from [GitHub Release `v0.12.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0),
+**Windows / Release-ZIP alternative**: Download `agent-skills-setup-0.13.0.zip` and
+`SHA256SUMS` from [GitHub Release `v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0),
 verify the digest with `Get-FileHash -Algorithm SHA256` (PowerShell) or `sha256sum -c`,
 and extract `agent-skills-setup/` into your client's Skills directory.
 
@@ -121,8 +121,8 @@ exit codes `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Source version**: `0.13.0` (published tag remains [GitHub Release `v0.12.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0),
-  commit `1eead0dd36ae3c5770471cdd2aa644c84e2a9d0b` until post-tag pin). Verify the tag, commit SHA, and
+- **Source version**: `0.13.0` (published tag remains [GitHub Release `v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0),
+  commit `61955bb7f788de7d99537c2cfe86f594da2a9d60` until post-tag pin). Verify the tag, commit SHA, and
   `SHA256SUMS` on GitHub Releases before installing.
 - **What `0.13.0` adds**: 55 built-in declarative profiles (`45 -> 55`: `openclaw`,
   `hermes`, `trae-work`, `jetbrains-ai`, `ona`, `codebuff`, `amazon-q`,
