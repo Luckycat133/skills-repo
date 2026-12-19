@@ -123,3 +123,13 @@ Branch: `dev/2026-12-19-all-90-ide-audit` (91 standalone product references, 45 
 | Official `skills-ref` validator | NOT RUN | Not installed locally or in CI |
 | Live host-agent behavior evals (`evals/cases.json` 15, `evals/catalog-cases.json` 21, `evals/workflow-cases.json` 10) | NOT RUN | All `46` cases remain `NOT RUN` |
 | Native IDE/GUI discovery & activation (`evals/client-matrix.json`, `91` rows) | NOT RUN | All `91` rows remain `NOT RUN` (`not-run`) |
+
+### `0.12.0` Release Verification (`2026-12-19`, PR `#53`, tag `v0.12.0`)
+- **Immutable Release Commit**: `1eead0dd36ae3c5770471cdd2aa644c84e2a9d0b` ([Release `v0.12.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0))
+- **Cross-OS GitHub Actions CI + CodeQL (`PR #53`)**: **13/13 GREEN** (`Validate (ubuntu-latest)`, `Validate (macos-26)`, `Validate (windows-latest)`, `py3.11`, `py3.13` + `CodeQL`; `202` offline tests).
+- **Verified Deterministic Release Assets** (`scripts/build_release_bundle.py`, `130` Skill files):
+  - `agent-skills-setup-0.12.0.zip`: `sha256:879e9132ca6532b52c8b2c6da234a7ae4c9cdb3240a8ca62a6e1905b7c5d803f`
+  - `skills-repo-v0.12.0-bundle.zip`: `sha256:7ff10b3529162812fa66665f809fe60dde580e0bd9fac3d7d5de5830d914ef19`
+  - `SHA256SUMS`: `sha256:50a677c316fc5fe81a3558c24f975a75fe6c5dfc9925bb8d071c03033aa0e7cd`
+- **Multi-Platform Status**: GitHub Release `v0.12.0` (`Latest`), GitHub Discussion `#54` (`Announcements`), ClawHub `0.12.0` submitted (`https://clawhub.ai/Luckycat133/agent-skills-setup`).
+- **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).

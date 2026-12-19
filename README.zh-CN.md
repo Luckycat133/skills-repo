@@ -42,18 +42,18 @@
 `.agents/skills/agent-skills-setup`）。仓库中的 `dev/`、`evals/`、`docs/` 与 `tests/`
 仅用于维护，不面向终端用户分发。
 
-以下示例安装最新已发布的稳定版本（[**`v0.11.5`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5)）。
+以下示例安装最新已发布的稳定版本（[**`v0.12.0`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0)）。
 复制前请务必核对官方 GitHub Releases 记录中的完整提交 SHA：
 
 ```bash
-git clone --depth 1 --branch v0.11.5 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.5 &&
-  test "$(git -C /tmp/skills-repo-v0.11.5 rev-parse HEAD)" = "66290f714dae67766bf13e8b6fb8efe0462c27d0" &&
-  cp -R /tmp/skills-repo-v0.11.5/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.11.5
+git clone --depth 1 --branch v0.12.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.12.0 &&
+  test "$(git -C /tmp/skills-repo-v0.12.0 rev-parse HEAD)" = "1eead0dd36ae3c5770471cdd2aa644c84e2a9d0b" &&
+  cp -R /tmp/skills-repo-v0.12.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.12.0
 ```
 
-**Windows / Release ZIP 方式**：从 [GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5)
-下载 `agent-skills-setup-0.11.5.zip` 与 `SHA256SUMS`，用 PowerShell `Get-FileHash -Algorithm SHA256`
+**Windows / Release ZIP 方式**：从 [GitHub Release `v0.12.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0)
+下载 `agent-skills-setup-0.12.0.zip` 与 `SHA256SUMS`，用 PowerShell `Get-FileHash -Algorithm SHA256`
 或 `sha256sum -c` 校验摘要后，将 `agent-skills-setup/` 解压到对应客户端的 Skills 目录。
 
 按实际工具将 `.agents/skills/agent-skills-setup` 替换为对应目录（如 `~/.claude/skills/agent-skills-setup`
@@ -101,8 +101,8 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **源码版本**：`0.12.0`（当前已发布标签仍为 [GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5)，
-  提交 `66290f714dae67766bf13e8b6fb8efe0462c27d0`，待发版后固定）。安装前请核对官方发布标签、提交 SHA 与 `SHA256SUMS`。
+- **源码版本**：`0.12.0`（当前已发布标签仍为 [GitHub Release `v0.12.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0)，
+  提交 `1eead0dd36ae3c5770471cdd2aa644c84e2a9d0b`，待发版后固定）。安装前请核对官方发布标签、提交 SHA 与 `SHA256SUMS`。
 - **`0.12.0` 核心更新**：完成全部 91 款产品 `2026-12-19` 文档刷新（含新增 `deepseek-harness`，`evals/client-matrix.json` 为 91 行如实 `not-run`），新增 5 个内置档案（`40 -> 45`：`gitlab-duo`、`rovodev`、`blackbox`、`replit`、`zencoder`），并刷新 `qoder-cn`、`copilot-cli`、`warp`、`windsurf` 路径参考（延续 `0.11.5` 混合键 JSON/TOML 冲突报告与 `import-device --categories`）。
 - **验收边界**：已通过的跨平台 GitHub CI（Ubuntu、macOS-26、Windows + CodeQL）及本地契约、极端边界、
   金丝雀密钥零泄漏、端到端 CLI 与可复现打包结果，以及待执行的真实原生 GUI/IDE 验收队列

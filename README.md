@@ -56,18 +56,18 @@ directory (for example `.claude/skills/agent-skills-setup`,
 directories `dev/`, `evals/`, `docs/`, and `tests/` stay repository-only.
 
 The example below installs the latest published stable release
-(https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5). Always
+(https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0). Always
 verify the full commit SHA against the official GitHub Releases record before copying the Skill:
 
 ```bash
-git clone --depth 1 --branch v0.11.5 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.5 &&
-  test "$(git -C /tmp/skills-repo-v0.11.5 rev-parse HEAD)" = "66290f714dae67766bf13e8b6fb8efe0462c27d0" &&
-  cp -R /tmp/skills-repo-v0.11.5/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.11.5
+git clone --depth 1 --branch v0.12.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.12.0 &&
+  test "$(git -C /tmp/skills-repo-v0.12.0 rev-parse HEAD)" = "1eead0dd36ae3c5770471cdd2aa644c84e2a9d0b" &&
+  cp -R /tmp/skills-repo-v0.12.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.12.0
 ```
 
-**Windows / Release-ZIP alternative**: Download `agent-skills-setup-0.11.5.zip` and
-`SHA256SUMS` from [GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5),
+**Windows / Release-ZIP alternative**: Download `agent-skills-setup-0.12.0.zip` and
+`SHA256SUMS` from [GitHub Release `v0.12.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0),
 verify the digest with `Get-FileHash -Algorithm SHA256` (PowerShell) or `sha256sum -c`,
 and extract `agent-skills-setup/` into your client's Skills directory.
 
@@ -117,8 +117,8 @@ syntax and exit codes `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Source version**: `0.12.0` (published tag remains [GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5),
-  commit `66290f714dae67766bf13e8b6fb8efe0462c27d0` until post-tag pin). Verify the tag, commit SHA, and
+- **Source version**: `0.12.0` (published tag remains [GitHub Release `v0.12.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0),
+  commit `1eead0dd36ae3c5770471cdd2aa644c84e2a9d0b` until post-tag pin). Verify the tag, commit SHA, and
   `SHA256SUMS` on GitHub Releases before installing.
 - **What `0.12.0` adds**: Full 91-product `2026-12-19` documentation refresh (including
   `deepseek-harness`, 91 honest `not-run` native GUI matrix rows in

@@ -4,7 +4,7 @@
 
 - **Repository**: https://github.com/Luckycat133/skills-repo
 - **Author**: Luckycat133
-- **Source version**: 0.12.0 (latest published stable tag [`v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5), immutable commit `66290f714dae67766bf13e8b6fb8efe0462c27d0`; native client runtime matrix `not-run`)
+- **Source version**: 0.12.0 (published tag [`v0.12.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0), immutable commit `1eead0dd36ae3c5770471cdd2aa644c84e2a9d0b`; native client runtime matrix `not-run`)
 - **License**: MIT
 - **Runtime Requirement**: Python 3.11+ standard library only (zero external packages; PEP 723 metadata)
 
@@ -44,13 +44,13 @@ All operations run via `python3 "<SKILL_DIR>/scripts/migrate_context.py" <subcom
 
 ## 3. Installation & Usage
 
-Install the latest reviewed stable release (https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5) after verifying its immutable commit SHA against the official GitHub Releases record (on Windows, download `agent-skills-setup-0.11.5.zip` + `SHA256SUMS` from GitHub Releases and verify with `Get-FileHash -Algorithm SHA256`):
+Install the latest reviewed stable release (https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0) after verifying its immutable commit SHA against the official GitHub Releases record (on Windows, download `agent-skills-setup-0.12.0.zip` + `SHA256SUMS` from GitHub Releases and verify with `Get-FileHash -Algorithm SHA256`):
 
 ```bash
-git clone --depth 1 --branch v0.11.5 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.5 &&
-  test "$(git -C /tmp/skills-repo-v0.11.5 rev-parse HEAD)" = "66290f714dae67766bf13e8b6fb8efe0462c27d0" &&
-  cp -R /tmp/skills-repo-v0.11.5/skills/agent-skills-setup /path/to/your-skills-dir/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.11.5
+git clone --depth 1 --branch v0.12.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.12.0 &&
+  test "$(git -C /tmp/skills-repo-v0.12.0 rev-parse HEAD)" = "1eead0dd36ae3c5770471cdd2aa644c84e2a9d0b" &&
+  cp -R /tmp/skills-repo-v0.12.0/skills/agent-skills-setup /path/to/your-skills-dir/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.12.0
 ```
 
 ### Natural Language Prompts
