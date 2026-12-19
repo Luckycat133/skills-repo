@@ -3978,6 +3978,9 @@ def cmd_sync_skills(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     """Copy verified SKILL.md folders from any profile or directory to any tool's skills dir."""
     if (args.src_dir is None) == (args.src_profile is None):
         raise SafetyRefusalError("invalid_skill_source", "Provide exactly one of --src-dir or --src-profile.")
+    wanted = None if args.skills is None else [x.strip() for x in args.skills.split(",") if x.strip()]
+    if wanted == []:
+        raise SafetyRefusalError("invalid_skills", "Specify at least one name for --skills, or omit it to sync all.")
     ws_lex, home_lex = _lexical_abs(args.workspace), _lexical_abs(args.home)
     ws, home = ws_lex.resolve(), home_lex.resolve()
     dst_root, dst_parent_auth = _resolve_cli_endpoint(args.dst_dir, ws_lex=ws_lex, ws=ws, home_lex=home_lex, home=home, label="sync_skills_dst", forbid_root=True)
@@ -3997,8 +4000,7 @@ def cmd_sync_skills(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         excluded.extend(inv.excluded)
 
     actions: list[dict[str, Any]] = []
-    if args.skills:
-        wanted = [x.strip() for x in args.skills.split(",") if x.strip()]
+    if wanted is not None:
         by_name = {s.name: s for s in skills}
         selected = [by_name[w] for w in wanted if w in by_name]
         actions.extend(act("skills", w, "deferred", dst_root / w, reason="skill_not_found") for w in wanted if w not in by_name)

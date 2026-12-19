@@ -202,6 +202,43 @@ class TraeCnAndSyncSkillsTests(unittest.TestCase):
             self.assertEqual(r3["conflicts"][0]["id"], "plain-skill")
             self.assertEqual((dst_dir / "plain-skill" / "SKILL.md").read_text(encoding="utf-8"), "modified locally\n")
 
+    def test_sync_explicit_empty_selection_never_copies_all_skills(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src, dst, home = root / "src", root / "dst", root / "home"
+            home.mkdir()
+            for name in ("alpha", "beta"):
+                folder = src / name
+                folder.mkdir(parents=True)
+                (folder / "SKILL.md").write_text("# " + name + "\n", encoding="utf-8")
+
+            def sync(*opts):
+                return run_cli("sync-skills", "--src-dir", str(src), "--dst-dir", str(dst),
+                               "--workspace", str(root), "--home", str(home), *opts)
+
+            for raw in ("", "  ", " , , "):
+                for mode in ((), ("--dry-run",), ("--strict-conflicts",)):
+                    with self.subTest(raw=raw, mode=mode):
+                        code, report, err = sync("--skills", raw, *mode)
+                        self.assertEqual(code, 2, (report, err))
+                        self.assertEqual(report["error"], "invalid_skills")
+                        self.assertFalse(dst.exists())
+
+            dst.mkdir()
+            manual = dst / "unrelated.md"
+            manual.write_bytes(b"original destination bytes\r\n")
+            for raw in ("", ",", "   "):
+                self.assertEqual(sync("--skills", raw)[0], 2)
+                self.assertEqual(list(dst.iterdir()), [manual])
+                self.assertEqual(manual.read_bytes(), b"original destination bytes\r\n")
+
+            code, _, err = sync("--skills", " alpha, ")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(sorted(p.name for p in dst.iterdir()), ["alpha", "unrelated.md"])
+            code, _, err = sync()  # Only omission means all discovered Skills.
+            self.assertEqual(code, 0, err)
+            self.assertEqual(sorted(p.name for p in dst.iterdir()), ["alpha", "beta", "unrelated.md"])
+
     def test_all_builtin_profiles_smoke_roundtrip(self) -> None:
         mod = load_script_module()
         profiles = list(mod.CANONICAL_PROFILES)
