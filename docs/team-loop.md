@@ -87,5 +87,12 @@ All irreversible, remote, or external actions are bundled into a single numbered
   1. **Branch-cut origin parity guard**: Assert `git rev-parse HEAD == origin/main` (and keep external auto-syncs targeted away from `main`) before cutting any new cycle branch, preventing background commits on local `main` from polluting a cycle's base.
   2. **Automated release & post-release parity gate**: Use `scripts/build_release_bundle.py` for Gate C (`v0.11.5+`) and enforce `test_pinned_install_release_tag_and_sha_match_across_readmes_and_llms` in Stage 4 to eliminate manual 11-file SHA/URL/placeholder drift.
 
+### Cycle 3 (`2026-12-19`, branch `dev/2026-12-19-cycle3`, release `v0.11.5`)
+- **Focus**:
+  1. Fix mixed-key JSON/TOML settings `--strict-conflicts` reporting (`_settings_merge_result`) and add `--categories` filtering to `import-device` (`0.11.4 -> 0.11.5`).
+  2. Close remaining security/CLI test blind spots (`tests/test_security_edge_cases.py`: `--allow-broaden-scope`, `patch-mcp --dst-format`, `import-device` manifest tampering/corruption matrix, and `BackupManager` safety refusals).
+  3. Add 4-language first-5-minute troubleshooting + Windows Release-ZIP install guidance (`README*.md`, `llms-full.txt`), add branch-scoped `concurrency:` to `.github/workflows/validate.yml`, align `SUPPORT.md`/`CONTRIBUTING.md`/`CHANGELOG.md`/`docs/release-checklist.md`, and dogfood `scripts/build_release_bundle.py` live for Gate C `v0.11.5`.
+
+
 
 
