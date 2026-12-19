@@ -55,18 +55,18 @@ agente anfitrión (por ejemplo `.claude/skills/agent-skills-setup`,
 `dev/`, `evals/`, `docs/` y `tests/` son solo para el mantenimiento del repositorio.
 
 El siguiente ejemplo instala la última versión estable publicada
-(https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5).
+(https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0).
 Comprueba siempre el SHA completo contra el registro oficial de GitHub Releases antes de copiar el Skill:
 
 ```bash
-git clone --depth 1 --branch v0.11.5 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.5 &&
-  test "$(git -C /tmp/skills-repo-v0.11.5 rev-parse HEAD)" = "66290f714dae67766bf13e8b6fb8efe0462c27d0" &&
-  cp -R /tmp/skills-repo-v0.11.5/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.11.5
+git clone --depth 1 --branch v0.12.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.12.0 &&
+  test "$(git -C /tmp/skills-repo-v0.12.0 rev-parse HEAD)" = "1eead0dd36ae3c5770471cdd2aa644c84e2a9d0b" &&
+  cp -R /tmp/skills-repo-v0.12.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.12.0
 ```
 
-**Alternativa para Windows / ZIP de lanzamiento**: Descarga `agent-skills-setup-0.11.5.zip`
-y `SHA256SUMS` desde [GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5),
+**Alternativa para Windows / ZIP de lanzamiento**: Descarga `agent-skills-setup-0.12.0.zip`
+y `SHA256SUMS` desde [GitHub Release `v0.12.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0),
 comprueba el hash con `Get-FileHash -Algorithm SHA256` (PowerShell) o `sha256sum -c`, y
 extrae `agent-skills-setup/` en el directorio de Skills de tu cliente.
 
@@ -116,8 +116,8 @@ todas las opciones y los códigos de salida `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Versión de origen**: `0.12.0` (la etiqueta publicada sigue siendo [GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5),
-  commit `66290f714dae67766bf13e8b6fb8efe0462c27d0` hasta el fijado posterior a la etiqueta). Comprueba la etiqueta, el SHA de
+- **Versión de origen**: `0.12.0` (la etiqueta publicada sigue siendo [GitHub Release `v0.12.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0),
+  commit `1eead0dd36ae3c5770471cdd2aa644c84e2a9d0b` hasta el fijado posterior a la etiqueta). Comprueba la etiqueta, el SHA de
   commit y `SHA256SUMS` en GitHub Releases antes de instalar.
 - **Novedades de `0.12.0`**: Actualización documental completa de los 91 productos (`2026-12-19`, incluyendo `deepseek-harness` y 91 filas `not-run` en `evals/client-matrix.json`), 5 nuevos perfiles integrados (`40 -> 45`: `gitlab-duo`, `rovodev`, `blackbox`, `replit`, `zencoder`) y actualización de rutas en `qoder-cn`, `copilot-cli`, `warp` y `windsurf`, sobre los informes de conflicto JSON/TOML y `--categories` de `0.11.5`.
 - **Límite de evidencia**: Consulta [docs/validation-status.md](docs/validation-status.md)

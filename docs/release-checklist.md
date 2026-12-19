@@ -74,3 +74,5 @@ authorization to publish.
   [team-loop.md](team-loop.md) for (A) push/PR, (B) merge to `main` & branch cleanup,
   (C1) Git tag & GitHub Release, (C2) ClawHub & multi-platform publish, and (D) external
   social promotion.
+
+- Published **`v0.12.0`** (`2026-12-19`, PR `#53` 13/13 CI green, commit `1eead0dd36ae3c5770471cdd2aa644c84e2a9d0b`, [GitHub Release](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0), [Discussion `#54`](https://github.com/Luckycat133/skills-repo/discussions/54), ClawHub `0.12.0` submitted): `agent-skills-setup-0.12.0.zip` `sha256:879e9132ca6532b52c8b2c6da234a7ae4c9cdb3240a8ca62a6e1905b7c5d803f`, `skills-repo-v0.12.0-bundle.zip` `sha256:7ff10b3529162812fa66665f809fe60dde580e0bd9fac3d7d5de5830d914ef19`, `SHA256SUMS` `sha256:50a677c316fc5fe81a3558c24f975a75fe6c5dfc9925bb8d071c03033aa0e7cd`.
