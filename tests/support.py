@@ -57,7 +57,7 @@ def load_script_module(module_name: str = "migrate_context_test") -> Any:
 def write_text_or_json(path: Path, content: str | dict[str, Any]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     text = content if isinstance(content, str) else json.dumps(content, indent=2, ensure_ascii=False) + "\n"
-    path.write_text(text, encoding="utf-8")
+    path.write_text(text, encoding="utf-8", newline="\n")
     return path
 
 

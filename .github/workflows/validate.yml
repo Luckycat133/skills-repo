@@ -1,7 +1,7 @@
 name: Validate skills
 on:
   push:
-    branches: [main, 'chore/refactor-redundancy-*']
+    branches: [main, 'dev/**']
   pull_request:
     branches: [main]
 permissions:

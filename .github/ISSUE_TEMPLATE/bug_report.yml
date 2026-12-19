@@ -38,7 +38,9 @@ body:
         - "inspect (discovery / inventory)"
         - "export-device (device transfer export)"
         - "import-device (device transfer restore)"
+        - "sync-skills (generic Skill folder sync)"
         - "patch-mcp (custom/long-tail MCP patch)"
+        - "copy-files (generic out-of-band file/dir copy)"
         - "guided agent edit (Skill reference guidance)"
         - "other"
     validations:

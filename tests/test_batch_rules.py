@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from support import WorkspaceTestCase
+from support import WorkspaceTestCase, load_script_module
 
 
 class BatchRulesTests(WorkspaceTestCase):
@@ -27,6 +27,49 @@ class BatchRulesTests(WorkspaceTestCase):
         self.assertIn("Always use fixtures.", (self.workspace / "AGENTS.md").read_text(encoding="utf-8"))
         self.assertIn("alwaysApply: false", (self.workspace / ".cursor/rules/scoped.mdc").read_text(encoding="utf-8"))
 
+    def test_indentless_paths_list_remains_scoped_after_migration(self):
+        # YAML writers commonly align block-sequence dashes with the key.
+        rule = self.write(".claude/rules/fixtures.md",
+                          "---\npaths:\n- 'tests/**'\n- 'fixtures/**'  # generated path\n"
+                          "description: Fixture rules\n---\nUse fixtures only here.\n")
+        original = rule.read_bytes()
+        expected = ("glob_scoped", ["tests/**", "fixtures/**"])
+        observed, = self.rules("claude-code")
+        self.assertEqual((observed["kind"], observed["globs"]), expected)
+        options = ("--source", "claude-code", "--target", "cursor", "--categories",
+                   "instructions", "--strict-conflicts")
+        self.assertEqual(self.cli_proj("migrate", *options)["summary"]["migrated"], 1)
+        target, = self.rules("cursor")
+        self.assertEqual((target["kind"], target["globs"]), expected)
+        self.assertFalse((self.workspace / "AGENTS.md").exists())
+        self.assertEqual(self.cli_proj("migrate", *options)["summary"]["noop"], 1)
+        self.assertEqual(rule.read_bytes(), original)
+
+    def test_windows_utf8_bom_does_not_widen_a_scoped_rule(self):
+        # A Windows editor may emit both a UTF-8 signature and CRLF. They
+        # aren't Markdown content and must not hide the paths frontmatter.
+        rule = self.write(".claude/rules/fixture.md", "")
+        source = "\ufeff---\r\npaths: [tests/**]\r\n---\r\nOnly use fixture data.\r\n".encode()
+        rule.write_bytes(source)
+        observed, = self.rules("claude-code")
+        self.assertEqual((observed["kind"], observed["globs"]), ("glob_scoped", ["tests/**"]))
+        options = ("--source", "claude-code", "--target", "cursor", "--categories", "instructions",
+                   "--strict-conflicts")
+        self.assertEqual(self.cli_proj("migrate", *options)["summary"]["migrated"], 1)
+        target, = self.rules("cursor")
+        self.assertEqual((target["kind"], target["globs"]), ("glob_scoped", ["tests/**"]))
+        self.assertFalse((self.workspace / "AGENTS.md").exists())
+        self.assertEqual(self.cli_proj("migrate", *options)["summary"]["noop"], 1)
+        self.assertEqual(rule.read_bytes(), source)
+
+    def test_bom_only_changes_recognition_of_a_complete_header(self):
+        parse = load_script_module().parse_frontmatter
+        for text in ("\ufeffPlain Markdown.\n", "\ufeff---\nNo closing delimiter.\n"):
+            self.assertEqual(parse(text), ({}, text))
+        meta, body = parse("\ufeff---\ntrigger: manual\n---\nbody\ufefftext\n")
+        self.assertEqual(meta, {"trigger": "manual"})
+        self.assertEqual(body, "body\ufefftext\n")
+
     def test_nested_basename_rules_remain_distinct_and_idempotent(self):
         self.write(".cursor/rules/a/check.mdc", "---\nalwaysApply: true\n---\nFirst fixture.\n")
         self.write(".cursor/rules/b/check.mdc", "---\nalwaysApply: true\n---\nSecond fixture.\n")
@@ -37,6 +80,58 @@ class BatchRulesTests(WorkspaceTestCase):
         migrated = (self.workspace / "AGENTS.md").read_text(encoding="utf-8")
         self.assertIn("First fixture.", migrated)
         self.assertIn("Second fixture.", migrated)
+
+    def test_rule_identity_keeps_first_source_per_scope_and_activation(self):
+        self.write(
+            "AGENTS.md",
+            "<!-- agent-skills-setup:begin id=shared sha256=a2721ae36b64 -->\n"
+            "First fixture.\n<!-- agent-skills-setup:end id=shared -->\n",
+        )
+        self.write(".cursor/rules/shared.md", "Later fixture.\n")
+        self.write(".cursor/rules/shared.mdc", "---\nglobs: '*.py'\n---\nPython rules.\n")
+        self.write(self.home / ".cursor/rules/shared.md", "User rules.\n")
+
+        options = ("--scope", "all", "--categories", "instructions")
+        report = self.run_cli("inspect", "--profiles", "cursor", *options)
+        self.assertEqual(
+            [(r["id"], r["scope"], r["kind"], r["source"]) for r in report["profiles"][0]["instructions"]],
+            [
+                ("shared", "project", "always_on", "$WORKSPACE/AGENTS.md"),
+                ("shared", "project", "glob_scoped", "$WORKSPACE/.cursor/rules/shared.mdc"),
+                ("shared", "user", "always_on", "$HOME/.cursor/rules/shared.md"),
+            ],
+        )
+        migrate = ("migrate", "--source", "cursor", "--target", "claude-code", *options)
+        self.assertEqual(self.run_cli(*migrate)["summary"]["migrated"], 3)
+        self.assertEqual(self.run_cli(*migrate)["summary"]["noop"], 3)
+        project = (self.workspace / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertIn("First fixture.", project)
+        self.assertNotIn("Later fixture.", project)
+        self.assertIn("User rules.", (self.home / ".claude/CLAUDE.md").read_text(encoding="utf-8"))
+        self.assertIn('"*.py"', (self.workspace / ".claude/rules/shared.md").read_text(encoding="utf-8"))
+
+    def test_rule_discovery_does_not_rescan_inventory_per_file(self):
+        # Count visits rather than relying on wall-clock timing in CI.
+        class CountingRules(list):
+            visits = 0
+
+            def __iter__(self):
+                for rule in super().__iter__():
+                    self.visits += 1
+                    yield rule
+
+        mod = load_script_module("batch_rule_discovery")
+        seed = mod.DiscoveredRule("rule-0", "project", "always_on", "Already present.")
+        rules = CountingRules([seed])
+        inventory = mod.ProfileInventory("cursor", rules=rules)
+        paths = mod.get_profile_paths("cursor", self.workspace, self.home)
+        for i in range(32):
+            self.write(f".cursor/rules/rule-{i}.md", "Fixture.\n")
+
+        mod._discover_profile_instructions(paths, self.workspace, self.home, True, False, inventory)
+        self.assertEqual(len(rules), 32)
+        self.assertIs(rules[0], seed)
+        self.assertLessEqual(rules.visits, len(rules))
 
     def test_directory_rules_are_reported_without_scope_widening(self):
         self.write("AGENTS.md", "Root fixture.\n")

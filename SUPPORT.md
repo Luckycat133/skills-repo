@@ -1,10 +1,10 @@
 # Support
 
 Report the exact source/target product and profile, versions when known, requested
-scope, subcommand (`inspect`, `migrate`, `export-device`, `import-device`, or
-`patch-mcp`), expected result, and a minimal redacted before/after example. Never paste
-API keys, `.env` values, raw configuration files, or session data — public issues are
-not automatically sanitized.
+scope, subcommand (`inspect`, `migrate`, `export-device`, `import-device`, `sync-skills`,
+`patch-mcp`, or `copy-files`), expected result, and a minimal redacted before/after
+example. Never paste API keys, `.env` values, raw configuration files, or session data —
+public issues are not automatically sanitized.
 
 This is an agent-guidance Skill with a local stdlib helper (`scripts/migrate_context.py`),
 not a hosted migration service. Marketplace copies may differ from this unreleased

@@ -1,17 +1,20 @@
-# Remaining work after the 2026-11-16 script & reference upgrade
+# Remaining work after the 0.11.x script & reference upgrade
 
 ## Completed in this branch
 
 - Agent-first scope reset preserved: no `.acb` engine, signing service, SQLite store,
   background daemon, auto-installer, telemetry, or fake Cartesian matrix.
-- Added `skills/agent-skills-setup/scripts/migrate_context.py` (Python 3.11+ stdlib,
-  PEP 723 metadata) supporting `inspect`, `migrate`, `export-device`, `import-device`,
-  and `patch-mcp` with zero-context-leak `0700`/`0600` out-of-band secret handling,
-  `--redact-secrets`, Git-tracked secret protection, JSONC/TOML/MDC parsers, idempotent
-  Markdown section markers, and private `0600` backups.
-- Enriched `references/` and all 30 `references/products/*.md` family docs with concrete
-  candidate paths, root keys, frontmatter fields, and env interpolation rules while
-  keeping the packaged Skill comfortably under `260,000` bytes.
+- Maintained `skills/agent-skills-setup/scripts/migrate_context.py` (Python 3.11+ stdlib,
+  PEP 723 metadata) supporting all 7 subcommands (`inspect`, `migrate`, `export-device`,
+  `import-device`, `sync-skills`, `patch-mcp`, `copy-files`) across 40 built-in declarative
+  profiles with zero-context-leak `0700`/`0600` (and Windows ACL) out-of-band secret
+  handling, `--redact-secrets`, Git-tracked secret protection, JSONC/TOML/MDC parsers,
+  idempotent Markdown section markers, structured `agent_handoff` reporting, and opt-in
+  private `0600` backups (`--backup-dir`).
+- Enriched `references/` and all 90 standalone `references/products/*.md` docs (plus
+  progressive category sub-files) with concrete candidate paths, root keys, frontmatter
+  fields, and env interpolation rules; packaging enforces the explicit allowlist with no
+  fixed byte limit (see [acceptance.md](acceptance.md)).
 
 ## Pending: real native-client runs
 

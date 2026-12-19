@@ -4,26 +4,98 @@
 
 `agent-skills-setup` は既存の AI コーディングエージェント向けの移植可能な
 [Agent Skill](https://agentskills.io/specification) です。ルール・指示、Agent Skills、
-MCP サーバー定義、コマンド、カスタムエージェント、フック、ユーザー作成メモリ、および
-API キー / `.env` シークレットを、**平文の秘密値を LLM のプロンプトコンテキストに露出させずに**
-IDE・CLI・PC 間で移行・変換します。
+MCP サーバー定義、プロンプト、スラッシュコマンド、ワークフロー、カスタムエージェント、フック、
+ユーザー作成メモリ、および API キー / `.env` シークレットを、**平文の秘密値を LLM の
+プロンプトコンテキストに露出させずに** IDE・CLI・PC 間で移行・変換・転送します。
 
-## ゼロ・コンテキスト漏洩設計
+## 移行対象と常に除外されるもの
+
+| 移行・転送対象（明示的なスコープ内） | 常に除外（コピーしない） |
+| --- | --- |
+| ルール・指示（`AGENTS.md`、`CLAUDE.md`、`.cursor/rules` など）、Agent Skills（`SKILL.md` フォルダ）、MCP サーバー定義（`JSON`/`JSONC`/`TOML`）、プロンプト、スラッシュコマンド、ワークフロー、カスタムエージェント、フック（既定では未有効化の `agent_handoff`）、ユーザー作成メモリ、移植可能な設定、`.env*` / MCP シークレット（アウトオブバンド転送または `--redact-secrets`） | チャット履歴・トランスクリプト、SQLite/LevelDB データベース、ベクトルインデックス、キャッシュ、OAuth / セッション Cookie、承認・信頼グラント、壊れたシンボリックリンク |
+
+## アーキテクチャとゼロ・コンテキスト漏洩設計
 
 - **Agent-First + 依存ゼロ標準ライブラリスクリプト**: 簡潔な `SKILL.md`、段階的リファレンス
-  (`references/`)、テンプレート (`assets/`)、および Python 3.11+ 標準ライブラリスクリプト
-  (`skills/agent-skills-setup/scripts/migrate_context.py`) のみを配布します。旧 `.acb`
-  バンドルエンジン、署名サービス、常駐デーモンは含みません。
-- **アウトオブバンド `0700`/`0600` シークレット移行**: デフォルトで MCP 認証情報や `.env*` を
-  ディスク間で直接 `0600` 権限で書き込み（変更前バックアップも `0600`）、Git 管理下ファイルへの
-  意図しない秘密値書き込みを拒否し、`stdout` や `MIGRATION.md` には変数名と `sha256[:8]`
-  のみを出力します。秘密値を伏せる場合は `--redact-secrets` を指定します。
-- **プロファイルと製品別ガイド**：`inspect --list-profiles` で組み込みプロファイルを
-  確認できます。[製品一覧](skills/agent-skills-setup/references/products.md) から、
-  対象クライアントのガイドとカテゴリ別の資料を参照できます。
+  （`references/`）、テンプレート（`assets/`）、および単一の Python 3.11+ 標準ライブラリスクリプト
+  （`skills/agent-skills-setup/scripts/migrate_context.py`、PEP 723 メタデータ付き）のみを配布します。
+  旧 `.acb` バンドルエンジン、署名サービス、SQLite ストア、常駐デーモン、自動インストーラー、テレメトリは含みません。
+- **アウトオブバンド秘密値移行（POSIX `0700`/`0600`・Windows プライベート ACL 検証）**: デフォルトで
+  API キー、MCP `env`/`headers`、`.env*` をディスク間で直接転送します。POSIX では `0700` ディレクトリと
+  `0600` ファイル権限を強制し、Windows では書き込み前にプライベート ACL を検証します（共有権限ターゲットは
+  `unsafe_windows_acl` で安全に拒否）。Git 管理下ファイルへの平文書き込みを防ぎ、`stdout` や
+  `MIGRATION.md` には変数名、`has_secrets`、8 桁の `sha256[:8]` のみを出力します。秘密値を環境変数
+  プレースホルダーに置換する場合は `--redact-secrets` を指定します。
+- **40 の組み込みプロファイル・90 の製品別ガイド・3 つの汎用プリミティブ**: `inspect --list-profiles`
+  で 40 の組み込み宣言型プロファイル（Claude Code、Cursor、Codex、VS Code、Copilot CLI、Gemini CLI、
+  Antigravity、Windsurf、Cline、Kilo Code、Zed、OpenCode、Kiro、Junie、TRAE、Qoder、CodeBuddy など）を
+  確認できます。[製品カタログ](skills/agent-skills-setup/references/products.md) が 90 の独立製品ガイド
+  （+ 25 のカテゴリ別サブファイル）を案内し、その他のツールも汎用コマンド `sync-skills`、`patch-mcp`、
+  `copy-files` で組み合わせ可能です。**掲載・組み込み済みであっても、実機ネイティブ IDE での実行認証とは別です。**
+- **デフォルト完全コピーと不要ディレクトリなし**: ファイルとフォルダを値コピーします（明示要求がない限り
+  シンボリックリンクを作成しません）。`--source`/`--target`/`--profiles` の境界を厳守し、既定のバックアップ
+  ディレクトリや `.migration-review/` は作成しません（ロールバック用バックアップが必要な場合のみ
+  `--backup-dir <dir>` を明示指定）。フックや非可逆設定は `stdout` JSON に構造化 `agent_handoff` として
+  返却し、互換フックの有効化は明示的な `--activate-hooks` 指定時のみ行います。
 
-最新の安定版のコミット SHA を公式リリース記録と照合してください。
-クライアントの公式 Skills ディレクトリには `skills/agent-skills-setup/` のみを配置してください。
-未公開の `0.11.3` の検証状況は [docs/validation-status.md](docs/validation-status.md) を参照してください。
+## インストール
 
-[コントリビュート](CONTRIBUTING.md) · [セキュリティ](SECURITY.md) · [ライセンス (MIT)](LICENSE)
+ホストエージェント公式の Skills ディレクトリ（例: `.claude/skills/agent-skills-setup`、
+`.cursor/skills/agent-skills-setup`、`.agents/skills/agent-skills-setup`）へ **`skills/agent-skills-setup/` のみ**
+を配置してください。`dev/`、`evals/`、`docs/`、`tests/` はリポジトリ管理専用です。
+
+以下は検証済みの従来安定版（**`v0.11.1`**）をインストールするピン留め例です（最新の
+リリースタグとコミット SHA は公式 GitHub Releases ページで確認し、配置前に必ず完全な
+コミット SHA を照合してください）：
+
+```bash
+git clone --depth 1 --branch v0.11.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.1 &&
+  test "$(git -C /tmp/skills-repo-v0.11.1 rev-parse HEAD)" = "0d8449810fe0fd857598840258aecc73e7c604f6" &&
+  cp -R /tmp/skills-repo-v0.11.1/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.11.1
+```
+
+配置先はご利用のクライアントに合わせて変更してください（例: `~/.claude/skills/agent-skills-setup`、
+`.cursor/skills/agent-skills-setup`）。
+
+## 使い方
+
+### 自然言語での一文リクエスト（ホストエージェント経由）
+
+- *「このリポジトリの Cursor のルール・Skills・MCP 設定（API キー含む）を Claude Code と Codex に移行して。」*
+- *「Cursor の MCP サーバーを VS Code に移行し、すべてのシークレットを環境変数プレースホルダーに置換して。」*
+- *「PC を買い替えるので、AI コーディング設定とキーをすべて `~/context-transfer` にエクスポートして。」*
+- *「この新しい PC に `~/context-transfer` の設定を復元して。」*
+
+### CLI の直接実行（`migrate_context.py`）
+
+`--dry-run` を指定するとファイル書き込みなしで事前確認できます：
+
+```bash
+python3 skills/agent-skills-setup/scripts/migrate_context.py inspect --list-profiles
+python3 skills/agent-skills-setup/scripts/migrate_context.py inspect --workspace . --profiles cursor,claude-code,codex --summary
+python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cursor --target claude-code,codex --workspace . --dry-run
+python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cursor --target vscode --workspace . --redact-secrets --dry-run
+python3 skills/agent-skills-setup/scripts/migrate_context.py export-device --profiles antigravity,claude-code,codex --output ~/context-transfer
+python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same
+```
+
+40 の組み込みプロファイル以外のクライアントには、汎用プリミティブ `sync-skills`、`patch-mcp`、`copy-files` を
+組み合わせて使用できます（詳細と終了コード `0`/`2`/`3` は `migrate_context.py --help` を参照）。
+
+## 検証と現在のステータス
+
+```bash
+bash validate-all.sh
+```
+
+- **ソースバージョン**: `0.11.4`。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
+- **`0.11.4` の主な改善点（`v0.11.1` 以降）**: 40 の組み込み宣言型プロファイル、90 の独立製品ガイド（+ 25 の
+  カテゴリ別サブファイル）、`Antigravity <-> Claude Code <-> Codex` の 3 方向等価移行、Windows プライベート
+  ACL 検証、設定・バックアップの原子的書き込み、正規化名が重複する別個のネイティブルール保持、ポータブルな
+  指示ファイル名、書き込み失敗時に不完全な出力を残さない原子的デバイス転送バンドル作成。
+- **検証の境界**: ローカル検証（契約・極端境界・カナリア零漏洩・E2E CLI・再現可能な `package_skill.py`）と、
+  未実施の実機ネイティブ GUI IDE 検証キュー（`evals/client-matrix.json`、現在 `not-run`）の詳細は
+  [docs/validation-status.md](docs/validation-status.md) を参照してください。
+
+[コントリビュート](CONTRIBUTING.md) · [セキュリティ](SECURITY.md) · [サポート](SUPPORT.md) · [変更履歴](CHANGELOG.md) · [ライセンス (MIT)](LICENSE)

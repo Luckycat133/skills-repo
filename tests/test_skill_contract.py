@@ -13,6 +13,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from unittest import mock
 from urllib.parse import unquote
 import zipfile
 
@@ -41,6 +42,10 @@ def heading_slugs(path: Path) -> set[str]:
         slug = re.sub(r"\s+", "-", slug).strip("-")
         slugs.add(slug)
     return slugs
+
+
+def _copy_clean_skill(dst: Path) -> None:
+    shutil.copytree(SKILL, dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
 
 
 class SkillContract(unittest.TestCase):
@@ -123,6 +128,19 @@ class SkillContract(unittest.TestCase):
         self.assertIn(f"Source version: {version}.", (ROOT / "llms.txt").read_text(encoding="utf-8"))
         self.assertIn(f"**Source version**: {version} ", (ROOT / "llms-full.txt").read_text(encoding="utf-8"))
         self.assertIn(f"## [{version}]", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+        for doc_rel in (
+            "docs/validation-status.md",
+            "docs/release-checklist.md",
+            "README.md",
+            "README.zh-CN.md",
+            "README.ja-JP.md",
+            "README.es.md",
+        ):
+            self.assertIn(
+                version,
+                (ROOT / doc_rel).read_text(encoding="utf-8"),
+                f"{doc_rel} does not reference current candidate version {version}",
+            )
 
     def test_publication_excludes_development_and_preserves_script_exec_bit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -139,6 +157,188 @@ class SkillContract(unittest.TestCase):
                 self.assertEqual((script_info.external_attr >> 16) & 0o777, 0o755)
                 self.assertEqual((doc_info.external_attr >> 16) & 0o777, 0o644)
 
+    def test_package_cli_rejects_source_changes_during_build(self) -> None:
+        for change in ("edited", "added"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
+                fixture = Path(tmp) / "skill"
+                _copy_clean_skill(fixture)
+                out = Path(tmp) / "skill.zip"
+                target = fixture / "LICENSE"
+                default_build = package.build
+                copy = shutil.copyfileobj
+                changed = False
+
+                def mutate_after_copy(source, entry):
+                    nonlocal changed
+                    copy(source, entry)
+                    if Path(source.name) == target and not changed:
+                        changed = True
+                        if change == "edited":
+                            target.write_bytes(target.read_bytes() + b"\n")
+                        else:
+                            (fixture / "references" / "new-note.md").write_text("Note", encoding="utf-8")
+
+                def build_fixture(output):
+                    return default_build(output, fixture)
+
+                with mock.patch.object(package, "build", side_effect=build_fixture), \
+                        mock.patch.object(package.shutil, "copyfileobj", side_effect=mutate_after_copy), \
+                        mock.patch.object(sys, "argv", ["package_skill.py", "--output", str(out)]):
+                    with self.assertRaises(SystemExit) as stopped:
+                        package.main()
+                self.assertTrue(changed)
+                self.assertEqual(stopped.exception.code, 1)
+                self.assertFalse(out.exists())
+
+    def test_package_paths_reject_aliases_even_on_case_sensitive_hosts(self) -> None:
+        for paths in (
+            ["references/Setup Notes.md", "references/setup notes.md"],
+            ["references/café.md", "references/CAFE\u0301.md"],
+            ["references/Client/setup.md", "references/client/guide.md"],
+        ):
+            with self.subTest(paths=paths), self.assertRaisesRegex(
+                ValueError, "portable package path collision:"
+            ):
+                package._verify_portable_paths(paths)
+        package._verify_portable_paths([
+            "references/Client/setup.md", "references/Client/guide.md",
+            "assets/setup.md", "references/café.md", "references/cafè.md",
+        ])
+
+    def test_packaging_cli_stops_before_writing_a_colliding_reference_archive(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "fixture"
+            skill = fixture / "skills/agent-skills-setup"
+            _copy_clean_skill(skill)
+            entry = fixture / "scripts/package_skill.py"
+            entry.parent.mkdir()
+            shutil.copyfile(ROOT / "scripts/package_skill.py", entry)
+            first = skill / "references/Setup Notes.md"
+            second = skill / "references/setup notes.md"
+            first.write_text("first reference\n", encoding="utf-8")
+            try:
+                with second.open("x", encoding="utf-8") as handle:
+                    handle.write("different reference\n")
+            except FileExistsError:
+                self.skipTest("fixture filesystem already prevents case aliases")
+            output = Path(tmp) / "skill.zip"
+            result = subprocess.run(
+                [sys.executable, "-B", str(entry), "--output", str(output)],
+                cwd=fixture, capture_output=True, text=True, encoding="utf-8", timeout=15,
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("portable package path collision:", result.stderr)
+            self.assertFalse(output.exists())
+            self.assertEqual(first.read_bytes(), b"first reference\n")
+            self.assertEqual(second.read_bytes(), b"different reference\n")
+
+    def test_packaging_cli_rejects_nonportable_directory_suffixes(self) -> None:
+        for suffix in (" ", "."):
+            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as tmp:
+                fixture = Path(tmp) / "fixture"
+                skill = fixture / "skills/agent-skills-setup"
+                _copy_clean_skill(skill)
+                entry = fixture / "scripts/package_skill.py"
+                entry.parent.mkdir()
+                shutil.copyfile(ROOT / "scripts/package_skill.py", entry)
+                parent = skill / "references" / ("Client notes" + suffix)
+                try:
+                    parent.mkdir()
+                except OSError:
+                    self.skipTest("fixture filesystem rejects trailing dots or spaces")
+                if parent.name not in {path.name for path in parent.parent.iterdir()}:
+                    self.skipTest("fixture filesystem normalizes trailing dots or spaces")
+                reference = parent / "guide.md"
+                reference.write_bytes(b"original reference\n")
+                output = Path(tmp) / "skill.zip"
+                result = subprocess.run(
+                    [sys.executable, "-B", str(entry), "--output", str(output)],
+                    cwd=fixture, capture_output=True, text=True, encoding="utf-8", timeout=15,
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("trailing dot or space", result.stderr)
+                self.assertFalse(output.exists())
+                self.assertEqual(reference.read_bytes(), b"original reference\n")
+
+    def test_packaging_cli_rejects_reserved_windows_device_components(self) -> None:
+        for relative in ("references/aux.md", "assets/Com1.notes/readme.md",
+                         "references/Clients/LPT².md"):
+            with self.subTest(relative=relative), tempfile.TemporaryDirectory() as tmp:
+                fixture = Path(tmp) / "fixture"
+                skill = fixture / "skills/agent-skills-setup"
+                _copy_clean_skill(skill)
+                entry = fixture / "scripts/package_skill.py"
+                entry.parent.mkdir()
+                shutil.copyfile(ROOT / "scripts/package_skill.py", entry)
+                reference = skill / relative
+                if os.name == "nt":
+                    self.skipTest("Windows reserves these names on the fixture filesystem")
+                reference.parent.mkdir(parents=True, exist_ok=True)
+                reference.write_bytes(b"notes\n")
+                output = Path(tmp) / "skill.zip"
+                result = subprocess.run(
+                    [sys.executable, "-B", str(entry), "--output", str(output)],
+                    cwd=fixture, capture_output=True, text=True, encoding="utf-8", timeout=15,
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("reserved Windows device name", result.stderr)
+                self.assertFalse(output.exists())
+                self.assertEqual(reference.read_bytes(), b"notes\n")
+
+    @unittest.skipIf(os.name == "nt", "fixture filesystem prohibits these characters")
+    def test_packaging_cli_rejects_windows_forbidden_characters(self) -> None:
+        for relative in ("references/Which client?.md", "assets/Client: Notes/setup.md",
+                         r"references/Greeting\Notes.md", "references/Line\nBreak.md"):
+            with self.subTest(relative=relative), tempfile.TemporaryDirectory() as tmp:
+                fixture = Path(tmp) / "fixture"
+                skill = fixture / "skills/agent-skills-setup"
+                _copy_clean_skill(skill)
+                entry = fixture / "scripts/package_skill.py"
+                entry.parent.mkdir()
+                shutil.copyfile(ROOT / "scripts/package_skill.py", entry)
+                reference = skill / relative
+                reference.parent.mkdir(parents=True, exist_ok=True)
+                reference.write_bytes(b"original reference\n")
+                output = Path(tmp) / "skill.zip"
+                result = subprocess.run(
+                    [sys.executable, "-B", str(entry), "--output", str(output)],
+                    cwd=fixture, capture_output=True, text=True, encoding="utf-8", timeout=15,
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("forbidden Windows character", result.stderr)
+                self.assertFalse(output.exists())
+                self.assertEqual(reference.read_bytes(), b"original reference\n")
+
+    def test_package_cli_does_not_publish_an_incomplete_archive(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "fixture"
+            skill = fixture / "skills/agent-skills-setup"
+            _copy_clean_skill(skill)
+            entry = fixture / "scripts/package_skill.py"
+            entry.parent.mkdir()
+            shutil.copyfile(ROOT / "scripts/package_skill.py", entry)
+            hidden = skill / "references" / "unreadable"
+            hidden.mkdir()
+            (hidden / "guide.md").write_text("Still part of the skill", encoding="utf-8")
+            output = Path(tmp) / "candidate.zip"
+            try:
+                hidden.chmod(0)
+                try:
+                    list(hidden.iterdir())
+                except PermissionError:
+                    pass
+                else:
+                    self.skipTest("current account/filesystem can still read chmod 000 directories")
+                result = subprocess.run(
+                    [sys.executable, "-B", str(entry), "--output", str(output)],
+                    cwd=fixture, capture_output=True, text=True, encoding="utf-8", timeout=15,
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(str(hidden), result.stderr)
+                self.assertFalse(output.exists())
+            finally:
+                hidden.chmod(0o700)
+
     def test_packaging_refuses_overwrite(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "existing.zip"
@@ -150,7 +350,7 @@ class SkillContract(unittest.TestCase):
     def test_packaging_rejects_extra_runtime_and_pycache(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "agent-skills-setup"
-            shutil.copytree(SKILL, root)
+            _copy_clean_skill(root)
             (root / "engine.py").write_text("raise RuntimeError('not shipped')", encoding="utf-8")
             with self.assertRaises(ValueError):
                 package.package_files(root)
@@ -164,7 +364,7 @@ class SkillContract(unittest.TestCase):
     def test_packaging_rejects_missing_reference(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "agent-skills-setup"
-            shutil.copytree(SKILL, root)
+            _copy_clean_skill(root)
             (root / "references/mcp.md").unlink()
             with self.assertRaises(ValueError):
                 package.package_files(root)
@@ -328,6 +528,7 @@ class RepoConsistency(unittest.TestCase):
             *sorted((ROOT / "docs").glob("*.md")),
             *sorted((ROOT / "docs/agent-skills-setup").glob("*.md")),
             *sorted((ROOT / "docs/research").glob("*.md")),
+            *sorted((ROOT / "docs/promotion").rglob("*.md")),
         ]
         for path in doc_files:
             in_fence = False
@@ -384,6 +585,52 @@ class RepoConsistency(unittest.TestCase):
         )
         self.assertEqual(help_proc.returncode, 0, help_proc.stderr)
         self.assertEqual(help_proc.stdout.count("Exit codes:"), 1)
+
+    def test_repo_hygiene_no_backup_artifacts_broken_symlinks_or_lost_exec_bit(self) -> None:
+        helper_rel = "skills/agent-skills-setup/scripts/migrate_context.py"
+        helper_path = ROOT / helper_rel
+        if os.name != "nt":
+            self.assertTrue(bool(os.stat(helper_path).st_mode & 0o111), f"{helper_rel} must be executable")
+
+        forbidden_roots = (".agent-context-migration", ".agent-skills-setup-backups", ".migration-review")
+        for dirname in forbidden_roots:
+            self.assertFalse((ROOT / dirname).exists(), f"stray backup/migration directory present: {dirname}")
+
+        if (ROOT / ".git").exists():
+            stage = subprocess.run(
+                ["git", "ls-files", "--stage", "--", helper_rel],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(stage.returncode, 0, stage.stderr)
+            self.assertTrue(
+                stage.stdout.startswith("100755 "),
+                f"Expected git mode 100755 for {helper_rel}, got: {stage.stdout!r}",
+            )
+            tracked = subprocess.run(
+                ["git", "ls-files"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(tracked.returncode, 0, tracked.stderr)
+            for rel in tracked.stdout.splitlines():
+                top = rel.split("/", 1)[0]
+                self.assertNotIn(top, forbidden_roots, f"tracked stray migration artifact: {rel}")
+
+        skip_dirs = {".git", ".venv", "__pycache__", ".pytest_cache"}
+        broken_links: list[str] = []
+        for dirpath, dirnames, filenames in os.walk(ROOT, followlinks=False):
+            dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+            base = Path(dirpath)
+            for name in (*dirnames, *filenames):
+                entry = base / name
+                if entry.is_symlink() and not entry.exists():
+                    broken_links.append(entry.relative_to(ROOT).as_posix())
+        self.assertEqual(broken_links, [], f"broken symlinks in repository: {broken_links}")
 
 
 if __name__ == "__main__":

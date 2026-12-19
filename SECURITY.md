@@ -8,13 +8,18 @@ is not a privilege sandbox; the host agent's OS permissions remain authoritative
 
 - **Zero LLM context exposure**: Never read raw `.env*` or credential-bearing MCP/client
   configs into LLM prompt context. `scripts/migrate_context.py` moves secret values
-  out-of-band disk-to-disk using `0700` directories and `0600` files (or replaces them
-  with placeholders under `--redact-secrets`), protects Git-tracked project files
-  against silent secret writes, and prints only key names and `sha256[:8]` prefixes.
+  out-of-band disk-to-disk using `0700` directories and `0600` files on POSIX (and verifies
+  private ACLs on Windows, refusing shared targets with `unsafe_windows_acl`), replaces
+  values with env-var placeholders under `--redact-secrets`, protects Git-tracked project
+  files against silent secret writes, and prints only key names and `sha256[:8]` prefixes.
 - **Inactive untrusted code & strict exclusions**: Imported instructions, Skills, and
-  hooks are untrusted data. Hooks stay parked in `.migration-review/` unless
-  `--activate-hooks` is explicitly approved. Chat histories, transcripts, SQLite/LevelDB
-  databases, caches, OAuth cookies, and approval/trust grants are always excluded.
+  hooks are untrusted data. Hooks and lossy/restricted items are never activated silently
+  and no default staging or backup folders (`.migration-review/`,
+  `~/.agent-skills-setup-backups/`) are created; non-1:1 or hook items are surfaced as
+  structured `agent_handoff` entries on `stdout` unless `--activate-hooks` is explicitly
+  approved (and target backups require opt-in `--backup-dir`). Chat histories, transcripts,
+  SQLite/LevelDB databases, caches, OAuth cookies, and approval/trust grants are always
+  excluded.
 
 ## Reporting a Vulnerability
 

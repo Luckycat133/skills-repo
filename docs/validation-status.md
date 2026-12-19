@@ -2,7 +2,7 @@
 
 Research date: 2026-11-07. Agent-first baseline:
 `2a65abed5cd0e80aeca2413dd1d183c01deabf42`.
-Current source candidate: `0.11.2` (unreleased). The checks below are evidence snapshots, not a native-client certification.
+Current source version: `0.11.4`. The checks below are historical evidence snapshots, not a validation run for this version or a native-client certification.
 
 | Level | Status |
 | --- | --- |
@@ -55,3 +55,21 @@ no native-client queue entry was promoted. See
   installed builds.
 - **Live MCP network handshakes & OAuth re-binding**: Intentionally not executed during
   migration or automated tests.
+
+## 0.11.4 local verification snapshot (2026-12-19)
+
+Branch: `dev/2026-12-15` (Cycle 1 + ported PR `#45` rule-index regression tests on top of `eb6376e68ffc54fe5f2056ea36105dfc7a3f8e05`).
+Host: macOS (`Darwin 27.3.0 arm64`), Python `3.12.15` (via `validate-all.sh`).
+This records local offline verification of `0.11.4`; it is **not** a native IDE/GUI certification or cross-OS CI pass.
+
+| Check | Status | Evidence / Scope |
+| --- | --- | --- |
+| `bash validate-all.sh` (unittest + CLI `--help` + `package_skill.py`) | PASS (local macOS) | Exit `0`; 184 offline unittest checks (`0` failures, `0` errors, `1` expected APFS case-insensitivity skip on `test_packaging_cli_stops_before_writing_a_colliding_reference_archive`) |
+| Zero-leak secret & security suites (`test_zero_leak_secrets.py`, `test_migrate_torture.py`, `test_migration_review_safety.py`, `test_cycle1_regressions.py`) | PASS (local macOS) | Covers `inspect`, `migrate`, `export-device`, `import-device`, `patch-mcp`, `sync-skills`, `copy-files`; POSIX `0700`/`0600`, Git-tracked secret refusal, `--redact-secrets`, cross-source rule conflict isolation, locked MCP reads, and subset `.env*` restore |
+| Reproducible Skill packaging (`scripts/package_skill.py`) | PASS (local macOS) | Back-to-back builds match SHA-256 `d21a36a9b5062ad3b245830da22c07ea540f82e47c6caf2ce8a1e9b3d6f13b8d` (`129` entries, `168,415` bytes, `0755` script mode, zero `dev/`/`evals/`/`docs/`/`tests/`/`__pycache__`) |
+| Repository hygiene & doc/version parity (`test_skill_contract.py`, `test_validation_ci.py`) | PASS (local macOS) | Zero tracked `.agent-context-migration/` or backup artifacts, zero broken symlinks, `100755` script mode, `0.11.4` parity across `SKILL.md`, `migrate_context.py`, `CHANGELOG.md`, `llms*.txt`, 4 `README*.md`, and release/validation docs |
+| GitHub Actions 5-job OS/Python CI matrix (`ubuntu-latest` 3.11/3.12/3.13, `macos-26` 3.12, `windows-latest` 3.12) | NOT RUN | Awaits push/PR trigger on exact commit head |
+| Official `skills-ref` validator | NOT RUN | Not installed locally and not run in offline suite |
+| Live host-agent behavior evals (`evals/cases.json` 15, `evals/catalog-cases.json` 21, `evals/workflow-cases.json` 10) | NOT RUN | All 46 cases remain `behavior-not-run` / `not-run` (only deterministic script-fixture subsets are exercised in `tests/test_e2e_workflows.py`) |
+| Native IDE/GUI discovery & activation (`evals/client-matrix.json`, 90 rows) | NOT RUN | All 90 entries remain `not-run` |
+| Native Windows, WSL, remote hosts & marketplace publication | NOT RUN | No live Windows/WSL execution or external publication performed |
