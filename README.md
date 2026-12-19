@@ -52,8 +52,9 @@ directory (for example `.claude/skills/agent-skills-setup`,
 `.cursor/skills/agent-skills-setup`, or `.agents/skills/agent-skills-setup`). Repository
 directories `dev/`, `evals/`, `docs/`, and `tests/` stay repository-only.
 
-The example below installs the latest published stable release (**`v0.11.1`**). Always
-verify the full commit SHA against the official release record before copying the Skill:
+The pinned example below installs prior reviewed release **`v0.11.1`** (check the
+official GitHub Releases page for the latest release tag and commit SHA, and always
+verify the full commit SHA before copying the Skill):
 
 ```bash
 git clone --depth 1 --branch v0.11.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.1 &&
@@ -97,7 +98,8 @@ syntax and exit codes `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Current candidate**: `0.11.4` (**unreleased**). Latest published release is `v0.11.1`.
+- **Source version**: `0.11.4`. Verify the release tag, commit SHA, and `SHA256SUMS` on
+  GitHub Releases before installing.
 - **What `0.11.4` adds over `v0.11.1`**: 40 built-in declarative profiles, 90 standalone
   per-product references (+ 25 category sub-files), 3-way `Antigravity <-> Claude Code <-> Codex`
   equivalence, Windows private ACL verification, atomic config/backup writes, preservation

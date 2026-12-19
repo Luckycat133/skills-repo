@@ -81,6 +81,58 @@ class BatchRulesTests(WorkspaceTestCase):
         self.assertIn("First fixture.", migrated)
         self.assertIn("Second fixture.", migrated)
 
+    def test_rule_identity_keeps_first_source_per_scope_and_activation(self):
+        self.write(
+            "AGENTS.md",
+            "<!-- agent-skills-setup:begin id=shared sha256=a2721ae36b64 -->\n"
+            "First fixture.\n<!-- agent-skills-setup:end id=shared -->\n",
+        )
+        self.write(".cursor/rules/shared.md", "Later fixture.\n")
+        self.write(".cursor/rules/shared.mdc", "---\nglobs: '*.py'\n---\nPython rules.\n")
+        self.write(self.home / ".cursor/rules/shared.md", "User rules.\n")
+
+        options = ("--scope", "all", "--categories", "instructions")
+        report = self.run_cli("inspect", "--profiles", "cursor", *options)
+        self.assertEqual(
+            [(r["id"], r["scope"], r["kind"], r["source"]) for r in report["profiles"][0]["instructions"]],
+            [
+                ("shared", "project", "always_on", "$WORKSPACE/AGENTS.md"),
+                ("shared", "project", "glob_scoped", "$WORKSPACE/.cursor/rules/shared.mdc"),
+                ("shared", "user", "always_on", "$HOME/.cursor/rules/shared.md"),
+            ],
+        )
+        migrate = ("migrate", "--source", "cursor", "--target", "claude-code", *options)
+        self.assertEqual(self.run_cli(*migrate)["summary"]["migrated"], 3)
+        self.assertEqual(self.run_cli(*migrate)["summary"]["noop"], 3)
+        project = (self.workspace / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertIn("First fixture.", project)
+        self.assertNotIn("Later fixture.", project)
+        self.assertIn("User rules.", (self.home / ".claude/CLAUDE.md").read_text(encoding="utf-8"))
+        self.assertIn('"*.py"', (self.workspace / ".claude/rules/shared.md").read_text(encoding="utf-8"))
+
+    def test_rule_discovery_does_not_rescan_inventory_per_file(self):
+        # Count visits rather than relying on wall-clock timing in CI.
+        class CountingRules(list):
+            visits = 0
+
+            def __iter__(self):
+                for rule in super().__iter__():
+                    self.visits += 1
+                    yield rule
+
+        mod = load_script_module("batch_rule_discovery")
+        seed = mod.DiscoveredRule("rule-0", "project", "always_on", "Already present.")
+        rules = CountingRules([seed])
+        inventory = mod.ProfileInventory("cursor", rules=rules)
+        paths = mod.get_profile_paths("cursor", self.workspace, self.home)
+        for i in range(32):
+            self.write(f".cursor/rules/rule-{i}.md", "Fixture.\n")
+
+        mod._discover_profile_instructions(paths, self.workspace, self.home, True, False, inventory)
+        self.assertEqual(len(rules), 32)
+        self.assertIs(rules[0], seed)
+        self.assertLessEqual(rules.visits, len(rules))
+
     def test_directory_rules_are_reported_without_scope_widening(self):
         self.write("AGENTS.md", "Root fixture.\n")
         self.write("src/AGENTS.md", "Nested fixture.\n")

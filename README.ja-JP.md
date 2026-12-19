@@ -44,8 +44,9 @@ MCP サーバー定義、プロンプト、スラッシュコマンド、ワー�
 `.cursor/skills/agent-skills-setup`、`.agents/skills/agent-skills-setup`）へ **`skills/agent-skills-setup/` のみ**
 を配置してください。`dev/`、`evals/`、`docs/`、`tests/` はリポジトリ管理専用です。
 
-以下は最新の公開済み安定版（**`v0.11.1`**）をインストールする例です。配置前に必ず公式リリース記録と
-完全なコミット SHA を照合してください：
+以下は検証済みの従来安定版（**`v0.11.1`**）をインストールするピン留め例です（最新の
+リリースタグとコミット SHA は公式 GitHub Releases ページで確認し、配置前に必ず完全な
+コミット SHA を照合してください）：
 
 ```bash
 git clone --depth 1 --branch v0.11.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.1 &&
@@ -88,7 +89,7 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **現在の開発候補**: `0.11.4`（**未公開**）。最新の公開済み安定版は `v0.11.1` です。
+- **ソースバージョン**: `0.11.4`。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
 - **`0.11.4` の主な改善点（`v0.11.1` 以降）**: 40 の組み込み宣言型プロファイル、90 の独立製品ガイド（+ 25 の
   カテゴリ別サブファイル）、`Antigravity <-> Claude Code <-> Codex` の 3 方向等価移行、Windows プライベート
   ACL 検証、設定・バックアップの原子的書き込み、正規化名が重複する別個のネイティブルール保持、ポータブルな

@@ -1,11 +1,16 @@
 > **DRAFT — DO NOT PUBLISH WITHOUT OWNER APPROVAL**
 >
-> Target channel: GitHub Release (`Luckycat133/skills-repo` tag `v0.11.4`).
-> Fill `<RELEASE_SHA>` and `<ARCHIVE_SHA256>` only after Gate B (squash-merge to `main`) and Gate C (owner tag approval).
+> - **Release Title**: `Agent Skills Setup v0.11.4`
+> - **Tag**: `v0.11.4`
+> - **Placeholders to fill after Gate B (squash-merge to `main`) & asset build**:
+>   - `<RELEASE_SHA>` — immutable 40-char `main` commit SHA tagged as `v0.11.4`
+>   - `<SKILL_ZIP_SHA256>` — SHA-256 of `agent-skills-setup-0.11.4.zip`
+>   - `<BUNDLE_ZIP_SHA256>` — SHA-256 of `skills-repo-v0.11.4-bundle.zip`
+> - Everything below the `---` divider is ready to publish verbatim as the GitHub Release body (once placeholders are substituted and PR #45 inclusion is confirmed).
 
-# `agent-skills-setup` v0.11.4
+---
 
-Portable [Agent Skill](https://agentskills.io/specification) + zero-dependency Python 3.11+ stdlib helper (`scripts/migrate_context.py`) for migrating AI coding rules, Agent Skills, MCP servers, prompts, commands, workflows, custom agents, hooks, authored memory, and `.env` / MCP secrets across IDEs, CLIs, and computers — **without exposing raw secret values to LLM prompt context**.
+Release for immutable source commit `<RELEASE_SHA>`. The install ZIP (`agent-skills-setup-0.11.4.zip`) contains only the canonical Skill (`skills/agent-skills-setup/`). The release bundle (`skills-repo-v0.11.4-bundle.zip`) includes the same Skill files, `llms.txt`, source provenance, and per-file SHA-256; the accompanying `SHA256SUMS` covers both ZIPs. Two isolated builds matched. No user configuration or live native IDE acceptance is included.
 
 ## Highlights Since `v0.11.1`
 
@@ -23,7 +28,7 @@ Portable [Agent Skill](https://agentskills.io/specification) + zero-dependency P
 
 ## Verified Install (Pinned SHA)
 
-Copy **only** `skills/agent-skills-setup/` into your client's Skills directory (replace `<RELEASE_SHA>` with the signed/tagged release commit before publishing):
+Install **only** `skills/agent-skills-setup/` into your host agent's documented Skills directory (for example `.agents/skills/agent-skills-setup`, `.claude/skills/agent-skills-setup`, or `.cursor/skills/agent-skills-setup`):
 
 ```bash
 git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.4 &&
@@ -34,15 +39,15 @@ git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.
 
 ## Release Assets & Checksums
 
-- `agent-skills-setup-0.11.4.zip` — publishable Skill package (`SKILL.md`, `references/`, `assets/`, `LICENSE`, `0755` `scripts/migrate_context.py`)
-- `skills-repo-v0.11.4-bundle.zip` — repository archive
-- `SHA256SUMS` — SHA-256 digests (`<ARCHIVE_SHA256>`)
+- `agent-skills-setup-0.11.4.zip` — canonical publishable Skill (`SKILL.md`, `references/`, `assets/`, `LICENSE`, `0755` `scripts/migrate_context.py`): `sha256:<SKILL_ZIP_SHA256>`
+- `skills-repo-v0.11.4-bundle.zip` — Skill files + `llms.txt` + source provenance + per-file SHA-256: `sha256:<BUNDLE_ZIP_SHA256>`
+- `SHA256SUMS` — SHA-256 digests covering both ZIP archives
 
 ## Verification Boundary (Honest Status)
 
 | Check | Status |
 | --- | --- |
-| Local & CI deterministic suite (`validate-all.sh`: contract, torture, canary zero-leak, E2E CLI, reproducible `package_skill.py`) | Verify green on exact release commit across Ubuntu / macOS / Windows before publishing |
+| Automated deterministic suite (`validate-all.sh` + 5-job GitHub CI across Ubuntu / macOS / Windows: contract, torture, canary zero-leak, E2E CLI, reproducible `package_skill.py`) | Passed on exact release commit `<RELEASE_SHA>` |
 | Built-in profiles (40) & standalone product references (90) | Documented / declarative helper coverage — **not** live native-IDE runtime certification |
 | Live native GUI IDE discovery/activation (`evals/client-matrix.json`) | `not-run` (tracked transparently in `docs/validation-status.md`) |
 

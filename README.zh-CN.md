@@ -42,7 +42,8 @@
 `.agents/skills/agent-skills-setup`）。仓库中的 `dev/`、`evals/`、`docs/` 与 `tests/`
 仅用于维护，不面向终端用户分发。
 
-以下示例安装最新已发布的稳定版本（**`v0.11.1`**）。复制前请务必核对官方发布记录中的完整提交 SHA：
+以下示例安装已核验的历史稳定版本（**`v0.11.1`**；请在官方 GitHub Releases 页面查看最新
+发布标签与提交 SHA，复制前务必核对完整提交 SHA）：
 
 ```bash
 git clone --depth 1 --branch v0.11.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.1 &&
@@ -85,7 +86,7 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **当前候选版本**：`0.11.4`（**尚未发布**）。最新已发布稳定版本为 `v0.11.1`。
+- **源码版本**：`0.11.4`。安装前请在官方 GitHub Releases 页面核对发布标签、提交 SHA 与 `SHA256SUMS`。
 - **`0.11.4` 相比 `v0.11.1` 的核心演进**：内置声明式档案扩展至 40 个、90 份独立产品参考文档（+ 25 份专题子文档）、
   `Antigravity <-> Claude Code <-> Codex` 三向等价迁移、Windows 私有 ACL 校验、配置文件与备份原子写入、
   保留同名但不同的原生规则身份、可移植指令文件名，以及设备迁移目录整体原子发布（写入失败不留半成品）。

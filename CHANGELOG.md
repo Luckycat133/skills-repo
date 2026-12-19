@@ -1,8 +1,8 @@
 # Changelog
 
-## [0.11.4] — Unreleased
+## [0.11.4] — 2026-12-19
 
-> Note: `0.11.2`, `0.11.3`, and `0.11.4` are cumulative unreleased source candidates since published `v0.11.1`.
+> Note: Includes the cumulative changes from `0.11.2` and `0.11.3` (folded into `0.11.4` as the next published release since `v0.11.1`).
 
 - **Native rule identity & atomic device export**: Preserve distinct native rules of the same scope and activation type when their names normalize to the same ID (keeping explicit IDs and coalescing identical copies); use portable filenames for instruction payloads while retaining logical source paths; expose device-transfer directories only after all payloads and the manifest (schema version 1) are written. To recover rules omitted by an older export, re-export the intact source.
 - **Migration safety, locking & CLI validation**:
@@ -15,11 +15,11 @@
   - Harden `validate-all.sh` (reject invalid `PYTHON`, fail fast on Skill-tree `__pycache__`, verify non-zero test execution) and run `.github/workflows/validate.yml` on `dev/**` pushes while retiring the obsolete single-branch `codeql-branch.yml` workflow.
   - Remove accidentally tracked `.agent-context-migration/` runtime artifacts and `.claude/skills/` symlinks, ignore `.agent-context-migration/`, align `SECURITY.md` (`agent_handoff` / opt-in `--backup-dir` / Windows ACLs), `SUPPORT.md`, `.github/ISSUE_TEMPLATE/bug_report.yml`, `README*.md`, `llms*.txt`, and `docs/release-checklist.md`, and codify the continuous team operating loop in `docs/team-loop.md`.
 
-## [0.11.3] — Unreleased
+## [0.11.3] — Folded into 0.11.4
 
 - Complete partial OS writes before atomically replacing configuration or backup files. Reject zero-progress writes, preserve the previous target on failure, and remove temporary files when replacement fails.
 
-## [0.11.2] — Unreleased
+## [0.11.2] — Folded into 0.11.4
 
 - Pin the macOS validation job to the supported macOS 26 image while retaining all five OS/Python combinations and their full checks.
 

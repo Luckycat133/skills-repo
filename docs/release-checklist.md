@@ -1,6 +1,6 @@
 # Release and publication gate
 
-Target source candidate: **`0.11.4` (unpublished)**. Do not tag, create a GitHub release,
+Target release version: **`0.11.4`**. Do not tag, create a GitHub release,
 upload a marketplace archive, or announce compatibility until the owner separately
 authorizes publication and the items below are reviewed.
 
@@ -25,8 +25,9 @@ authorization to publish.
   `skills-repo-v<ver>-bundle.zip`, and `SHA256SUMS`).
 - [ ] **GitHub CI & PR readiness**: Open PR to `main` passes all required branch-protection
   checks (`Validate (ubuntu-latest)`, `Validate (windows-latest)`, `Validate (macos-26)`),
-  Python `3.11`/`3.13` matrix jobs, and CodeQL; open parallel PRs (e.g., Draft PR `#45`)
-  are triaged/reconciled and `main` linear history is preserved (squash-merge).
+  Python `3.11`/`3.13` matrix jobs, and CodeQL; parallel PR triage complete (Draft PR `#45`
+  already integrated via `20f8fb3` — close as superseded after Gate B squash-merge) and
+  `main` linear history is preserved (squash-merge).
 - [ ] **Honest verification status**: Real host-agent / native GUI IDE verification runs
   from `evals/client-matrix.json` are recorded honestly in
   [validation-status.md](validation-status.md) (unrun checks explicitly remain `not-run`).
