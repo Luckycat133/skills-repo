@@ -42,7 +42,7 @@ class CatalogContract(unittest.TestCase):
     def test_documentation_evidence_is_not_runtime_evidence(self):
         self.assertIn(self.ledger["runtime_status"], {"not-run", "in-progress", "complete"})
         self.assertEqual(len({r["id"] for r in self.records}), len(self.records))
-        self.assertEqual(len(self.records), 90)
+        self.assertEqual(len(self.records), 91)
         queue_by_id = {row["id"]: row for row in self.queue["rows"]}
         for r in self.records:
             date.fromisoformat(r["reviewed_at"])
@@ -87,7 +87,7 @@ class CatalogContract(unittest.TestCase):
         products = {r["reference"] for r in self.records}
         actual = {p.relative_to(SKILL).as_posix() for p in (SKILL / "references/products").glob("*.md")}
         self.assertEqual(products, actual)
-        self.assertEqual(len(actual), 90)
+        self.assertEqual(len(actual), 91)
         self.assertIn("references/products.md", entry)
         for path in actual:
             self.assertIn("products/" + Path(path).name, index)

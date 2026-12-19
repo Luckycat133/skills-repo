@@ -54,7 +54,7 @@ class SkillContract(unittest.TestCase):
         rels = {p.relative_to(SKILL).as_posix() for p in files}
         self.assertTrue(set(package.REQUIRED_ROOT_FILES).issubset(rels))
         top_products = [r for r in rels if re.fullmatch(r"references/products/[^/]+\.md", r)]
-        self.assertEqual(len(top_products), 90)
+        self.assertEqual(len(top_products), 91)
         py_files = [r for r in rels if r.endswith(".py")]
         self.assertEqual(py_files, ["scripts/migrate_context.py"])
         helper_text = (SKILL / "scripts/migrate_context.py").read_text(encoding="utf-8")
