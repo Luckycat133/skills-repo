@@ -5,9 +5,15 @@
 `agent-skills-setup` is a portable [Agent Skill](https://agentskills.io/specification)
 for existing AI coding agents. It helps an agent migrate, convert, sync, or transfer
 rules/instructions, Agent Skills, MCP server definitions, prompts, slash commands,
-custom agents, hooks, workflows, authored memory, and API keys / `.env` secrets across
+workflows, custom agents, hooks, authored memory, and API keys / `.env` secrets across
 AI coding IDEs, CLIs, and computers — **without exposing raw secret values to LLM
 prompt context**.
+
+## What It Migrates vs. What It Never Touches
+
+| Migrates / Transfers (Scoped & Explicit) | Always Excluded (Never Copied) |
+| --- | --- |
+| Rules & instructions (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules`, etc.), Agent Skills (`SKILL.md` folders), MCP server definitions (`JSON`/`JSONC`/`TOML`), prompts, slash commands, workflows, custom agents, hooks (inactive `agent_handoff` by default), authored memory, portable settings, and `.env*` / MCP secrets (out-of-band or `--redact-secrets`) | Chat histories & session transcripts, SQLite/LevelDB databases, vector indexes, caches, OAuth/session cookies, approval & trust grants, and broken symlinks |
 
 ## Architecture & Zero-Context-Leak Design
 
@@ -17,55 +23,73 @@ prompt context**.
   (`skills/agent-skills-setup/scripts/migrate_context.py` with PEP 723 metadata). No
   proprietary `.acb` archive engine, signing service, SQLite store, background sync
   daemon, auto-installer, or telemetry.
-- **Out-of-Band `0700`/`0600` Secret Transfer**: By default, `migrate_context.py` moves
-  API keys, MCP `env`/`headers`, and `.env*` files disk-to-disk in `0600` mode (`0700`
-  private directories and backups), guards Git-tracked files against silent secret
-  leaks, and prints **only** variable names, `has_secrets`, and 8-char SHA-256 prefixes
-  (`sha256[:8]`) on `stdout`. Pass `--redact-secrets` whenever you want placeholders
-  instead of copying keys.
-- **Profiles and product references**: Run `inspect --list-profiles` for the helper's
-  built-in profiles. The [product index](skills/agent-skills-setup/references/products.md)
-  routes the source and target to their own references, including category guides
-  for rules, hooks and MCP. Native client checks are tracked separately.
-- **Full Copy Default & Zero Stray Dirs**: Copies complete files/folders by value (never
-  creates symlinks unless requested), enforces strict `--source`/`--target`/`--profiles`
-  boundaries, creates no default backup or `.migration-review/` folders, and emits
-  structured `agent_handoff` items when lossy config files need semantic adaptation.
+- **Out-of-Band Secret Transfer (`0700`/`0600` POSIX & Windows Private ACLs)**: By
+  default, `migrate_context.py` moves API keys, MCP `env`/`headers`, and `.env*` files
+  disk-to-disk using private `0700` directories and `0600` files on POSIX, and verifies
+  private ACLs on Windows (refusing shared targets with `unsafe_windows_acl`). It blocks
+  silent writes of literal secrets into Git-tracked files, prints **only** variable
+  names, `has_secrets`, and 8-char SHA-256 prefixes (`sha256[:8]`) on `stdout` /
+  `MIGRATION.md`, and supports `--redact-secrets` to write env placeholders instead.
+- **40 Built-In Profiles, 90 Product References & 3 Generic Primitives**: Run
+  `inspect --list-profiles` to see the 40 declarative built-in profiles (including
+  Claude Code, Cursor, Codex, VS Code, Copilot CLI, Gemini CLI, Antigravity, Windsurf,
+  Cline, Kilo Code, Zed, OpenCode, Kiro, Junie, TRAE, Qoder, CodeBuddy, and more). The
+  [product catalog](skills/agent-skills-setup/references/products.md) routes 90
+  standalone per-product references (+ 25 progressive category sub-files), and
+  `sync-skills`, `patch-mcp`, and `copy-files` cover every other cataloged or unlisted
+  tool. **Cataloged or built-in does not mean live native-IDE runtime certification.**
+- **Full Copy Default & Zero Stray Directories**: Copies complete files and folders by
+  value (never creates symlinks unless explicitly requested), enforces strict
+  `--source`/`--target`/`--profiles` isolation, creates no default backup or
+  `.migration-review/` folders (pass `--backup-dir <dir>` to opt in to private rollback
+  backups), and returns structured `agent_handoff` items in `stdout` JSON for hooks and
+  lossy configs (compatible hooks activate only with explicit `--activate-hooks`).
 
 ## Install
 
-Copy `skills/agent-skills-setup/` into your agent's documented Skills directory
-(for example `.agents/skills/agent-skills-setup`, `.claude/skills/agent-skills-setup`,
-or `.cursor/skills/agent-skills-setup`):
+Install **only** `skills/agent-skills-setup/` into your host agent's documented Skills
+directory (for example `.claude/skills/agent-skills-setup`,
+`.cursor/skills/agent-skills-setup`, or `.agents/skills/agent-skills-setup`). Repository
+directories `dev/`, `evals/`, `docs/`, and `tests/` stay repository-only.
 
-The example installs the reviewed v0.11.1 release. Check its full commit SHA against the official release record before copying the Skill.
+The example below installs the latest published stable release (**`v0.11.1`**). Always
+verify the full commit SHA against the official release record before copying the Skill:
 
 ```bash
-git clone --depth 1 --branch v0.11.1 https://github.com/Luckycat133/skills-repo.git &&
-  test "$(git -C skills-repo rev-parse HEAD)" = "0d8449810fe0fd857598840258aecc73e7c604f6" &&
-  cp -R skills-repo/skills/agent-skills-setup /path/to/your-skills-dir/agent-skills-setup
+git clone --depth 1 --branch v0.11.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.1 &&
+  test "$(git -C /tmp/skills-repo-v0.11.1 rev-parse HEAD)" = "0d8449810fe0fd857598840258aecc73e7c604f6" &&
+  cp -R /tmp/skills-repo-v0.11.1/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.11.1
 ```
 
-Only `skills/agent-skills-setup/` is distributed to end users (`dev/`, `evals/`,
-`docs/`, and `tests/` stay repository-only).
+Replace `.agents/skills/agent-skills-setup` with your client's Skills directory (such as
+`~/.claude/skills/agent-skills-setup` or `.cursor/skills/agent-skills-setup`).
 
-## Single-Sentence Usage Examples
+## Usage
 
-Ask your host agent in natural language:
+### Single-Sentence Prompts (via Your Host Agent)
 
 - *"Migrate all my Cursor rules, Skills, and MCP configs (including API keys) in this repo to Claude Code and Codex."*
 - *"Migrate my Cursor MCP servers to VS Code, but redact all secrets into env placeholders."*
 - *"I'm changing computers — export all my AI coding configs and keys into `~/context-transfer`."*
 - *"Restore `~/context-transfer` onto this new computer."*
 
-Or run the deterministic helper directly (`--dry-run` previews with zero writes):
+### Direct CLI (`migrate_context.py`)
+
+Use `--dry-run` to preview any operation with zero filesystem writes:
 
 ```bash
-python3 skills/agent-skills-setup/scripts/migrate_context.py inspect --workspace . --profiles antigravity,claude-code,codex --summary
-python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source antigravity --target claude-code,codex --workspace . --dry-run
+python3 skills/agent-skills-setup/scripts/migrate_context.py inspect --list-profiles
+python3 skills/agent-skills-setup/scripts/migrate_context.py inspect --workspace . --profiles cursor,claude-code,codex --summary
+python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cursor --target claude-code,codex --workspace . --dry-run
+python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cursor --target vscode --workspace . --redact-secrets --dry-run
 python3 skills/agent-skills-setup/scripts/migrate_context.py export-device --profiles antigravity,claude-code,codex --output ~/context-transfer
 python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same
 ```
+
+For clients outside the 40 built-in profiles, compose the 3 generic primitives directly:
+`sync-skills`, `patch-mcp`, and `copy-files` (run `migrate_context.py --help` for full
+syntax and exit codes `0`/`2`/`3`).
 
 ## Validation & Current Status
 
@@ -73,16 +97,15 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-See [docs/validation-status.md](docs/validation-status.md) for what has been verified
-locally (unit, torture, canary zero-leak, end-to-end CLI workflows, and `package_skill.py`)
-versus pending live native-IDE runtime checks (`evals/client-matrix.json`). Candidate version
-`0.11.4` is unpublished. Transfers preserve distinct native rules that share a normalized name,
-use portable bundle names, and leave no partial bundle at the destination on a write failure.
+- **Current candidate**: `0.11.4` (**unreleased**). Latest published release is `v0.11.1`.
+- **What `0.11.4` adds over `v0.11.1`**: 40 built-in declarative profiles, 90 standalone
+  per-product references (+ 25 category sub-files), 3-way `Antigravity <-> Claude Code <-> Codex`
+  equivalence, Windows private ACL verification, atomic config/backup writes, preservation
+  of distinct native rules sharing a normalized name, portable instruction filenames, and
+  atomic device-transfer bundle publishing (no partial folder left behind on failure).
+- **Evidence boundary**: See [docs/validation-status.md](docs/validation-status.md) for
+  exact local verification results (contract, torture, canary zero-leak, end-to-end CLI,
+  and deterministic `package_skill.py` checks) versus pending live native-IDE GUI runtime
+  checks (`evals/client-matrix.json`, currently `not-run`).
 
-The refactor-branch CodeQL workflow saves Python and Actions SARIF as run artifacts
-for explicit findings review; a successful run does not mean zero findings or a
-Security-tab upload. GitHub default setup continues to cover `main` independently.
-
-## License
-
-[MIT](LICENSE)
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Support](SUPPORT.md) · [Changelog](CHANGELOG.md) · [License (MIT)](LICENSE)
