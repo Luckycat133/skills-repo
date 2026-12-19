@@ -62,13 +62,30 @@ All irreversible, remote, or external actions are bundled into a single numbered
 
 ## 6. Cycle Log & Process Optimizations
 
-### Cycle 1 (`2026-12-19`, branch `dev/2026-12-15`, candidate `0.11.4`)
+### Cycle 1 (`2026-12-19`, branch `dev/2026-12-15` -> `main` `c9e6bfd`, release `v0.11.4`)
 - **KPIs**:
-  - **Validation health**: `bash validate-all.sh` PASS (`182` tests run in `44.09s`, `0` failures, `0` errors, `1` expected APFS case-insensitivity skip; up from baseline `171` tests / `11` failures / `5` errors); reproducible Skill zip SHA-256 `d21a36a9b5062ad3b245830da22c07ea540f82e47c6caf2ce8a1e9b3d6f13b8d` (`129` entries, `168,415` bytes). GitHub 5-job CI awaits Gate A push/PR.
-  - **First-pass QA rate**: `100%` (`0` rework loops across `dev`, `ops`, `growth`, `qa`).
+  - **Validation health**: Local `bash validate-all.sh` PASS (`184` tests run, `0` failures/errors, `1` expected APFS skip; up from baseline `171` tests / `11` failures / `5` errors). PR `#46` caught `18` pre-existing Windows-only failures on first push (`scripts/package_skill.py` CRT `_fstat64` stamp mismatch + 3 LF/path-separator test bugs); `dev` + `qa` resolved and re-verified all 4 root causes in **~2.5 minutes**, and re-push (`747e5cc`) passed **13/13 GitHub CI + CodeQL checks** (Ubuntu, macOS-26, Windows, py3.11, py3.13, CodeQL).
+  - **Gates A–C delivery**: PR `#46` squash-merged to `main` (`c9e6bfd93f58baf9275afd354c3fe6d2ec482476`), superseded Draft PR `#45` closed, remote/local `dev/2026-12-15` pruned, annotated tag `v0.11.4` pushed, and GitHub Release `v0.11.4` published live with byte-for-byte matched 3-asset double-build (`agent-skills-setup-0.11.4.zip`, `skills-repo-v0.11.4-bundle.zip`, `SHA256SUMS`).
+  - **First-pass QA rate**: `100%` on local Stage 4 gate (`0` local rework loops; `1` fast cross-OS CI remediation loop caught before merge by Windows runner).
   - **Hygiene & zero-leak**: `0` secret or private-path leaks in final diff; `14` stray tracked artifacts/symlinks (`.agent-context-migration/`, `.claude/skills/`) removed and `.agent-context-migration/` ignored; `0` Skill-tree `__pycache__`.
   - **Parity drift**: `0` remaining version or security-contract mismatches across `SKILL.md`, `migrate_context.py`, `CHANGELOG.md`, `SECURITY.md`, `SUPPORT.md`, 4 `README*.md`, `llms*.txt`, `docs/validation-status.md`, and `docs/release-checklist.md`.
 - **Cycle 2 Optimizations (<=2 concrete upgrades)**:
   1. **Standardize local targeted test command**: Always run single-suite checks via `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -p 'test_<name>.py' -v` (or via `uv run --no-project --python '>=3.11' ...`), eliminating both Skill-tree `__pycache__` packaging failures and `tests/support.py` `PYTHONPATH` import friction.
   2. **Mandatory preflight before automated/cloud sync commits**: Require `bash validate-all.sh` and `git status --short` review before any automated or cloud-sync commit (backed by `.github/workflows/validate.yml` `dev/**` push triggers and `test_repo_hygiene_no_backup_artifacts_broken_symlinks_or_lost_exec_bit`), preventing accidental blanket commits of runtime artifacts or broken symlinks.
+
+### Cycle 2 (`2026-12-19`, branch `dev/2026-12-19-cycle2`, post-`v0.11.4` hardening)
+- **Focus**:
+  1. Pin live `v0.11.4` tag & immutable SHA (`c9e6bfd93f58baf9275afd354c3fe6d2ec482476`) across all 4 `README*.md`, `llms*.txt`, and local `docs/promotion/v0.11.4/` drafts.
+  2. Extract reusable deterministic 3-asset Gate C bundler into `scripts/build_release_bundle.py` with unit tests for `v0.11.5+` releases.
+  3. Sync verified `13/13` cross-OS CI evidence into [validation-status.md](validation-status.md), add Windows `package_skill.py` stamp regression coverage, run safe isolated local native-client probes (`claude`, `trae-cn`), and audit GitHub metadata & branch hygiene.
+- **KPIs**:
+  - **Validation health**: Local `bash validate-all.sh` PASS (`191` tests run in `38.22s`, `0` failures/errors, `1` expected APFS skip; up from `184` at `v0.11.4`); `scripts/build_release_bundle.py` reproduced published `v0.11.4` Skill ZIP SHA-256 (`d21a36a9b5062ad3b245830da22c07ea540f82e47c6caf2ce8a1e9b3d6f13b8d`) byte-for-byte.
+  - **First-pass QA rate**: `100%` across all 4 domains (`0` rework loops).
+  - **Incident containment**: External background `dots cloud refactor` commit `f109266` on local `main` was caught in `<2` minutes by ops/qa/dev cross-checks and cleanly dropped via rebase onto `origin/main` (`c9e6bfd`), preserving all 6 Cycle 1 `migrate_context.py` fixes (`6/6` `test_cycle1_regressions.py` PASS).
+  - **Parity drift**: `0` remaining `<PLACEHOLDER>` markers across `docs/promotion/v0.11.4/*.md`; live `v0.11.4` tag & SHA pinned identically across all 11 release/discovery docs (`4 READMEs + 2 llms*.txt + 5 promotion drafts`) and enforced by automated contract tests.
+- **Cycle 3 Optimizations (<=2 concrete upgrades)**:
+  1. **Branch-cut origin parity guard**: Assert `git rev-parse HEAD == origin/main` (and keep external auto-syncs targeted away from `main`) before cutting any new cycle branch, preventing background commits on local `main` from polluting a cycle's base.
+  2. **Automated release & post-release parity gate**: Use `scripts/build_release_bundle.py` for Gate C (`v0.11.5+`) and enforce `test_pinned_install_release_tag_and_sha_match_across_readmes_and_llms` in Stage 4 to eliminate manual 11-file SHA/URL/placeholder drift.
+
+
 
