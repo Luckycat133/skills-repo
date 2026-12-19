@@ -242,7 +242,7 @@ class TraeCnAndSyncSkillsTests(unittest.TestCase):
     def test_all_builtin_profiles_smoke_roundtrip(self) -> None:
         mod = load_script_module()
         profiles = list(mod.CANONICAL_PROFILES)
-        self.assertEqual(len(profiles), 45)
+        self.assertEqual(len(profiles), 55)
         for p in (
             "trae-cn", "trae", "kiro", "junie", "codebuddy", "codebuddy-ide", "qoder", "qoder-cn",
             "roo-code", "augment-code", "factory-droid", "continue", "amp", "goose", "devin",
@@ -446,7 +446,7 @@ class TraeCnAndSyncSkillsTests(unittest.TestCase):
 
             c_lp, d_lp, e_lp = run_cli("inspect", "--list-profiles")
             self.assertEqual(c_lp, 0, e_lp)
-            self.assertEqual(len(d_lp["canonical_profiles"]), 45)
+            self.assertEqual(len(d_lp["canonical_profiles"]), 55)
             self.assertIn("antigravity", d_lp["canonical_profiles"])
             self.assertIn("trae-cn", d_lp["canonical_profiles"])
             for invented in ("anti", "agy", "cc", "cx", "traecn"):
