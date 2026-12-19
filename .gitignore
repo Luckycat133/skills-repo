@@ -8,3 +8,4 @@ build/
 .DS_Store
 .migration-review/
 .agent-skills-setup-backups/
+.agent-context-migration/
