@@ -79,3 +79,52 @@ class ValidationCI(unittest.TestCase):
                         argv = [shell, '--noprofile', '--norc', '-e', '-c', command]
                     result = subprocess.run(argv, env=env, capture_output=True, timeout=30)
                     self.assertEqual(result.returncode, status, result.stderr)
+
+    def test_ci_matrix_keeps_required_os_checks_and_python_versions(self):
+        text = WORKFLOW.read_text(encoding='utf-8')
+        for required_entry in (
+            "check-name: 'Validate (ubuntu-latest)'",
+            "check-name: 'Validate (macos-26)'",
+            "check-name: 'Validate (windows-latest)'",
+            "python-version: '3.11'",
+            "python-version: '3.12'",
+            "python-version: '3.13'",
+        ):
+            self.assertIn(required_entry, text)
+
+    @unittest.skipUnless(os.name == 'posix' and shutil.which('bash'), 'Local validator requires Bash')
+    def test_validate_all_fails_fast_on_skill_pycache_and_zero_tests(self):
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Path(temp)
+            shutil.copyfile(ROOT / 'validate-all.sh', fixture / 'validate-all.sh')
+            (fixture / 'tests').mkdir()
+            skill_scripts = fixture / 'skills/agent-skills-setup/scripts'
+            skill_scripts.mkdir(parents=True)
+            pycache = skill_scripts / '__pycache__'
+            pycache.mkdir()
+            (pycache / 'migrate_context.cpython-312.pyc').write_bytes(b'pyc')
+
+            env = dict(os.environ, PYTHON=sys.executable)
+            py_fail = subprocess.run(
+                ['bash', 'validate-all.sh'],
+                cwd=fixture,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertEqual(py_fail.returncode, 1)
+            self.assertIn('bytecode cache is not allowed inside skills/agent-skills-setup/', py_fail.stderr)
+            self.assertIn('-B', py_fail.stderr)
+
+            shutil.rmtree(pycache)
+            zero_fail = subprocess.run(
+                ['bash', 'validate-all.sh'],
+                cwd=fixture,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertEqual(zero_fail.returncode, 1)
+            self.assertIn('zero unittest cases executed', zero_fail.stderr)

@@ -14,10 +14,10 @@ is_python311() {
 
 find_python311() {
   local candidate
-  for candidate in python3 python3.13 python3.12 python3.11 \
-    /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3.12 /opt/homebrew/bin/python3.11 \
-    /usr/local/bin/python3.13 /usr/local/bin/python3.12 /usr/local/bin/python3.11 \
-    "$HOME/.local/bin/python3.13" "$HOME/.local/bin/python3.12" "$HOME/.local/bin/python3.11"; do
+  for candidate in python3 python3.14 python3.13 python3.12 python3.11 \
+    /opt/homebrew/bin/python3.14 /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3.12 /opt/homebrew/bin/python3.11 \
+    /usr/local/bin/python3.14 /usr/local/bin/python3.13 /usr/local/bin/python3.12 /usr/local/bin/python3.11 \
+    "$HOME/.local/bin/python3.14" "$HOME/.local/bin/python3.13" "$HOME/.local/bin/python3.12" "$HOME/.local/bin/python3.11"; do
     if is_python311 "$candidate"; then
       printf '%s\n' "$candidate"
       return 0
@@ -42,7 +42,20 @@ else
   exit 1
 fi
 
-run_py -m unittest discover -s tests -p "test_*.py" -v
+if pycache_entry=$(find skills/agent-skills-setup \( -name '__pycache__' -o -name '*.pyc' \) -print -quit 2>/dev/null) && [[ -n "$pycache_entry" ]]; then
+  printf 'ERROR: bytecode cache is not allowed inside skills/agent-skills-setup/: %s\n' "$pycache_entry" >&2
+  printf 'Remove it (e.g. rm -rf "%s") and run Python with -B or PYTHONDONTWRITEBYTECODE=1.\n' "$pycache_entry" >&2
+  exit 1
+fi
+
+run_py -c '
+import sys, unittest
+suite = unittest.defaultTestLoader.discover("tests", pattern="test_*.py")
+result = unittest.TextTestRunner(verbosity=2).run(suite)
+if result.testsRun == 0:
+    sys.exit("ERROR: zero unittest cases executed under tests/")
+sys.exit(0 if result.wasSuccessful() else 1)
+'
 run_py skills/agent-skills-setup/scripts/migrate_context.py --help >/dev/null
 
 tmp_dir="$(mktemp -d)"

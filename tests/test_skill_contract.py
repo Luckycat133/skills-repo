@@ -44,6 +44,10 @@ def heading_slugs(path: Path) -> set[str]:
     return slugs
 
 
+def _copy_clean_skill(dst: Path) -> None:
+    shutil.copytree(SKILL, dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+
+
 class SkillContract(unittest.TestCase):
     def test_package_allowlist_and_authorized_script_only(self) -> None:
         files = package.package_files()
@@ -124,6 +128,19 @@ class SkillContract(unittest.TestCase):
         self.assertIn(f"Source version: {version}.", (ROOT / "llms.txt").read_text(encoding="utf-8"))
         self.assertIn(f"**Source version**: {version} ", (ROOT / "llms-full.txt").read_text(encoding="utf-8"))
         self.assertIn(f"## [{version}]", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+        for doc_rel in (
+            "docs/validation-status.md",
+            "docs/release-checklist.md",
+            "README.md",
+            "README.zh-CN.md",
+            "README.ja-JP.md",
+            "README.es.md",
+        ):
+            self.assertIn(
+                version,
+                (ROOT / doc_rel).read_text(encoding="utf-8"),
+                f"{doc_rel} does not reference current candidate version {version}",
+            )
 
     def test_publication_excludes_development_and_preserves_script_exec_bit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -144,7 +161,7 @@ class SkillContract(unittest.TestCase):
         for change in ("edited", "added"):
             with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
                 fixture = Path(tmp) / "skill"
-                shutil.copytree(SKILL, fixture)
+                _copy_clean_skill(fixture)
                 out = Path(tmp) / "skill.zip"
                 target = fixture / "LICENSE"
                 default_build = package.build
@@ -192,7 +209,7 @@ class SkillContract(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Path(tmp) / "fixture"
             skill = fixture / "skills/agent-skills-setup"
-            shutil.copytree(SKILL, skill)
+            _copy_clean_skill(skill)
             entry = fixture / "scripts/package_skill.py"
             entry.parent.mkdir()
             shutil.copyfile(ROOT / "scripts/package_skill.py", entry)
@@ -220,7 +237,7 @@ class SkillContract(unittest.TestCase):
             with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as tmp:
                 fixture = Path(tmp) / "fixture"
                 skill = fixture / "skills/agent-skills-setup"
-                shutil.copytree(SKILL, skill)
+                _copy_clean_skill(skill)
                 entry = fixture / "scripts/package_skill.py"
                 entry.parent.mkdir()
                 shutil.copyfile(ROOT / "scripts/package_skill.py", entry)
@@ -249,7 +266,7 @@ class SkillContract(unittest.TestCase):
             with self.subTest(relative=relative), tempfile.TemporaryDirectory() as tmp:
                 fixture = Path(tmp) / "fixture"
                 skill = fixture / "skills/agent-skills-setup"
-                shutil.copytree(SKILL, skill)
+                _copy_clean_skill(skill)
                 entry = fixture / "scripts/package_skill.py"
                 entry.parent.mkdir()
                 shutil.copyfile(ROOT / "scripts/package_skill.py", entry)
@@ -275,7 +292,7 @@ class SkillContract(unittest.TestCase):
             with self.subTest(relative=relative), tempfile.TemporaryDirectory() as tmp:
                 fixture = Path(tmp) / "fixture"
                 skill = fixture / "skills/agent-skills-setup"
-                shutil.copytree(SKILL, skill)
+                _copy_clean_skill(skill)
                 entry = fixture / "scripts/package_skill.py"
                 entry.parent.mkdir()
                 shutil.copyfile(ROOT / "scripts/package_skill.py", entry)
@@ -296,7 +313,7 @@ class SkillContract(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Path(tmp) / "fixture"
             skill = fixture / "skills/agent-skills-setup"
-            shutil.copytree(SKILL, skill)
+            _copy_clean_skill(skill)
             entry = fixture / "scripts/package_skill.py"
             entry.parent.mkdir()
             shutil.copyfile(ROOT / "scripts/package_skill.py", entry)
@@ -333,7 +350,7 @@ class SkillContract(unittest.TestCase):
     def test_packaging_rejects_extra_runtime_and_pycache(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "agent-skills-setup"
-            shutil.copytree(SKILL, root)
+            _copy_clean_skill(root)
             (root / "engine.py").write_text("raise RuntimeError('not shipped')", encoding="utf-8")
             with self.assertRaises(ValueError):
                 package.package_files(root)
@@ -347,7 +364,7 @@ class SkillContract(unittest.TestCase):
     def test_packaging_rejects_missing_reference(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "agent-skills-setup"
-            shutil.copytree(SKILL, root)
+            _copy_clean_skill(root)
             (root / "references/mcp.md").unlink()
             with self.assertRaises(ValueError):
                 package.package_files(root)
@@ -511,6 +528,7 @@ class RepoConsistency(unittest.TestCase):
             *sorted((ROOT / "docs").glob("*.md")),
             *sorted((ROOT / "docs/agent-skills-setup").glob("*.md")),
             *sorted((ROOT / "docs/research").glob("*.md")),
+            *sorted((ROOT / "docs/promotion").rglob("*.md")),
         ]
         for path in doc_files:
             in_fence = False
@@ -567,6 +585,52 @@ class RepoConsistency(unittest.TestCase):
         )
         self.assertEqual(help_proc.returncode, 0, help_proc.stderr)
         self.assertEqual(help_proc.stdout.count("Exit codes:"), 1)
+
+    def test_repo_hygiene_no_backup_artifacts_broken_symlinks_or_lost_exec_bit(self) -> None:
+        helper_rel = "skills/agent-skills-setup/scripts/migrate_context.py"
+        helper_path = ROOT / helper_rel
+        if os.name != "nt":
+            self.assertTrue(bool(os.stat(helper_path).st_mode & 0o111), f"{helper_rel} must be executable")
+
+        forbidden_roots = (".agent-context-migration", ".agent-skills-setup-backups", ".migration-review")
+        for dirname in forbidden_roots:
+            self.assertFalse((ROOT / dirname).exists(), f"stray backup/migration directory present: {dirname}")
+
+        if (ROOT / ".git").exists():
+            stage = subprocess.run(
+                ["git", "ls-files", "--stage", "--", helper_rel],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(stage.returncode, 0, stage.stderr)
+            self.assertTrue(
+                stage.stdout.startswith("100755 "),
+                f"Expected git mode 100755 for {helper_rel}, got: {stage.stdout!r}",
+            )
+            tracked = subprocess.run(
+                ["git", "ls-files"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(tracked.returncode, 0, tracked.stderr)
+            for rel in tracked.stdout.splitlines():
+                top = rel.split("/", 1)[0]
+                self.assertNotIn(top, forbidden_roots, f"tracked stray migration artifact: {rel}")
+
+        skip_dirs = {".git", ".venv", "__pycache__", ".pytest_cache"}
+        broken_links: list[str] = []
+        for dirpath, dirnames, filenames in os.walk(ROOT, followlinks=False):
+            dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+            base = Path(dirpath)
+            for name in (*dirnames, *filenames):
+                entry = base / name
+                if entry.is_symlink() and not entry.exists():
+                    broken_links.append(entry.relative_to(ROOT).as_posix())
+        self.assertEqual(broken_links, [], f"broken symlinks in repository: {broken_links}")
 
 
 if __name__ == "__main__":

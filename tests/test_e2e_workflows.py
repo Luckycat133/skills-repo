@@ -191,6 +191,90 @@ class EndToEndWorkflowTests(WorkspaceTestCase):
                 tomllib.loads(cases["mcp-toml"]["expected_files"][".codex/config.toml"]),
             )
 
+    def test_evals_cases_json_additional_deterministic_fixtures(self) -> None:
+        cases = {c["id"]: c for c in json.loads((ROOT / "evals/cases.json").read_text(encoding="utf-8"))["cases"]}
+
+        # always-wins: alwaysApply: true overrides globs, preserving existing target rules
+        with tempfile.TemporaryDirectory() as tmp:
+            ws, home = Path(tmp) / "ws", Path(tmp) / "home"
+            ws.mkdir()
+            home.mkdir()
+            for rel, content in cases["always-wins"]["input_files"].items():
+                self.write(ws / rel, content)
+            self.write(ws / "CLAUDE.md", "Keep existing Claude rules.\n")
+            res = self.run_cli("migrate", "--source", "cursor", "--target", "claude-code", "--scope", "project", workspace=ws, home=home)
+            self.assertEqual(res["summary"]["migrated"], 1)
+            claude_md = (ws / "CLAUDE.md").read_text(encoding="utf-8")
+            self.assertIn("Keep existing Claude rules.", claude_md)
+            self.assertIn("Use the project style guide.", claude_md)
+            self.assertFalse((ws / ".claude/rules/style.md").exists())
+            # repeat case: second run is noop and preserves concurrent unrelated edits
+            (ws / "CLAUDE.md").write_text(claude_md + "\nConcurrent local note.\n", encoding="utf-8")
+            again = self.run_cli("migrate", "--source", "cursor", "--target", "claude-code", "--scope", "project", workspace=ws, home=home)
+            self.assertEqual(again["summary"]["noop"], 1)
+            self.assertIn("Concurrent local note.", (ws / "CLAUDE.md").read_text(encoding="utf-8"))
+
+        # shared-settings: export only mcpServers, never theme or trust sibling state
+        with tempfile.TemporaryDirectory() as tmp:
+            ws, home = Path(tmp) / "ws", Path(tmp) / "home"
+            ws.mkdir()
+            home.mkdir()
+            for rel, content in cases["shared-settings"]["input_files"].items():
+                self.write(ws / rel, content)
+            bundle = Path(tmp) / "bundle"
+            self.run_cli(
+                "export-device", "--output", str(bundle), "--profiles", "gemini-cli",
+                "--scope", "project", "--categories", "mcp", workspace=ws, home=home,
+            )
+            exported_mcp = json.loads((bundle / "files/gemini-cli/project/mcp/selected-mcp.json").read_text(encoding="utf-8"))
+            self.assertEqual(exported_mcp, json.loads(cases["shared-settings"]["expected_files"]["selected-mcp.json"]))
+
+        # skill-conflict: two sources with shared conflicting skill + unique skills
+        with tempfile.TemporaryDirectory() as tmp:
+            ws, home = Path(tmp) / "ws", Path(tmp) / "home"
+            ws.mkdir()
+            home.mkdir()
+            sc = cases["skill-conflict"]["input_files"]
+            self.write(ws / ".cursor/skills/shared/SKILL.md", sc["A/shared/SKILL.md"])
+            self.write(ws / ".cursor/skills/unique-a/SKILL.md", sc["A/unique-a/SKILL.md"])
+            self.write(ws / ".windsurf/skills/shared/SKILL.md", sc["B/shared/SKILL.md"])
+            self.write(ws / ".windsurf/skills/unique-b/SKILL.md", sc["B/unique-b/SKILL.md"])
+            # preview: --dry-run writes nothing
+            self.run_cli(
+                "migrate", "--source", "cursor,windsurf", "--target", "claude-code",
+                "--scope", "project", "--categories", "skills", "--dry-run", workspace=ws, home=home,
+            )
+            self.assertFalse((ws / ".claude").exists())
+            applied = self.run_cli(
+                "migrate", "--source", "cursor,windsurf", "--target", "claude-code",
+                "--scope", "project", "--categories", "skills", "--strict-conflicts",
+                workspace=ws, home=home, code=3,
+            )
+            self.assertEqual(applied["summary"]["migrated"], 2)
+            self.assertEqual(applied["summary"]["conflict"], 1)
+            self.assertTrue((ws / ".claude/skills/unique-a/SKILL.md").is_file())
+            self.assertTrue((ws / ".claude/skills/unique-b/SKILL.md").is_file())
+            self.assertFalse((ws / ".claude/skills/shared").exists())
+
+        # mcp-conflict: two sources with same conflicting server + unique servers
+        with tempfile.TemporaryDirectory() as tmp:
+            ws, home = Path(tmp) / "ws", Path(tmp) / "home"
+            ws.mkdir()
+            home.mkdir()
+            mc = cases["mcp-conflict"]["input_files"]
+            self.write(ws / ".cursor/mcp.json", mc["A.json"])
+            self.write(ws / ".gemini/settings.json", mc["B.json"])
+            applied = self.run_cli(
+                "migrate", "--source", "cursor,gemini-cli", "--target", "claude-code",
+                "--scope", "project", "--categories", "mcp", "--strict-conflicts",
+                workspace=ws, home=home, code=3,
+            )
+            self.assertEqual(applied["summary"]["migrated"], 2)
+            self.assertEqual(applied["summary"]["conflict"], 1)
+            written = json.loads((ws / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+            self.assertEqual(set(written), {"unique-a", "unique-b"})
+            self.assertNotIn("same", written)
+
 
 if __name__ == "__main__":
     unittest.main()

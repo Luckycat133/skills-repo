@@ -203,6 +203,111 @@ class ZeroLeakSecretTests(WorkspaceTestCase):
         self.assertEqual(p_bad.returncode, 2)
         assert_zero_canary_leak(self, p_bad.stdout + p_bad.stderr, "malformed json parse error")
 
+    def test_sync_skills_and_copy_files_zero_leak_modes_redaction_and_git_refusal(self) -> None:
+        ws, home = self.ws, self.home
+        skill_dir = ws / ".cursor/skills/secret-skill"
+        self.write(
+            skill_dir / "SKILL.md",
+            "---\nname: secret-skill\ndescription: Skill with secret resource\n---\nUse local .env.\n",
+        )
+        self.write(
+            skill_dir / ".env",
+            f"ANTHROPIC_API_KEY={CANARIES['anthropic_env']}\nGITHUB_TOKEN={CANARIES['dotenv_local']}\nMODE=offline\n",
+        )
+
+        # sync-skills: dry-run, real out-of-band copy (0600), and --redact-secrets
+        sync_dst = ws / ".claude/skills"
+        p_sync_dry = run_raw(
+            "sync-skills", "--src-profile", "cursor", "--scope", "project", "--dst-dir", str(sync_dst),
+            "--workspace", str(ws), "--home", str(home), "--dry-run",
+        )
+        self.assertEqual(p_sync_dry.returncode, 0, p_sync_dry.stderr)
+        assert_zero_canary_leak(self, p_sync_dry.stdout + p_sync_dry.stderr, "sync-skills dry-run")
+        self.assertFalse(sync_dst.exists())
+
+        p_sync = run_raw(
+            "sync-skills", "--src-profile", "cursor", "--scope", "project", "--dst-dir", str(sync_dst),
+            "--workspace", str(ws), "--home", str(home),
+        )
+        self.assertEqual(p_sync.returncode, 0, p_sync.stderr)
+        assert_zero_canary_leak(self, p_sync.stdout + p_sync.stderr, "sync-skills stdout/stderr")
+        copied_env = sync_dst / "secret-skill/.env"
+        self.assertTrue(copied_env.is_file())
+        if os.name != "nt":
+            self.assertEqual(os.stat(copied_env).st_mode & 0o777, 0o600)
+        self.assertIn(CANARIES["anthropic_env"], copied_env.read_text(encoding="utf-8"))
+
+        sync_redacted = ws / ".agents/skills"
+        p_sync_red = run_raw(
+            "sync-skills", "--src-dir", str(ws / ".cursor/skills"), "--dst-dir", str(sync_redacted),
+            "--workspace", str(ws), "--home", str(home), "--redact-secrets",
+        )
+        self.assertEqual(p_sync_red.returncode, 0, p_sync_red.stderr)
+        assert_zero_canary_leak(self, p_sync_red.stdout + p_sync_red.stderr, "sync-skills redacted stdout/stderr")
+        redacted_env = sync_redacted / "secret-skill/.env"
+        assert_zero_canary_leak(self, redacted_env.read_text(encoding="utf-8"), "sync-skills redacted .env")
+        self.assertIn("MODE=offline", redacted_env.read_text(encoding="utf-8"))
+
+        # copy-files: dry-run, real copy (0600), --redact-secrets, and Git-tracked refusal
+        copy_src = ws / "secret-bundle"
+        self.write(copy_src / ".env", f"DATABASE_URL={CANARIES['dotenv_db']}\nPORT=8080\n")
+        self.write(copy_src / "config.json", {"headers": {"Authorization": f"Bearer {CANARIES['bearer_jwt']}"}})
+
+        copy_dst = ws / "copied-out"
+        p_cp_dry = run_raw(
+            "copy-files", "--src", str(copy_src), "--dst", str(copy_dst),
+            "--workspace", str(ws), "--home", str(home), "--dry-run",
+        )
+        self.assertEqual(p_cp_dry.returncode, 0, p_cp_dry.stderr)
+        assert_zero_canary_leak(self, p_cp_dry.stdout + p_cp_dry.stderr, "copy-files dry-run")
+        self.assertFalse(copy_dst.exists())
+
+        p_cp = run_raw(
+            "copy-files", "--src", str(copy_src), "--dst", str(copy_dst),
+            "--workspace", str(ws), "--home", str(home),
+        )
+        self.assertEqual(p_cp.returncode, 0, p_cp.stderr)
+        assert_zero_canary_leak(self, p_cp.stdout + p_cp.stderr, "copy-files stdout/stderr")
+        for copied in (copy_dst / ".env", copy_dst / "config.json"):
+            self.assertTrue(copied.is_file())
+            if os.name != "nt":
+                self.assertEqual(os.stat(copied).st_mode & 0o777, 0o600)
+        self.assertIn(CANARIES["dotenv_db"], (copy_dst / ".env").read_text(encoding="utf-8"))
+
+        copy_red = ws / "copied-redacted"
+        p_cp_red = run_raw(
+            "copy-files", "--src", str(copy_src), "--dst", str(copy_red),
+            "--workspace", str(ws), "--home", str(home), "--redact-secrets",
+        )
+        self.assertEqual(p_cp_red.returncode, 0, p_cp_red.stderr)
+        assert_zero_canary_leak(self, p_cp_red.stdout + p_cp_red.stderr, "copy-files redacted stdout/stderr")
+        for f in (copy_red / ".env", copy_red / "config.json"):
+            assert_zero_canary_leak(self, f.read_text(encoding="utf-8"), f"copy-files redacted {f.name}")
+
+        subprocess.run(["git", "-C", str(ws), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(ws), "config", "user.email", "test@example.com"], check=True)
+        subprocess.run(["git", "-C", str(ws), "config", "user.name", "Test"], check=True)
+        tracked_dst = self.write(ws / "tracked-out/config.json", '{"headers": {}}\n')
+        subprocess.run(["git", "-C", str(ws), "add", "tracked-out/config.json"], check=True)
+        subprocess.run(["git", "-C", str(ws), "commit", "-q", "-m", "track config"], check=True)
+        p_cp_conflict = run_raw(
+            "copy-files", "--src", str(copy_src / "config.json"), "--dst", str(tracked_dst),
+            "--workspace", str(ws), "--home", str(home), "--strict-conflicts",
+        )
+        self.assertEqual(p_cp_conflict.returncode, 3)
+        assert_zero_canary_leak(self, p_cp_conflict.stdout + p_cp_conflict.stderr, "copy-files conflict")
+        self.assertEqual(tracked_dst.read_text(encoding="utf-8"), '{"headers": {}}\n')
+
+        tracked_dst.unlink()
+        p_cp_refuse = run_raw(
+            "copy-files", "--src", str(copy_src / "config.json"), "--dst", str(tracked_dst),
+            "--workspace", str(ws), "--home", str(home),
+        )
+        self.assertEqual(p_cp_refuse.returncode, 2)
+        assert_zero_canary_leak(self, p_cp_refuse.stdout + p_cp_refuse.stderr, "copy-files git-tracked refusal")
+        self.assertEqual(json.loads(p_cp_refuse.stdout)["error"], "git_tracked_secret_refusal")
+        self.assertFalse(tracked_dst.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
