@@ -31,12 +31,12 @@ secretos en el contexto del modelo (LLM)**.
   por Git, imprime **únicamente** nombres de variables, `has_secrets` y prefijos
   `sha256[:8]` en `stdout` / `MIGRATION.md`, y admite `--redact-secrets` para escribir
   marcadores de variables de entorno en su lugar.
-- **40 perfiles integrados, 90 referencias de productos y 3 primitivas genéricas**:
-  Ejecuta `inspect --list-profiles` para listar los 40 perfiles declarativos integrados
+- **45 perfiles integrados, 91 referencias de productos y 3 primitivas genéricas**:
+  Ejecuta `inspect --list-profiles` para listar los 45 perfiles declarativos integrados
   (incluidos Claude Code, Cursor, Codex, VS Code, Copilot CLI, Gemini CLI, Antigravity,
-  Windsurf, Cline, Kilo Code, Zed, OpenCode, Kiro, Junie, TRAE, Qoder, CodeBuddy y más).
-  El [catálogo de productos](skills/agent-skills-setup/references/products.md) enruta 90
-  guías independientes por producto (+ 25 subarchivos por categoría), y las primitivas
+  Windsurf, Cline, Kilo Code, Zed, OpenCode, Kiro, Junie, TRAE, Qoder, CodeBuddy,
+  GitLab Duo, Rovo Dev, Blackbox, Replit, Zencoder y más).
+  El [catálogo de productos](skills/agent-skills-setup/references/products.md) enruta 91 guías independientes por producto (+ 25 subarchivos por categoría, todas revisadas el `2026-12-19` con investigación por IDE y revisión independiente, incluyendo `deepseek-harness`), y las primitivas
   `sync-skills`, `patch-mcp` y `copy-files` cubren cualquier otro cliente. **Estar
   catalogado o integrado no equivale a certificación en tiempo de ejecución de un IDE nativo.**
 - **Copia completa por defecto y cero directorios residuales**: Copia archivos y carpetas
@@ -55,7 +55,7 @@ agente anfitrión (por ejemplo `.claude/skills/agent-skills-setup`,
 `dev/`, `evals/`, `docs/` y `tests/` son solo para el mantenimiento del repositorio.
 
 El siguiente ejemplo instala la última versión estable publicada
-([**`v0.11.5`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5)).
+(https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5).
 Comprueba siempre el SHA completo contra el registro oficial de GitHub Releases antes de copiar el Skill:
 
 ```bash
@@ -96,7 +96,7 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same --categories skills,mcp --dry-run
 ```
 
-Para clientes fuera de los 40 perfiles integrados, combina las 3 primitivas genéricas:
+Para clientes fuera de los 45 perfiles integrados, combina las 3 primitivas genéricas:
 `sync-skills`, `patch-mcp` y `copy-files` (ejecuta `migrate_context.py --help` para ver
 todas las opciones y los códigos de salida `0`/`2`/`3`).
 
@@ -116,15 +116,15 @@ todas las opciones y los códigos de salida `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Versión de origen**: `0.11.5` ([GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5),
-  commit `66290f714dae67766bf13e8b6fb8efe0462c27d0`). Comprueba la etiqueta, el SHA de
+- **Versión de origen**: `0.12.0` (la etiqueta publicada sigue siendo [GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5),
+  commit `66290f714dae67766bf13e8b6fb8efe0462c27d0` hasta el fijado posterior a la etiqueta). Comprueba la etiqueta, el SHA de
   commit y `SHA256SUMS` en GitHub Releases antes de instalar.
-- **Novedades de `0.11.5`**: Informe consistente de `conflict` (y salida `3` con
-  `--strict-conflicts`) al restaurar ajustes JSON/TOML con claves mixtas en vista previa,
-  primera ejecución y repeticiones, además del filtro selectivo `--categories` en
-  `import-device`, sobre los 40 perfiles, 90 guías por producto, ACL privadas en Windows,
-  escrituras atómicas y preservación de identidad de reglas nativas de `0.11.4`.
+- **Novedades de `0.12.0`**: Actualización documental completa de los 91 productos (`2026-12-19`, incluyendo `deepseek-harness` y 91 filas `not-run` en `evals/client-matrix.json`), 5 nuevos perfiles integrados (`40 -> 45`: `gitlab-duo`, `rovodev`, `blackbox`, `replit`, `zencoder`) y actualización de rutas en `qoder-cn`, `copilot-cli`, `warp` y `windsurf`, sobre los informes de conflicto JSON/TOML y `--categories` de `0.11.5`.
 - **Límite de evidencia**: Consulta [docs/validation-status.md](docs/validation-status.md)
+  para distinguir el CI multiplataforma verificado (Ubuntu, macOS-26, Windows + CodeQL) y
+  las pruebas deterministas locales (contrato, casos extremos, canary de cero fugas, CLI y
+  empaquetado reproducible) de las pruebas pendientes en IDE nativos reales
+  (`evals/client-matrix.json`, 91 filas actualmente `not-run`).
   para distinguir el CI multiplataforma verificado (Ubuntu, macOS-26, Windows + CodeQL) y
   las pruebas deterministas locales (contrato, casos extremos, canary de cero fugas, CLI y
   empaquetado reproducible) de las pruebas pendientes en IDE nativos reales

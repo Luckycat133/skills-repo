@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.12.0] — 2026-12-19
+
+- **Full 91-product documentation refresh & `deepseek-harness`**: Completed a full `2026-12-19` audit across all 91 standalone per-product references (`references/products/<id>.md` + 25 category sub-files) via dedicated per-IDE research and independent review, adding `deepseek-harness` and aligning `evals/client-matrix.json` to 91 honest `not-run` native GUI rows.
+- **Expanded built-in declarative profiles (`40 -> 45`)**: Added 5 built-in profiles (`gitlab-duo`, `rovodev`, `blackbox`, `replit`, `zencoder`) in `migrate_context.py`.
+- **Profile path & reference updates**: Refreshed built-in profile paths and references for `qoder-cn`, `copilot-cli`, `warp`, and `windsurf`.
+
 ## [0.11.5] — 2026-12-19
 
 - **Mixed-key settings conflict consistency (`--strict-conflicts`)**: Re-engineered `_settings_merge_result` for JSON and TOML settings merges so partial restores still add non-conflicting keys while consistently reporting `outcome="conflict"` (exit `3` under `--strict-conflicts`) with clear preview/apply notes across `--dry-run`, initial apply, and repeat runs.
