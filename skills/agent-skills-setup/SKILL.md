@@ -10,7 +10,7 @@ description: >-
   adapting per-IDE rules, Skills, prompts, agents, hooks, and MCP configs.
 license: MIT
 metadata:
-  version: "0.11.4"
+  version: "0.11.5"
 ---
 
 # Migrate AI Coding Context Safely
@@ -53,7 +53,7 @@ so you can migrate between any of 90+ AI coding tools cleanly without searching 
 | **Inspect inventory** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" inspect --workspace . --profiles all --summary` |
 | **Migrate declarative profiles** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" migrate --source <src> --target <dst> --workspace . --scope all` |
 | **Export computer** (`--output` optional) | `python3 "<SKILL_DIR>/scripts/migrate_context.py" export-device --profiles all --scope all --workspace . --output ~/context-transfer` |
-| **Restore computer** (`--profiles` scopes IDEs) | `python3 "<SKILL_DIR>/scripts/migrate_context.py" import-device --input ~/context-transfer --target same --profiles <list> --workspace .` |
+| **Restore computer** (`--profiles`/`--categories` scope restore) | `python3 "<SKILL_DIR>/scripts/migrate_context.py" import-device --input ~/context-transfer --target same --profiles <list> --workspace .` |
 | **Generic copy any Skill folder** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" sync-skills --src-dir <dir> --dst-dir <dir>` (or `--src-profile <p>`) |
 | **Generic patch any MCP map** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" patch-mcp --src-file <f> --src-key-path <k> --dst-file <f> --dst-key-path <k>` |
 | **Generic full-copy files/dirs** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" copy-files --src <file_or_dir> --dst <file_or_dir>` |

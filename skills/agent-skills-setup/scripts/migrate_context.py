@@ -68,7 +68,7 @@ _ensure_python_311()
 import tomllib
 
 D = chr(36)  # "$" placeholder prefix to keep template syntax intact
-SCHEMA_VERSION = "0.11.4"
+SCHEMA_VERSION = "0.11.5"
 
 PROFILE_ALIASES: dict[str, str] = {
     "claude": "claude-code", "claude-code": "claude-code", "cursor": "cursor",
@@ -3023,6 +3023,19 @@ def _translate_agent_markdown(doc_text: str, item_name: str, src_profile: str, d
     return render_frontmatter(out_meta, body), notes, lossy
 
 
+def _settings_merge_result(
+    cat: str, item_id: str, dst: Path, *, has_secrets: bool,
+    conflicts: list[str], reason_prefix: str, dry_run: bool,
+) -> dict[str, Any]:
+    if conflicts:
+        return act(
+            cat, item_id, "conflict", dst, has_secrets=has_secrets,
+            reason=f"{reason_prefix}: {', '.join(conflicts)}",
+            note="Would add nonconflicting settings" if dry_run else "Added nonconflicting settings",
+        )
+    return act(cat, item_id, "migrated", dst, has_secrets=has_secrets)
+
+
 def _merge_json_settings_file(
     dst_path: Path, incoming: dict[str, Any], *, container_key: str | None = None,
     cat: str, item_id: str, has_secrets: bool, auth_root: Path, ctx: _WriteCtx, replace_container: bool = False,
@@ -3082,7 +3095,10 @@ def _merge_json_settings_file(
         json.loads(serialized)
         any_sec = has_secrets or _document_has_secrets(doc)
         write_managed_file(dst_path, serialized.encode("utf-8"), has_secrets=any_sec, allow_git_tracked_secrets=ctx.allow_git_tracked_secrets, auth_root=auth_root, backups=ctx.backups, warnings=ctx.warnings, dry_run=ctx.dry_run)
-        return act(cat, item_id, "migrated", dst_path, has_secrets=any_sec, note=f"Preserved conflicting target keys: {', '.join(conflicts)}" if conflicts else None)
+        return _settings_merge_result(
+            cat, item_id, dst_path, has_secrets=any_sec, conflicts=conflicts,
+            reason_prefix="conflicting_keys", dry_run=ctx.dry_run,
+        )
 
 
 def _insert_toml_scalars_and_tables(ex_text: str, scalar_lines: list[str], table_blocks: list[str]) -> str:
@@ -3127,7 +3143,10 @@ def _merge_toml_settings_file(
         final_toml = _insert_toml_scalars_and_tables(ex_text, scalar_lines, table_blocks)
         any_sec = has_secrets or _document_has_secrets(tomllib.loads(final_toml))
         write_managed_file(dst_path, final_toml.encode("utf-8"), has_secrets=any_sec, allow_git_tracked_secrets=ctx.allow_git_tracked_secrets, auth_root=auth_root, backups=ctx.backups, warnings=ctx.warnings, dry_run=ctx.dry_run)
-        return act(cat, item_id, "migrated", dst_path, has_secrets=any_sec, note=f"Preserved conflicting target keys: {', '.join(conflicts)}" if conflicts else None)
+        return _settings_merge_result(
+            cat, item_id, dst_path, has_secrets=any_sec, conflicts=conflicts,
+            reason_prefix="conflicting_toml_keys", dry_run=ctx.dry_run,
+        )
 
 
 def _apply_plugin_or_settings_item(
@@ -3885,6 +3904,9 @@ def cmd_import_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         raw = getattr(args, option, None)
         if raw is not None and not any(item.strip() for item in raw.split(",")):
             raise SafetyRefusalError(f"invalid_{option}", f"Specify at least one --{option} profile or '{default}'.")
+    raw_cats = getattr(args, "categories", "all")
+    _require_nonempty_csv(raw_cats, code="invalid_categories", message="Specify one or more category names or 'all' for --categories.")
+    wanted_categories = parse_categories(raw_cats)
     in_dir, manifest, entries, verified = _load_and_verify_bundle(args.input)
     ws, home = _resolve_ws_home(args)
     raw_profs = (getattr(args, "profiles", "all") or "all").strip()
@@ -3908,6 +3930,8 @@ def cmd_import_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         if esc not in ("project", "user"):
             raise SafetyRefusalError("invalid_entry_scope", "Invalid manifest entry scope")
         if args.scope != "all" and esc != args.scope:
+            continue
+        if cat not in wanted_categories:
             continue
         bp, data = in_dir / brel, verified[brel]
         if cat == "env_secrets":
@@ -4207,7 +4231,7 @@ def build_parser() -> argparse.ArgumentParser:
     pimp.add_argument("--target", default="same", help="'same' (default) or comma-separated target profile(s).")
     pimp.add_argument("--profiles", default="all", help="Comma-separated source profiles from the bundle to restore, or 'all'.")
     _add_workspace_home_args(pimp)
-    pimp.add_argument("--scope", choices=("project", "user", "all"), default="all", help="Scope filter.")
+    _add_scope_and_categories_args(pimp, "Scope filter.")
     _add_write_safety_args(pimp, include_hooks_and_scope=True)
 
     pp = _sub("patch-mcp", "Composable out-of-band MCP server + secret patcher for any JSON/JSONC/TOML client.", "python3 scripts/migrate_context.py patch-mcp --src-file ~/.bob/settings/mcp.json --src-key-path mcpServers --dst-file .codex/config.toml --dst-key-path mcp_servers", cmd_patch_mcp)
