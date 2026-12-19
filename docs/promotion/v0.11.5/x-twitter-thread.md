@@ -2,6 +2,8 @@
 >
 > - **Target channel**: X / Twitter developer thread (5 posts)
 > - **Verified Release**: https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5 (`66290f714dae67766bf13e8b6fb8efe0462c27d0`)
+> - **ClawHub**: https://clawhub.ai/Luckycat133/agent-skills-setup *(confirm async security scan promoted `0.11.5` to `latest` before posting)*
+> - **GitHub Discussion**: https://github.com/Luckycat133/skills-repo/discussions/50
 > - **Verified Assets**: `agent-skills-setup-0.11.5.zip` (`sha256:8500f915b37d56aac52ebb0f267c1ac2e921085cb6b19d74bcda841806226db4`), `skills-repo-v0.11.5-bundle.zip` (`sha256:f0e23c5e64934ed576fe0742f60a175320c37c685e84f95f92a846d75214e654`), `SHA256SUMS` (`sha256:3c4634d136cf24f8761d31d1920397fa46bd5ec950f72f17f984775190174bf8`)
 
 # X / Twitter Thread Draft (`v0.11.5`)
@@ -42,4 +44,6 @@ Honest note: 199 automated tests (all 32 CLI flags, canary zero-leak, manifest t
 ## Post 5 (Pinned-SHA Install CTA)
 Never run an unverified migrator. Install only `skills/agent-skills-setup/` pinned to release commit `66290f714dae67766bf13e8b6fb8efe0462c27d0` (or verify `agent-skills-setup-0.11.5.zip` against `SHA256SUMS`), inspect the single stdlib Python file yourself, and tell us which `source -> target` IDE pair you want prioritized for real-machine validation next:
 
-https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5
+Release: https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5
+ClawHub: https://clawhub.ai/Luckycat133/agent-skills-setup
+Discussion: https://github.com/Luckycat133/skills-repo/discussions/50

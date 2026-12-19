@@ -57,8 +57,9 @@ All irreversible, remote, or external actions are bundled into a single numbered
 
 - **Gate A (Remote Push & PR)**: `git push` working branch and open/update PR targeting `main` (runs required Ubuntu/macOS/Windows CI + CodeQL).
 - **Gate B (Merge & Branch Cleanup)**: Squash-merge green PR into `main`, fast-forward local `main`, and prune merged branches.
-- **Gate C (Tag & Publish)**: Create release tag, publish GitHub Release with deterministic Skill zip + bundle zip + `SHA256SUMS`, and optionally upload to marketplaces.
-- **Gate D (External Promotion)**: Publish drafted community announcements from `docs/promotion/` only after Gate C is live.
+- **Gate C1 (GitHub Tag & Release)**: Create annotated release tag on clean `main`, build & double-verify the 3 deterministic assets (`agent-skills-setup-<ver>.zip`, `skills-repo-<tag>-bundle.zip`, `SHA256SUMS`) via `python3 -B scripts/build_release_bundle.py`, and publish the GitHub Release.
+- **Gate C2 (Multi-Platform Publish)**: Never stop at GitHub alone — publish the exact tagged `git archive <tag> skills/agent-skills-setup` payload to **ClawHub** (`npx -y clawhub@latest --no-input skill publish ...` with source repo/commit/ref/path provenance, then verify async scan promotion via `clawhub skill publication agent-skills-setup --version <ver>` -> `latest`), post a release announcement in **GitHub Discussions** (`Announcements`), and check **`skills.sh`** (`https://www.skills.sh/luckycat133/skills-repo/agent-skills-setup`) by inspecting rendered **body content** (not just HTTP `200` / `<title>`, to avoid counting Next.js soft-404s as live).
+- **Gate D (External Promotion)**: Publish drafted community announcements from `docs/promotion/` only after Gates C1 and C2 are live.
 
 ## 6. Cycle Log & Process Optimizations
 
@@ -95,10 +96,11 @@ All irreversible, remote, or external actions are bundled into a single numbered
 - **KPIs**:
   - **Validation health**: Local `bash validate-all.sh` PASS (`199` tests run, `0` failures/errors, `1` expected APFS skip; all `32/32` CLI flags in `migrate_context.py` covered); PR `#48` passed **first-shot `13/13` cross-OS CI + CodeQL checks** (Ubuntu, macOS-26, Windows, py3.11, py3.13, CodeQL).
   - **First-pass QA & CI rate**: `100%` (`0` local rework loops, `0` CI retries).
-  - **Gates A–C delivery (dogfooded)**: PR `#48` squash-merged to `main` (`66290f714dae67766bf13e8b6fb8efe0462c27d0`), `dev/2026-12-19-cycle3` + 2 local `[gone]` historical branches pruned, annotated tag `v0.11.5` pushed, and GitHub Release `v0.11.5` published live using `scripts/build_release_bundle.py` (`reproducible_double_build: true`, `129` Skill files, `131` inner checksums, `0` credential markers).
+  - **Gates A–C1 delivery (dogfooded)**: PR `#48` squash-merged to `main` (`66290f714dae67766bf13e8b6fb8efe0462c27d0`), `dev/2026-12-19-cycle3` + 2 local `[gone]` historical branches pruned, annotated tag `v0.11.5` pushed, and GitHub Release `v0.11.5` published live using `scripts/build_release_bundle.py` (`reproducible_double_build: true`, `129` Skill files, `131` inner checksums, `0` credential markers).
+  - **Gate C2 multi-platform sync (`2026-12-19`)**: Submitted `agent-skills-setup@0.11.5` (`129/129` files from `git archive v0.11.5`, fingerprint `76da12bfc5e232da628dd373115a391b53d7d48e7938cd836acdb57f0780d6b6`) to **ClawHub** (pending async ClawHub security scans before public promotion from `0.10.2` -> `0.11.5`), published **GitHub Discussion #50** (`Announcements`), recorded **`skills.sh`** honest status (`soft-404` / not yet indexed directly; downstream `clawhub.ai` mirror indexed), and codified Gate C2 permanently into the loop.
   - **Parity & closure**: Live `v0.11.5` SHA pinned across all 4 `README*.md`, `llms.txt`, `llms-full.txt`, and `docs/promotion/v0.11.5/` (`0` placeholders).
 - **Loop Status (Parked Cleanly)**:
-  - Engineering, cross-OS verification, release automation, and 4-language onboarding are complete on `v0.11.5`. Loop is **parked cleanly awaiting real user adoption & Gate D launch feedback** (`docs/promotion/v0.11.5/feedback-loop.md`) to drive Cycle 4 / `v0.12.0` priorities.
+  - Engineering, cross-OS verification, GitHub + multi-platform release automation (Gates C1 + C2), and 4-language onboarding are complete on `v0.11.5`. Loop is **parked cleanly awaiting real user adoption & Gate D launch feedback** (`docs/promotion/v0.11.5/feedback-loop.md`) to drive Cycle 4 / `v0.12.0` priorities.
 
 
 
