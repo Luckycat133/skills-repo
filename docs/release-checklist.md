@@ -1,23 +1,24 @@
 # Release and publication gate
 
-Target release version: **`0.11.5`** (dogfooding `scripts/build_release_bundle.py` as
-the standard Gate C double-build pipeline).
+Latest published release: **`v0.11.5` (`2026-12-19`)** — immutable `main` commit
+`66290f714dae67766bf13e8b6fb8efe0462c27d0` (PR `#48`, first-shot `13/13` cross-OS CI +
+CodeQL checks passed; built and double-verified live via
+`scripts/build_release_bundle.py`; live release at
+`https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5`):
 
-Prior published release: **`v0.11.4` (`2026-12-19`)** — immutable `main` commit
-`c9e6bfd93f58baf9275afd354c3fe6d2ec482476` (PR `#46`, `13/13` cross-OS CI + CodeQL
-checks passed; Draft PR `#45` closed as superseded; live release at
-`https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4`):
+- `agent-skills-setup-0.11.5.zip`: `sha256:8500f915b37d56aac52ebb0f267c1ac2e921085cb6b19d74bcda841806226db4`
+- `skills-repo-v0.11.5-bundle.zip`: `sha256:f0e23c5e64934ed576fe0742f60a175320c37c685e84f95f92a846d75214e654`
+- `SHA256SUMS`: `sha256:3c4634d136cf24f8761d31d1920397fa46bd5ec950f72f17f984775190174bf8`
 
-- `agent-skills-setup-0.11.4.zip`: `sha256:d21a36a9b5062ad3b245830da22c07ea540f82e47c6caf2ce8a1e9b3d6f13b8d`
-- `skills-repo-v0.11.4-bundle.zip`: `sha256:b91227f2ab921726978e402838816dfce2087c0ae2dfc44e7b24ec2e99e935f4`
-- `SHA256SUMS`: `sha256:17af5c0dd20f956c3653cf3a5e5d687c0c3e7a330734327716ba54dc737bc2c1`
+Prior release: `v0.11.4` (`c9e6bfd93f58baf9275afd354c3fe6d2ec482476`, PR `#46`,
+`13/13` CI green, Draft PR `#45` closed as superseded).
 
 Do not tag, create a GitHub release, upload a marketplace archive, or announce
-compatibility for `v0.11.5` (or any subsequent version) until the owner separately
+compatibility for any next version (`v0.11.6+` / `v0.12.0`) until the owner separately
 authorizes publication and every gate item below is re-verified on the exact release
 commit.
 
-## Repeatable Release Gate (`v0.11.5+`)
+## Repeatable Release Gate (`v0.11.6+`)
 
 Completed checks on earlier revisions are historical evidence only. Re-run validation on
 the exact candidate revision before publication. Source version approval is not

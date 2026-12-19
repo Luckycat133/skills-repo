@@ -52,20 +52,19 @@ directory (for example `.claude/skills/agent-skills-setup`,
 `.cursor/skills/agent-skills-setup`, or `.agents/skills/agent-skills-setup`). Repository
 directories `dev/`, `evals/`, `docs/`, and `tests/` stay repository-only.
 
-The pinned example below installs verified release
-([**`v0.11.4`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4); check
-[GitHub Releases](https://github.com/Luckycat133/skills-repo/releases) for the latest tag
-and commit SHA, and always verify the full SHA before copying the Skill):
+The example below installs the latest published stable release
+([**`v0.11.5`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5)). Always
+verify the full commit SHA against the official GitHub Releases record before copying the Skill:
 
 ```bash
-git clone --depth 1 --branch v0.11.4 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.4 &&
-  test "$(git -C /tmp/skills-repo-v0.11.4 rev-parse HEAD)" = "c9e6bfd93f58baf9275afd354c3fe6d2ec482476" &&
-  cp -R /tmp/skills-repo-v0.11.4/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.11.4
+git clone --depth 1 --branch v0.11.5 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.11.5 &&
+  test "$(git -C /tmp/skills-repo-v0.11.5 rev-parse HEAD)" = "66290f714dae67766bf13e8b6fb8efe0462c27d0" &&
+  cp -R /tmp/skills-repo-v0.11.5/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.11.5
 ```
 
-**Windows / Release-ZIP alternative**: Download `agent-skills-setup-<ver>.zip` and
-`SHA256SUMS` from [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases),
+**Windows / Release-ZIP alternative**: Download `agent-skills-setup-0.11.5.zip` and
+`SHA256SUMS` from [GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5),
 verify the digest with `Get-FileHash -Algorithm SHA256` (PowerShell) or `sha256sum -c`,
 and extract `agent-skills-setup/` into your client's Skills directory.
 
@@ -115,11 +114,9 @@ syntax and exit codes `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Source version**: `0.11.5` (pinned install example above references verified
-  [`v0.11.4`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.4), commit
-  `c9e6bfd93f58baf9275afd354c3fe6d2ec482476`; check
-  [GitHub Releases](https://github.com/Luckycat133/skills-repo/releases) for the latest
-  tag, commit SHA, and `SHA256SUMS` before installing).
+- **Source version**: `0.11.5` ([GitHub Release `v0.11.5`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.11.5),
+  commit `66290f714dae67766bf13e8b6fb8efe0462c27d0`). Verify the tag, commit SHA, and
+  `SHA256SUMS` on GitHub Releases before installing.
 - **What `0.11.5` adds**: Consistent `conflict` reporting (and exit `3` under
   `--strict-conflicts`) on mixed-key JSON/TOML settings restores across preview, apply,
   and repeat runs, plus `--categories` selective filtering on `import-device`, on top of
