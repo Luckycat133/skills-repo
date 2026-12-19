@@ -244,6 +244,7 @@ class SkillContract(unittest.TestCase):
                 with mock.patch.object(package.os, "fstat", return_value=fake_crt_mutated_size):
                     self.assertNotEqual(package._opened_source_stamp(sample, 0), expected_stamp)
                 sample.write_bytes(b"hello world!\n")
+                os.utime(sample, ns=(real_stat.st_atime_ns, real_stat.st_mtime_ns + 2_000_000_000))
                 with mock.patch.object(package.os, "fstat", return_value=fake_crt_ok):
                     self.assertNotEqual(package._opened_source_stamp(sample, 0), expected_stamp)
 
