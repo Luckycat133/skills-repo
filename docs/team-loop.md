@@ -108,6 +108,12 @@ All irreversible, remote, or external actions are bundled into a single numbered
   2. Expand built-in declarative profiles in `migrate_context.py` from `40` to `45` (`gitlab-duo`, `rovodev`, `blackbox`, `replit`, `zencoder`) and refresh profile paths for `qoder-cn`, `copilot-cli`, `warp`, and `windsurf`.
   3. Sync 4-language `README*.md`, `llms.txt`, `llms-full.txt`, `CHANGELOG.md`, release/validation docs, and draft `docs/promotion/v0.12.0/github-release.md` while keeping pinned install commands on `v0.11.5` until post-tag pin.
 
+### Cycle 5 (`2026-12-20`, branch `dev/2026-12-20-v0130`, candidate `0.13.0`)
+- **Focus**:
+  1. Add `diff` subcommand (`--summary`, `--fail-on-drift`, zero-context-leak), expand built-in profiles (`45 -> 55`), and add cross-IDE hook event translation preview (`Claude Code`/`Cursor`/`Antigravity`/`Kiro`).
+  2. Add weekly `scripts/check_doc_links.py` (`--offline`/`--live`/`--json`/`--markdown-summary`/`--fail-on-broken`, `blocked_bot_shield` classification) and `.github/workflows/docs-freshness.yml`.
+  3. Update `CHANGELOG.md`, `docs/release-checklist.md`, and `docs/team-loop.md` for `v0.13.0`.
+
 
 
 

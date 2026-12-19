@@ -30,11 +30,12 @@ prompt context**.
   silent writes of literal secrets into Git-tracked files, prints **only** variable
   names, `has_secrets`, and 8-char SHA-256 prefixes (`sha256[:8]`) on `stdout` /
   `MIGRATION.md`, and supports `--redact-secrets` to write env placeholders instead.
-- **45 Built-In Profiles, 91 Product References & 3 Generic Primitives**: Run
-  `inspect --list-profiles` to see the 45 declarative built-in profiles (including
+- **55 Built-In Profiles, 91 Product References & 3 Generic Primitives**: Run
+  `inspect --list-profiles` to see the 55 declarative built-in profiles (including
   Claude Code, Cursor, Codex, VS Code, Copilot CLI, Gemini CLI, Antigravity, Windsurf,
   Cline, Kilo Code, Zed, OpenCode, Kiro, Junie, TRAE, Qoder, CodeBuddy, GitLab Duo,
-  Rovo Dev, Blackbox, Replit, Zencoder, and more). The
+  Rovo Dev, Blackbox, Replit, Zencoder, OpenClaw, Hermes, TRAE Work, JetBrains AI,
+  Ona, Codebuff, Amazon Q, Firebase Studio, IBM Bob, Letta Code, and more). The
   [product catalog](skills/agent-skills-setup/references/products.md) routes 91
   standalone per-product references (+ 25 progressive category sub-files, all 91
   reviewed `2026-12-19` via dedicated per-IDE research + independent review,
@@ -90,6 +91,7 @@ Use `--dry-run` to preview any operation with zero filesystem writes:
 ```bash
 python3 skills/agent-skills-setup/scripts/migrate_context.py inspect --list-profiles
 python3 skills/agent-skills-setup/scripts/migrate_context.py inspect --workspace . --profiles cursor,claude-code,codex --summary
+python3 skills/agent-skills-setup/scripts/migrate_context.py diff --source cursor --target claude-code,codex --workspace . --summary
 python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cursor --target claude-code,codex --workspace . --dry-run
 python3 skills/agent-skills-setup/scripts/migrate_context.py migrate --source cursor --target vscode --workspace . --redact-secrets --dry-run
 python3 skills/agent-skills-setup/scripts/migrate_context.py export-device --profiles antigravity,claude-code,codex --output ~/context-transfer
@@ -97,9 +99,11 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same --categories skills,mcp --dry-run
 ```
 
-For clients outside the 45 built-in profiles, compose the 3 generic primitives directly:
-`sync-skills`, `patch-mcp`, and `copy-files` (run `migrate_context.py --help` for full
-syntax and exit codes `0`/`2`/`3`).
+8 CLI subcommands are available (`inspect`, `diff`, `migrate`, `export-device`,
+`import-device`, `patch-mcp`, `sync-skills`, `copy-files`). For clients outside the 55
+built-in profiles, compose the 3 generic primitives directly: `sync-skills`,
+`patch-mcp`, and `copy-files` (run `migrate_context.py --help` for full syntax and
+exit codes `0`/`2`/`3`).
 
 ## Troubleshooting & Safety Refusals
 
@@ -117,23 +121,21 @@ syntax and exit codes `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Source version**: `0.12.0` (published tag remains [GitHub Release `v0.12.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0),
+- **Source version**: `0.13.0` (published tag remains [GitHub Release `v0.12.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0),
   commit `1eead0dd36ae3c5770471cdd2aa644c84e2a9d0b` until post-tag pin). Verify the tag, commit SHA, and
   `SHA256SUMS` on GitHub Releases before installing.
-- **What `0.12.0` adds**: Full 91-product `2026-12-19` documentation refresh (including
-  `deepseek-harness`, 91 honest `not-run` native GUI matrix rows in
-  `evals/client-matrix.json`), 5 new built-in declarative profiles (`40 -> 45`:
-  `gitlab-duo`, `rovodev`, `blackbox`, `replit`, `zencoder`), and path/reference
-  refreshes for `qoder-cn`, `copilot-cli`, `warp`, and `windsurf`, on top of `0.11.5`'s
-  mixed-key JSON/TOML settings conflict reporting and `import-device --categories`.
+- **What `0.13.0` adds**: 55 built-in declarative profiles (`45 -> 55`: `openclaw`,
+  `hermes`, `trae-work`, `jetbrains-ai`, `ona`, `codebuff`, `amazon-q`,
+  `firebase-studio`, `ibm-bob`, `letta-code`), 8 CLI subcommands including zero-write,
+  zero-context-leak `diff --source <p> --target <p1,p2> [--summary] [--fail-on-drift]`,
+  structured cross-IDE hook event mapping preview (`Claude Code` / `Cursor` /
+  `Antigravity` / `Kiro`, still strictly inactive by default unless `--activate-hooks`
+  is approved), and weekly official-link freshness workflow (`docs-freshness.yml` +
+  `scripts/check_doc_links.py`), on top of `0.12.0`'s 91-product `2026-12-19` audit.
 - **Evidence boundary**: See [docs/validation-status.md](docs/validation-status.md) for
   verified cross-OS GitHub CI (Ubuntu, macOS-26, Windows + CodeQL) and local deterministic
   results (contract, torture, canary zero-leak, E2E CLI, and reproducible packaging)
   versus pending live native-IDE GUI runtime checks (`evals/client-matrix.json`,
   91 rows currently `not-run`).
-  verified cross-OS GitHub CI (Ubuntu, macOS-26, Windows + CodeQL) and local deterministic
-  results (contract, torture, canary zero-leak, E2E CLI, and reproducible packaging)
-  versus pending live native-IDE GUI runtime checks (`evals/client-matrix.json`,
-  currently `not-run`).
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Support](SUPPORT.md) · [Changelog](CHANGELOG.md) · [License (MIT)](LICENSE)

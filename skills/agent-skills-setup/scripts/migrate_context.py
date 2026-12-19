@@ -68,7 +68,7 @@ _ensure_python_311()
 import tomllib
 
 D = chr(36)  # "$" placeholder prefix to keep template syntax intact
-SCHEMA_VERSION = "0.12.0"
+SCHEMA_VERSION = "0.13.0"
 
 PROFILE_ALIASES: dict[str, str] = {
     "claude": "claude-code", "claude-code": "claude-code", "cursor": "cursor",
@@ -94,6 +94,16 @@ PROFILE_ALIASES: dict[str, str] = {
     "crush": "crush", "forge": "forge", "codely": "codely", "zcode": "zcode",
     "gitlab-duo": "gitlab-duo", "rovodev": "rovodev", "rovo-dev": "rovodev",
     "blackbox": "blackbox", "replit": "replit", "zencoder": "zencoder",
+    "openclaw": "openclaw",
+    "hermes": "hermes",
+    "trae-work": "trae-work",
+    "jetbrains-ai": "jetbrains-ai", "jetbrains-air": "jetbrains-ai",
+    "ona": "ona", "gitpod": "ona",
+    "codebuff": "codebuff", "freebuff": "codebuff",
+    "amazon-q": "amazon-q",
+    "firebase-studio": "firebase-studio",
+    "ibm-bob": "ibm-bob",
+    "letta-code": "letta-code",
 }
 CANONICAL_PROFILES = tuple(dict.fromkeys(PROFILE_ALIASES.values()))
 ALL_CATEGORIES = (
@@ -1462,6 +1472,16 @@ _STATIC_PROFILE_SPECS: dict[str, dict[str, Any]] = {
     "blackbox": dict(pdir=".blackbox", udir=".blackbox", pdoc="AGENTS.md", pskills=True, umcp="mcp.json"),
     "replit": dict(pdir=".agents", pdoc="replit.md", pskills=True),
     "zencoder": dict(pdir=".zencoder", udir=".zencoder", prules=True, pskills=("ws", ".agents/skills"), legacy=[("skills", "project", ".zencoder/skills")]),
+    "openclaw": dict(pdoc="AGENTS.md", pskills=("ws", "skills"), uskills=("home", ".openclaw/skills")),
+    "hermes": dict(pdir=".agents", udir=".hermes", pskills=True, uskills=True),
+    "trae-work": dict(pdir=".trae", udir=".trae-cn", prules=True, urules="user_rules", pskills=True, legacy=[("instructions", "project", "AGENTS.md"), ("instructions", "project", "CLAUDE.md"), ("instructions", "project", "CLAUDE.local.md")]),
+    "jetbrains-ai": dict(pdir=".aiassistant", prules="rules", pskills=("ws", ".agents/skills")),
+    "ona": dict(pdir=".ona", pdoc="AGENTS.md", pskills=True, legacy=[("skills", "project", ".agents/skills"), ("skills", "project", ".claude/skills")]),
+    "codebuff": dict(pdir=".agents", pskills=True, pagents=True, pmcp="mcp.json"),
+    "amazon-q": dict(pdir=".amazonq", prules=True, pmcp="mcp.json", legacy=[("mcp", "project", ".amazonq/default.json")]),
+    "firebase-studio": dict(pdir=".idx", pdoc="AGENTS.md", pmcp="mcp.json"),
+    "ibm-bob": dict(pdir=".bob", udir=".bob", pdoc="AGENTS.md", prules=True, pskills=True, uskills=True, umcp="settings/mcp.json"),
+    "letta-code": dict(pdir=".agents", udir=".letta", pdoc="AGENTS.md", pskills=True, uskills=True),
 }
 
 
@@ -3251,13 +3271,18 @@ def _apply_hook_doc_item(
             if executable and doc_has_secrets:
                 return act("hooks", item.name, "deferred", reason="secret_hook_requires_private_nonexecutable_file")
             return _write_or_compare_target_bytes("hooks", item.name, dst, doc_content, auth_root=root, ctx=ctx, has_secrets=doc_has_secrets, executable=executable, check_exec_mode=True, note="Activated hook via --activate-hooks")
-    return _handoff(
+    hook_preview = _preview_cross_ide_hook_mapping(doc_content, item.source_profile, tp)
+    handoff = _handoff(
         "hooks", item.name, src_profile=item.source_profile, dst_profile=tp,
         src_path=item.path, intended_target=(tpp.proj_hooks if is_p else tpp.user_hooks),
         reason="executable_hooks_require_explicit_activation_or_translation",
         guidance=f"Pass --activate-hooks for safe same-schema hooks, or translate lifecycle hook events/matchers manually for {tp} via references/other-context.md.",
         has_secrets=doc_has_secrets,
     )
+    if hook_preview:
+        handoff["mapped_hook_events"] = hook_preview
+        handoff["note"] = f"Previewed hook event mapping: {json.dumps(hook_preview, sort_keys=True)}"
+    return handoff
 
 
 def _write_manual_skill_from_markdown(
@@ -3510,6 +3535,209 @@ def cmd_inspect(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             "excluded": inv.excluded,
         })
     return {"ok": True, "command": "inspect", "version": SCHEMA_VERSION, "scope": args.scope, "totals": {"profiles": len(profiles_out), "by_category": totals_by_cat}, "profiles": profiles_out}, 0
+
+
+_CANONICAL_HOOK_EVENT_MAP: dict[str, list[str]] = {
+    "PreToolUse": ["beforeShellExecution", "beforeMCPExecution", "PreToolUse"],
+    "PostToolUse": ["afterFileEdit", "afterShellExecution", "PostToolUse"],
+    "Stop": ["stop", "Stop"],
+    "SessionStart": ["SessionStart", "sessionStart"],
+    "UserPromptSubmit": ["beforeSubmitPrompt", "UserPromptSubmit"],
+}
+_HOOK_PROFILES_WITH_PREVIEW = frozenset({"claude-code", "cursor", "antigravity", "kiro"})
+
+
+def _extract_hook_event_keys(obj: Any) -> list[str]:
+    events: list[str] = []
+    seen: set[str] = set()
+
+    def _walk(node: Any) -> None:
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if k in _CANONICAL_HOOK_EVENT_MAP or k in {
+                    "beforeShellExecution", "beforeMCPExecution", "afterFileEdit",
+                    "afterShellExecution", "stop", "sessionStart", "beforeSubmitPrompt",
+                }:
+                    if k not in seen:
+                        seen.add(k)
+                        events.append(k)
+                _walk(v)
+        elif isinstance(node, list):
+            for item in node:
+                _walk(item)
+
+    _walk(obj)
+    return events
+
+
+def _preview_cross_ide_hook_mapping(
+    raw_bytes: bytes, src_profile: str | None, dst_profile: str | None,
+) -> dict[str, Any]:
+    src = (src_profile or "").strip().lower()
+    dst = (dst_profile or "").strip().lower()
+    if src not in _HOOK_PROFILES_WITH_PREVIEW and dst not in _HOOK_PROFILES_WITH_PREVIEW:
+        return {}
+    try:
+        text = raw_bytes.decode("utf-8", errors="strict")
+        parsed = load_jsonc(text)
+    except Exception:
+        return {}
+    if not isinstance(parsed, dict):
+        return {}
+    raw_events = _extract_hook_event_keys(parsed)
+    if not raw_events:
+        return {}
+    mapped: dict[str, list[str]] = {}
+    reverse_lookup: dict[str, str] = {}
+    for canon, variants in _CANONICAL_HOOK_EVENT_MAP.items():
+        for v in variants:
+            reverse_lookup[v.lower()] = canon
+    for ev in raw_events:
+        canon = reverse_lookup.get(ev.lower(), ev)
+        targets = _CANONICAL_HOOK_EVENT_MAP.get(canon, [ev])
+        if dst == "cursor":
+            chosen = [t for t in targets if t != canon] or targets
+        elif dst == "claude-code":
+            chosen = [canon]
+        else:
+            chosen = targets
+        mapped[ev] = chosen
+    return {"source_profile": src, "target_profile": dst, "events": mapped}
+
+
+def _fingerprint_value(payload: Any) -> str:
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:8]
+
+
+def _inventory_comparable_entries(
+    inv: ProfileInventory, scope: str, wanted_cats: set[str],
+) -> dict[str, dict[str, str]]:
+    entries: dict[str, dict[str, str]] = {cat: {} for cat in wanted_cats}
+    if "instructions" in wanted_cats:
+        for r in inv.rules:
+            if scope != "all" and r.scope != scope:
+                continue
+            key = f"{r.scope}:{r.slug}"
+            body_digest = hashlib.sha256(r.body.strip().encode("utf-8")).hexdigest()[:16]
+            entries["instructions"][key] = _fingerprint_value({
+                "kind": r.kind, "globs": r.globs, "description": r.description.strip(),
+                "is_override": r.is_override, "digest": body_digest,
+            })
+    if "skills" in wanted_cats:
+        for s in inv.skills:
+            if scope != "all" and s.scope != scope:
+                continue
+            key = f"{s.scope}:{s.name}"
+            entries["skills"][key] = s.digest[:8]
+    if "mcp" in wanted_cats:
+        for sc in ("project", "user"):
+            if scope != "all" and sc != scope:
+                continue
+            for srv in inv.mcp_servers.get(sc, []):
+                has_sec, sec_list = srv.secret_summary()
+                sec_names = sorted(x.get("name", "") for x in sec_list if isinstance(x, dict))
+                key = f"{sc}:{srv.name}"
+                entries["mcp"][key] = _fingerprint_value({
+                    "transport": srv.transport, "secret_names": sec_names, "has_secrets": has_sec,
+                })
+    if "env_secrets" in wanted_cats:
+        for env in inv.env_files:
+            if scope != "all" and env.scope != scope:
+                continue
+            sec_names = sorted(x.get("name", "") for x in env.secrets if isinstance(x, dict))
+            key = f"{env.scope}:{env.name}"
+            entries["env_secrets"][key] = _fingerprint_value({
+                "secret_names": sec_names, "has_secrets": bool(env.secrets),
+            })
+    for doc in inv.doc_items:
+        if doc.category not in wanted_cats:
+            continue
+        if scope != "all" and doc.scope != scope:
+            continue
+        key = f"{doc.scope}:{doc.name}"
+        sec_names = sorted(x.get("name", "") for x in doc.secrets if isinstance(x, dict))
+        doc_digest = hashlib.sha256(doc.content).hexdigest()[:16]
+        entries[doc.category][key] = _fingerprint_value({
+            "subkind": doc.subkind, "digest": doc_digest,
+            "secret_names": sec_names, "has_secrets": bool(doc.secrets),
+        })
+    return entries
+
+
+def cmd_diff(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    src_raw = _require_nonempty_csv(args.source, code="invalid_source", message="Specify a source profile for --source.")
+    src_tokens = [t.strip() for t in src_raw.split(",") if t.strip()]
+    if len(src_tokens) != 1:
+        raise SafetyRefusalError("invalid_source", "Specify exactly one profile name for --source.")
+    src_prof = resolve_profile(src_tokens[0])
+
+    tgt_raw = _require_nonempty_csv(args.target, code="invalid_target", message="Specify one or more target profiles for --target.")
+    tgt_tokens = [t.strip() for t in tgt_raw.split(",") if t.strip()]
+    if not tgt_tokens:
+        raise SafetyRefusalError("invalid_target", "Specify one or more target profiles for --target.")
+    tgt_profs = list(dict.fromkeys(resolve_profile(t) for t in tgt_tokens))
+
+    _require_nonempty_csv(args.categories, code="invalid_categories", message="Specify one or more category names or 'all' for --categories.")
+    wanted_cats = parse_categories(args.categories)
+
+    ws, home = _resolve_ws_home(args)
+    src_inv = discover_profile(src_prof, ws, home, args.scope, wanted_cats)
+    src_entries = _inventory_comparable_entries(src_inv, args.scope, wanted_cats)
+
+    targets_out: list[dict[str, Any]] = []
+    any_drift = False
+    for tp in tgt_profs:
+        tgt_inv = discover_profile(tp, ws, home, args.scope, wanted_cats)
+        tgt_entries = _inventory_comparable_entries(tgt_inv, args.scope, wanted_cats)
+        counts = {"only_in_source": 0, "only_in_target": 0, "diverged": 0, "identical": 0}
+        by_cat: dict[str, dict[str, list[str]]] = {}
+        for cat in sorted(wanted_cats):
+            s_map = src_entries.get(cat, {})
+            t_map = tgt_entries.get(cat, {})
+            only_src = sorted(k for k in s_map if k not in t_map)
+            only_tgt = sorted(k for k in t_map if k not in s_map)
+            diverged = sorted(k for k in s_map.keys() & t_map.keys() if s_map[k] != t_map[k])
+            identical = sorted(k for k in s_map.keys() & t_map.keys() if s_map[k] == t_map[k])
+            counts["only_in_source"] += len(only_src)
+            counts["only_in_target"] += len(only_tgt)
+            counts["diverged"] += len(diverged)
+            counts["identical"] += len(identical)
+            by_cat[cat] = {
+                "only_in_source": only_src,
+                "only_in_target": only_tgt,
+                "diverged": diverged,
+                "identical": identical,
+            }
+        drifted = (counts["only_in_source"] > 0) or (counts["diverged"] > 0)
+        if drifted:
+            any_drift = True
+        if getattr(args, "summary", False):
+            targets_out.append({"profile": tp, "drifted": drifted, "counts": counts})
+        else:
+            targets_out.append({
+                "profile": tp,
+                "drifted": drifted,
+                "counts": counts,
+                "only_in_source": [f"{c}:{k}" for c, d in by_cat.items() for k in d["only_in_source"]],
+                "only_in_target": [f"{c}:{k}" for c, d in by_cat.items() for k in d["only_in_target"]],
+                "diverged": [f"{c}:{k}" for c, d in by_cat.items() for k in d["diverged"]],
+                "identical": [f"{c}:{k}" for c, d in by_cat.items() for k in d["identical"]],
+                "by_category": by_cat,
+            })
+
+    payload = {
+        "ok": True,
+        "command": "diff",
+        "version": SCHEMA_VERSION,
+        "source": src_prof,
+        "scope": args.scope,
+        "categories": sorted(wanted_cats),
+        "drifted": any_drift,
+        "targets": targets_out,
+    }
+    code = 3 if (getattr(args, "fail_on_drift", False) and any_drift) else 0
+    return payload, code
 
 
 def _collect_unique_exclusions(invs: Iterable[ProfileInventory]) -> list[dict[str, str]]:
@@ -4213,10 +4441,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     pi = _sub("inspect", "Bounded discovery of profiles, context objects, secret key fingerprints, and exclusions.", "python3 scripts/migrate_context.py inspect --workspace . --profiles antigravity,claude-code,codex --summary", cmd_inspect)
     _add_workspace_home_args(pi)
-    pi.add_argument("--profiles", default="all", help="Comma-separated profile names or 'all' (run inspect --list-profiles to view all 40).")
+    pi.add_argument("--profiles", default="all", help="Comma-separated profile names or 'all' (run inspect --list-profiles to view all 55).")
     _add_scope_and_categories_args(pi)
     pi.add_argument("--summary", action="store_true", help="Return compact category counts and secret key names instead of every item.")
     pi.add_argument("--list-profiles", action="store_true", help="Return all supported canonical profile IDs and aliases as JSON without scanning.")
+
+    pd = _sub("diff", "Read-only, zero-secret-leak drift comparison between a source profile and target profile(s).", "python3 scripts/migrate_context.py diff --source cursor --target claude-code --scope all", cmd_diff)
+    pd.add_argument("--source", required=True, help="Source profile name.")
+    pd.add_argument("--target", required=True, help="Comma-separated target profile name(s).")
+    _add_workspace_home_args(pd)
+    _add_scope_and_categories_args(pd, "Scope to compare.")
+    pd.add_argument("--summary", action="store_true", help="Return compact drift counts per target without item lists.")
+    pd.add_argument("--fail-on-drift", action="store_true", help="Exit with code 3 when drift is detected.")
 
     pm = _sub("migrate", "Migrate context (and secrets out-of-band in 0600 mode by default) between profiles.", "python3 scripts/migrate_context.py migrate --source cursor --target claude-code --scope project", cmd_migrate)
     pm.add_argument("--source", required=True, help="Source profile name or 'all'.")

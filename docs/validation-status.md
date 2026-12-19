@@ -2,7 +2,7 @@
 
 Research date: 2026-11-07 (full 91-product audit & independent review: 2026-12-19). Agent-first baseline:
 `2a65abed5cd0e80aeca2413dd1d183c01deabf42`.
-Current source version: `0.12.0` (45 built-in profiles, 91 standalone product references including `deepseek-harness`). The checks below are historical evidence snapshots, not a validation run for this version or a native-client certification.
+Current source version: `0.13.0` (55 built-in profiles, 91 standalone product references including `deepseek-harness`, 8 CLI subcommands including `diff`). The checks below are historical evidence snapshots, not a validation run for this version or a native-client certification.
 
 | Level | Status |
 | --- | --- |
@@ -111,41 +111,3 @@ Executed in isolated temporary workspaces with synthetic rules/skills/commands a
 | `claude-code` | `claude 2.1.346 (Claude Code)` | **PARTIAL DISCOVERY PASS** (project `.mcp.json` only) | `migrate_context.py migrate --source cursor --target claude-code --scope project` generated `.claude/rules/py-tests.md`, `.claude/skills/offline-check/SKILL.md`, `.claude/commands/qa-ping.md`, and `.mcp.json` (`migrated=4`). With isolated temp `HOME` and `CLAUDE_CONFIG_DIR`, `claude mcp list` (`rc=0`) and `claude mcp get qa-offline-mcp` (`rc=0`) natively discovered `qa-offline-mcp` (`Scope: Project config (shared via .mcp.json)`, `Type: stdio`, `Command: /usr/bin/false`, `Args: --qa-inert`, `Status: Pending approval`) without connecting or executing. Remaining 10 categories and live session activation remain `NOT RUN`. |
 | `trae-cn` | `Trae CN 3.4.25` (CLI `1.107.1`) | **BLOCKED: account login required in GUI** | `migrate_context.py migrate --source claude-code --target trae-cn --scope project` generated `.trae/rules/project-claude-md.md`, `.trae/rules/qa-python.md`, `.trae/skills/qa-offline-skill/SKILL.md`, and `.trae/mcp.json` (`migrated=4`). Opened and trusted the isolated temp folder in a fresh `Trae CN` GUI window via `cua-driver` (zero prior `Trae CN` windows; quit cleanly afterward). Visually confirmed `Trae CN 3.4.25` exposes `规则与记忆`, `技能与命令` (`SKILL.md` + custom slash commands), `MCP`, `智能体`, and `Hooks` in Settings, but all three target panels (`规则与记忆`, `技能与命令`, `MCP`) require signing into a TRAE CN account (`登录` / `Login`) before displaying or loading project entries. |
 | `minimax-code` | `MiniMax Code 3.1.27` | **SKIPPED (active user session)** | Existing user window detected on another macOS Space; intentionally untouched to avoid interrupting an active user workspace. |
-
-## 0.12.0 Candidate Audit & Verification Boundary (2026-12-19)
-
-Branch: `dev/2026-12-19-all-90-ide-audit` (91 standalone product references, 45 built-in declarative profiles).
-
-| Check | Status | Evidence / Scope |
-| --- | --- | --- |
-| Full 91-IDE per-agent research + independent review | COMPLETED (docs/catalog audit) | All 91 product references (including `deepseek-harness`) and 45 built-in profiles (`+gitlab-duo`, `rovodev`, `blackbox`, `replit`, `zencoder`; refreshed `qoder-cn`, `copilot-cli`, `warp`, `windsurf`) reviewed `2026-12-19` |
-| `0.12.0` cross-OS GitHub Actions CI matrix | NOT RUN | Awaiting push/PR trigger on exact `0.12.0` candidate commit |
-| Official `skills-ref` validator | NOT RUN | Not installed locally or in CI |
-| Live host-agent behavior evals (`evals/cases.json` 15, `evals/catalog-cases.json` 21, `evals/workflow-cases.json` 10) | NOT RUN | All `46` cases remain `NOT RUN` |
-| Native IDE/GUI discovery & activation (`evals/client-matrix.json`, `91` rows) | NOT RUN | All `91` rows remain `NOT RUN` (`not-run`) |
-
-### `0.12.0` Release Verification (`2026-12-19`, PR `#53`, tag `v0.12.0`)
-- **Immutable Release Commit**: `1eead0dd36ae3c5770471cdd2aa644c84e2a9d0b` ([Release `v0.12.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.12.0))
-- **Cross-OS GitHub Actions CI + CodeQL (`PR #53`)**: **13/13 GREEN** (`Validate (ubuntu-latest)`, `Validate (macos-26)`, `Validate (windows-latest)`, `py3.11`, `py3.13` + `CodeQL`; `202` offline tests).
-- **Verified Deterministic Release Assets** (`scripts/build_release_bundle.py`, `130` Skill files):
-  - `agent-skills-setup-0.12.0.zip`: `sha256:879e9132ca6532b52c8b2c6da234a7ae4c9cdb3240a8ca62a6e1905b7c5d803f`
-  - `skills-repo-v0.12.0-bundle.zip`: `sha256:7ff10b3529162812fa66665f809fe60dde580e0bd9fac3d7d5de5830d914ef19`
-  - `SHA256SUMS`: `sha256:50a677c316fc5fe81a3558c24f975a75fe6c5dfc9925bb8d071c03033aa0e7cd`
-- **Multi-Platform Status**: GitHub Release `v0.12.0` (`Latest`), GitHub Discussion `#54` (`Announcements`), ClawHub `0.12.0` submitted (`https://clawhub.ai/Luckycat133/agent-skills-setup`).
-- **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
-
-### Expanded Local Native CLI & GUI Probes (`2026-12-20`, macOS `arm64`, `v0.12.0`)
-Executed in isolated temporary workspaces/homes (zero real user secrets read; test-launched GUI apps closed immediately after observation; active user apps untouched):
-
-- **`codex` (`codex-cli 0.179.0-alpha.5.1`) — PARTIAL NATIVE PASS (User + Trusted Project MCP TOML)**:
-  - Migrated synthetic Cursor project + user context via `migrate_context.py migrate --source cursor --target codex --scope all`.
-  - In isolated `CODEX_HOME`, `codex mcp list` and `codex mcp get` natively parsed and displayed user `~/.codex/config.toml` (`stdio` + `env`), correctly hid untrusted project `.codex/config.toml`, and—once the temp workspace was marked trusted in temp `CODEX_HOME/config.toml`—natively parsed both migrated project `stdio` (`env`) and `streamable_http` (`url`) servers (`rc=0`). Remaining categories stay `NOT RUN`.
-- **`claude-code` (`claude 2.1.346`) — PARTIAL NATIVE PASS (User + Project MCP JSON)**:
-  - Migrated synthetic Cursor project + user context via `migrate_context.py migrate --source cursor --target claude-code --scope all`.
-  - With isolated `HOME`, `claude mcp list` and `claude mcp get` natively discovered both User-scope (`~/.claude.json`, `Scope: User config`, `env` preserved) and Project-scope (`.mcp.json`, `Scope: Project config`, `stdio` & `http`, `Pending approval`) servers (`rc=0`). `claude agents --json` returned `[]` in an untrusted non-interactive directory; remaining categories stay `NOT RUN`.
-- **`deepseek-harness` (`dsh 0.2.2-rc.5`) — CLI SCHEMA PROBE PASS**:
-  - Verified bundled `dsh --version`, `dsh --help`, and `dsh web --dump-default-config` (`rc=0`) in isolated `DSH_HOME`, confirming Cordis YAML profile layers under `$DSH_HOME/profiles` and `--patch` overlays; full migration round-trip stays `NOT RUN`.
-- **`workbuddy` (`WorkBuddy AI 5.12.4`) — GUI ENTRYPOINT PROBE (opened & quit cleanly)**:
-  - Launched fresh in a temporary session and inspected via `cua-driver`: confirmed main Electron window exposes `New Task`, `Scheduled`, `Library`, `Experts · Skills · Connectors`, and `Assistant BETA`. Quit cleanly afterward (`pgrep` verified empty); full category loading stays `NOT RUN`.
-- **`trae-cn` (`Trae CN 3.4.25` / CLI `1.107.1`) — BLOCKED: account login required in GUI** (recorded above; quit cleanly).
-- **Untouched / Not Installed**: User's active `Antigravity` (`2.42.0`) and `MiniMax Code` (`3.1.27`) windows were intentionally untouched; non-installed clients remain `NOT RUN` (`evals/client-matrix.json` retains all 91 rows as `not-run` because no single client completed all 11 categories × 7 checks).

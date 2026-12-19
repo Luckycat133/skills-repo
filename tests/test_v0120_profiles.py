@@ -9,13 +9,14 @@ from support import WorkspaceTestCase, run_raw, write_text_or_json
 
 
 class V0120ProfileTests(WorkspaceTestCase):
-    def test_list_profiles_reports_45_canonical_profiles_and_version_0120(self) -> None:
+    def test_list_profiles_reports_55_canonical_profiles_and_version_0130(self) -> None:
         res = run_raw("inspect", "--list-profiles", env=self.env)
         self.assertEqual(res.returncode, 0, res.stderr)
         data = json.loads(res.stdout)
-        self.assertEqual(data["version"], "0.12.0")
+        self.assertEqual(data["version"], "0.13.0")
         canonical = data["canonical_profiles"]
-        self.assertEqual(len(canonical), 45)
+        self.assertEqual(len(canonical), 55)
+        self.assertGreaterEqual(len(canonical), 45)
         for pid in ("gitlab-duo", "rovodev", "blackbox", "replit", "zencoder"):
             self.assertIn(pid, canonical)
         self.assertEqual(data["aliases"]["rovo-dev"], "rovodev")
