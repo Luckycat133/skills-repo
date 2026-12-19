@@ -28,7 +28,7 @@ def _ensure_python_311() -> None:
         return
     import shutil as _shutil
 
-    py_names = ("python3.13", "python3.12", "python3.11")
+    py_names = ("python3.14", "python3.13", "python3.12", "python3.11")
     candidates = [found for name in (*py_names, "python3") if (found := _shutil.which(name))]
     for prefix in ("/opt/homebrew/bin", "/usr/local/bin", os.path.expanduser("~/.local/bin")):
         candidates.extend(
@@ -2081,11 +2081,13 @@ def _discover_antigravity_extras(workspace: Path, home: Path, wp: bool, wu: bool
     if "settings" in categories and wu:
         if cfg is not None and isinstance(cfg_doc, dict) and isinstance(us := cfg_doc.get("userSettings"), dict) and us:
             if kept := _strip_settings_keys(us, ANTIGRAVITY_STRIP_USER_SETTINGS, src_path=cfg, workspace=workspace, home=home, excluded=inv.excluded):
-                inv.doc_items.append(DiscoveredDocItem("settings", "config-user-settings.json", "user", cfg, _json_utf8_bytes({"userSettings": kept}), "antigravity", subkind="antigravity_config_settings"))
+                _, sec_list = _scan_and_redact_dict_secrets(kept, prefix="userSettings", redact=False)
+                inv.doc_items.append(DiscoveredDocItem("settings", "config-user-settings.json", "user", cfg, _json_utf8_bytes({"userSettings": kept}), "antigravity", subkind="antigravity_config_settings", secrets=sec_list))
         if (cli_st := probe(home / ".gemini/antigravity-cli/settings.json", home, "antigravity_cli_settings")) is not None and cli_st.is_file():
             if isinstance(sdoc := load_jsonc(cli_st.read_text(encoding="utf-8")), dict) and sdoc:
                 if kept := _strip_settings_keys(sdoc, ANTIGRAVITY_STRIP_CLI_SETTINGS, src_path=cli_st, workspace=workspace, home=home, excluded=inv.excluded, record_stripped=False):
-                    inv.doc_items.append(DiscoveredDocItem("settings", "cli-settings.json", "user", cli_st, _json_utf8_bytes(kept), "antigravity", subkind="antigravity_cli_settings"))
+                    _, sec_list = _scan_and_redact_dict_secrets(kept, redact=False)
+                    inv.doc_items.append(DiscoveredDocItem("settings", "cli-settings.json", "user", cli_st, _json_utf8_bytes(kept), "antigravity", subkind="antigravity_cli_settings", secrets=sec_list))
         if (cli_kb := probe(home / ".gemini/antigravity-cli/keybindings.json", home, "antigravity_cli_keybindings")) is not None and cli_kb.is_file() and cli_kb.read_text(encoding="utf-8").strip():
             inv.doc_items.append(DiscoveredDocItem("settings", "cli-keybindings.json", "user", cli_kb, cli_kb.read_bytes(), "antigravity", subkind="antigravity_cli_keybindings"))
 
@@ -2436,7 +2438,8 @@ def write_managed_file(
 
 def _write_or_compare_text_rule(
     rule_slug: str, dst: Path, rendered: str, *, auth_root: Path,
-    backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool, note: str | None = None,
+    backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
+    allow_git_tracked_secrets: bool = False, note: str | None = None,
 ) -> dict[str, Any]:
     data = rendered.encode("utf-8")
     has_sec = _payload_has_secrets(data)
@@ -2447,14 +2450,17 @@ def _write_or_compare_text_rule(
             _ensure_private_if_needed(dst, has_secrets=has_sec, dry_run=dry_run)
             return act("instructions", rule_slug, "noop", dst)
         return act("instructions", rule_slug, "conflict", dst)
-    write_managed_file(dst, data, has_secrets=has_sec, auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run)
+    write_managed_file(
+        dst, data, has_secrets=has_sec, allow_git_tracked_secrets=allow_git_tracked_secrets,
+        auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run,
+    )
     return act("instructions", rule_slug, "migrated", dst, note=note)
 
 
 def _merge_section_into_target_doc(
     cat: str, item_id: str, dst: Path, section_id: str, section_body: str, *, auth_root: Path,
     backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
-    conflict_reason: str | None = None, note: str | None = None,
+    allow_git_tracked_secrets: bool = False, conflict_reason: str | None = None, note: str | None = None,
 ) -> dict[str, Any]:
     if dst.exists() and not dst.is_file():
         return act(cat, item_id, "conflict", dst, reason="destination_is_directory")
@@ -2465,7 +2471,10 @@ def _merge_section_into_target_doc(
     data = merged.encode("utf-8")
     has_sec = _payload_has_secrets(data)
     if status == "added":
-        write_managed_file(dst, data, has_secrets=has_sec, auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run)
+        write_managed_file(
+            dst, data, has_secrets=has_sec, allow_git_tracked_secrets=allow_git_tracked_secrets,
+            auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run,
+        )
     elif status == "noop":
         _ensure_private_if_needed(dst, has_secrets=has_sec, dry_run=dry_run)
     return act(cat, item_id, "noop" if status == "noop" else "migrated", dst, note=note)
@@ -2522,7 +2531,7 @@ def _build_model_rule_meta(style: str, rule: DiscoveredRule, tp: str) -> tuple[s
 
 def apply_rule_to_target(
     rule: DiscoveredRule, tpp: ProfilePaths, *, workspace: Path, home: Path | None = None,
-    allow_broaden_scope: bool, redact_secrets: bool = False,
+    allow_broaden_scope: bool, redact_secrets: bool = False, allow_git_tracked_secrets: bool = False,
     backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
 ) -> dict[str, Any]:
     tp, is_p = tpp.profile, rule.scope == "project"
@@ -2530,8 +2539,8 @@ def apply_rule_to_target(
         return act("instructions", rule.slug, "deferred", reason=reason)
 
     target_root = partial(tpp.validated_target_root, scope=rule.scope, workspace=workspace, home=home or workspace, kind="rule")
-    write_rule = partial(_write_or_compare_text_rule, rule.slug, backups=backups, warnings=warnings, dry_run=dry_run)
-    merge_doc = partial(_merge_section_into_target_doc, "instructions", rule.slug, backups=backups, warnings=warnings, dry_run=dry_run)
+    write_rule = partial(_write_or_compare_text_rule, rule.slug, backups=backups, warnings=warnings, dry_run=dry_run, allow_git_tracked_secrets=allow_git_tracked_secrets)
+    merge_doc = partial(_merge_section_into_target_doc, "instructions", rule.slug, backups=backups, warnings=warnings, dry_run=dry_run, allow_git_tracked_secrets=allow_git_tracked_secrets)
     rdir = tpp.proj_rules if is_p else tpp.user_rules
     ddoc = tpp.proj_doc if is_p else tpp.user_doc
     sdir = tpp.proj_skills if is_p else tpp.user_skills
@@ -2772,19 +2781,18 @@ def _compare_existing_mcp_server(srv: NormalizedMcp, existing_map: dict[str, Nor
 
 
 def _apply_mcp_servers_toml(
-    incoming: list[NormalizedMcp], existing_map: dict[str, NormalizedMcp], *, dst_path: Path, dst_key_path: str,
-    any_sec: bool, redact_secrets: bool, allow_git_tracked_secrets: bool, auth_root: Path | None,
+    incoming: list[NormalizedMcp], *, dst_path: Path, dst_key_path: str,
+    redact_secrets: bool, allow_git_tracked_secrets: bool, auth_root: Path | None,
     backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
 ) -> list[dict[str, Any]]:
     with _locked_target_file(dst_path, dry_run=dry_run):
         if not split_key_path(dst_key_path):
             raise SafetyRefusalError("invalid_mcp_key_path", "TOML MCP destination must name a table")
         ex_text = dst_path.read_text(encoding="utf-8") if dst_path.exists() else ""
-        if dst_path.exists() and not any_sec:
-            try:
-                any_sec = _document_has_secrets(tomllib.loads(ex_text))
-            except tomllib.TOMLDecodeError:
-                any_sec = bool(SECRET_VALUE_RE.search(ex_text))
+        ex_doc = tomllib.loads(ex_text) if ex_text.strip() else {}
+        raw_s = get_nested_dict(ex_doc, split_key_path(dst_key_path or "mcp_servers"))
+        existing_map = {str(k): normalize_mcp_entry(str(k), v, "codex_toml") for k, v in raw_s.items() if isinstance(v, dict)}
+        any_sec = any(es.secret_summary()[0] for es in existing_map.values()) or _document_has_secrets(ex_doc)
         results, blocks = [], []
         for srv in incoming:
             if existing_res := _compare_existing_mcp_server(srv, existing_map, dst_path, redact_secrets=redact_secrets):
@@ -2809,8 +2817,8 @@ def _apply_mcp_servers_toml(
 
 
 def _apply_mcp_servers_json(
-    incoming: list[NormalizedMcp], existing_map: dict[str, NormalizedMcp], *, dst_path: Path, dst_key_path: str,
-    dst_style: str, any_sec: bool, redact_secrets: bool, allow_git_tracked_secrets: bool, auth_root: Path | None,
+    incoming: list[NormalizedMcp], *, dst_path: Path, dst_key_path: str,
+    dst_style: str, redact_secrets: bool, allow_git_tracked_secrets: bool, auth_root: Path | None,
     backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool, preserve_target_shapes: bool = False,
 ) -> list[dict[str, Any]]:
     with _locked_target_file(dst_path, dry_run=dry_run):
@@ -2831,12 +2839,12 @@ def _apply_mcp_servers_json(
                 if not isinstance(target, dict):
                     return [act("mcp", srv.name, "conflict", dst_path, reason="target_mcp_key_path_not_object") for srv in incoming]
             container = dict(target)
-            # Compare against the same locked snapshot that is about to be written.
-            existing_map = {name: normalize_mcp_entry(name, value, dst_style)
-                            for name, value in container.items() if isinstance(value, dict)}
-            any_sec = any(srv.secret_summary()[0] for srv in existing_map.values())
         else:
             container = dict(get_nested_dict(doc, parts))
+        # Compare against the same locked snapshot that is about to be written.
+        existing_map = {name: normalize_mcp_entry(name, value, dst_style)
+                        for name, value in container.items() if isinstance(value, dict)}
+        any_sec = any(srv.secret_summary()[0] for srv in existing_map.values())
         results: list[dict[str, Any]] = []
         changed = False
         for srv in incoming:
@@ -2915,12 +2923,9 @@ def apply_mcp_servers_to_file(
                 return results
 
     afmt = ("toml" if dst_path.suffix.lower() == ".toml" else "json") if dst_fmt == "auto" else dst_fmt
-    existing_map = {} if preserve_json_target_shapes and afmt != "toml" else read_mcp_file(
-        dst_path, dst_key_path, "codex_toml" if afmt == "toml" else dst_style, fmt=afmt)
-    any_sec = any(es.secret_summary()[0] for es in existing_map.values())
-    common_kw = dict(dst_path=dst_path, dst_key_path=dst_key_path, any_sec=any_sec, redact_secrets=redact_secrets, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run)
-    results.extend(_apply_mcp_servers_toml(incoming, existing_map, **common_kw) if afmt == "toml" else
-                   _apply_mcp_servers_json(incoming, existing_map, dst_style=dst_style,
+    common_kw = dict(dst_path=dst_path, dst_key_path=dst_key_path, redact_secrets=redact_secrets, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run)
+    results.extend(_apply_mcp_servers_toml(incoming, **common_kw) if afmt == "toml" else
+                   _apply_mcp_servers_json(incoming, dst_style=dst_style,
                                            preserve_target_shapes=preserve_json_target_shapes, **common_kw))
     return results
 
@@ -3032,6 +3037,7 @@ def _merge_json_settings_file(
         if container_key is not None and container_key in doc and not isinstance(doc[container_key], dict):
             return act(cat, item_id, "conflict", dst_path, reason=f"existing_{container_key}_not_object", has_secrets=has_secrets)
         doc_sec = has_secrets or _document_has_secrets(doc)
+        conflicts: list[str] = []
         if replace_container:
             existing_val = doc if container_key is None else doc.get(container_key)
             if existing_val == incoming:
@@ -3046,7 +3052,7 @@ def _merge_json_settings_file(
                 doc[container_key] = incoming
         else:
             target = doc if container_key is None else dict(doc.get(container_key, {}))
-            changed, conflicts = False, []
+            changed = False
             for k, v in incoming.items():
                 if k not in target:
                     target[k], changed = v, True
@@ -3076,7 +3082,7 @@ def _merge_json_settings_file(
         json.loads(serialized)
         any_sec = has_secrets or _document_has_secrets(doc)
         write_managed_file(dst_path, serialized.encode("utf-8"), has_secrets=any_sec, allow_git_tracked_secrets=ctx.allow_git_tracked_secrets, auth_root=auth_root, backups=ctx.backups, warnings=ctx.warnings, dry_run=ctx.dry_run)
-        return act(cat, item_id, "migrated", dst_path, has_secrets=any_sec)
+        return act(cat, item_id, "migrated", dst_path, has_secrets=any_sec, note=f"Preserved conflicting target keys: {', '.join(conflicts)}" if conflicts else None)
 
 
 def _insert_toml_scalars_and_tables(ex_text: str, scalar_lines: list[str], table_blocks: list[str]) -> str:
@@ -3150,15 +3156,22 @@ def _apply_plugin_or_settings_item(
         if item.subkind == "antigravity_config_settings":
             if not isinstance(us := _load_json_dict(item.content).get("userSettings"), dict):
                 return act("settings", item.name, "deferred", reason="invalid_antigravity_user_settings")
-            return _merge_json_settings_file(eff_home / ".gemini/config/config.json", us, container_key="userSettings", cat="settings", item_id=item.name, has_secrets=False, auth_root=eff_home, ctx=ctx)
+            if redact_secrets:
+                us, _ = _scan_and_redact_dict_secrets(us, prefix="userSettings", redact=True)
+            _, sec_found = _scan_and_redact_dict_secrets(us, prefix="userSettings", redact=False)
+            return _merge_json_settings_file(eff_home / ".gemini/config/config.json", us, container_key="userSettings", cat="settings", item_id=item.name, has_secrets=bool(sec_found) or _document_has_secrets(us), auth_root=eff_home, ctx=ctx)
         if item.subkind in ("antigravity_cli_settings", "antigravity_cli_keybindings"):
             fname = "settings.json" if item.subkind == "antigravity_cli_settings" else "keybindings.json"
             dst = eff_home / ".gemini/antigravity-cli" / fname
             inc = load_jsonc(item.content.decode("utf-8"))
             if isinstance(inc, dict) and item.subkind == "antigravity_cli_settings":
-                return _merge_json_settings_file(dst, inc, container_key=None, cat="settings", item_id=item.name, has_secrets=False, auth_root=eff_home, ctx=ctx)
+                if redact_secrets:
+                    inc, _ = _scan_and_redact_dict_secrets(inc, redact=True)
+                _, sec_found = _scan_and_redact_dict_secrets(inc, redact=False)
+                return _merge_json_settings_file(dst, inc, container_key=None, cat="settings", item_id=item.name, has_secrets=bool(sec_found) or _document_has_secrets(inc), auth_root=eff_home, ctx=ctx)
             validate_contained(dst, eff_home, f"antigravity_cli:{fname}")
-            return _write_or_compare_target_bytes("settings", item.name, dst, item.content, auth_root=eff_home, ctx=ctx)
+            data, _, has_sec = _prepare_resource_bytes(item.content, redact_secrets)
+            return _write_or_compare_target_bytes("settings", item.name, dst, data, auth_root=eff_home, ctx=ctx, has_secrets=has_sec)
         if item.subkind == "claude_settings":
             inc, has_sec = _load_claude_settings_payload(item.content, redact_secrets=redact_secrets)
             if inc is None:
@@ -3289,10 +3302,10 @@ def _apply_portable_doc_category(
                 validate_contained(dst, root, f"claude_project_memory:{name}")
                 return _write_or_compare_target_bytes("memory", item.name, dst, doc_content, auth_root=root, ctx=ctx, src_path=item.path, has_secrets=doc_has_secrets)
             if tpp.proj_doc is not None:
-                return _merge_section_into_target_doc("memory", item.name, tpp.proj_doc, mem_section_id, doc_text, auth_root=target_root(tpp.proj_doc), backups=ctx.backups, warnings=ctx.warnings, dry_run=ctx.dry_run)
+                return _merge_section_into_target_doc("memory", item.name, tpp.proj_doc, mem_section_id, doc_text, auth_root=target_root(tpp.proj_doc), backups=ctx.backups, warnings=ctx.warnings, dry_run=ctx.dry_run, allow_git_tracked_secrets=ctx.allow_git_tracked_secrets)
         dst_dir = tpp.user_memory
         if dst_dir is None and tpp.user_doc is not None:
-            return _merge_section_into_target_doc("memory", item.name, tpp.user_doc, mem_section_id, doc_text, auth_root=target_root(tpp.user_doc), backups=ctx.backups, warnings=ctx.warnings, dry_run=ctx.dry_run)
+            return _merge_section_into_target_doc("memory", item.name, tpp.user_doc, mem_section_id, doc_text, auth_root=target_root(tpp.user_doc), backups=ctx.backups, warnings=ctx.warnings, dry_run=ctx.dry_run, allow_git_tracked_secrets=ctx.allow_git_tracked_secrets)
 
     if dst_dir is None:
         return _handoff(item.category, item.name, src_profile=item.source_profile, dst_profile=tp, src_path=item.path, intended_target=None, reason=f"no_direct_{item.category}_directory_on_{tp}", guidance=f"{tp} has no verified {item.scope} {item.category} directory; read references/other-context.md and translate or omit intentionally.", has_secrets=doc_has_secrets)
@@ -3375,10 +3388,19 @@ def _resolve_ws_home(args: argparse.Namespace) -> tuple[Path, Path]:
     return Path(args.workspace).expanduser().resolve(), Path(args.home).expanduser().resolve()
 
 
+def _require_nonempty_csv(raw: str, *, code: str, message: str) -> str:
+    if not any(part.strip() for part in raw.split(",")):
+        raise SafetyRefusalError(code, message)
+    return raw
+
+
 def select_profiles(raw: str, workspace: Path, home: Path, scope: str, categories: set[str]) -> list[ProfileInventory]:
-    if not raw or raw.strip().lower() == "all":
+    if raw.strip().lower() == "all":
         return [i for i in (discover_profile(p, workspace, home, scope, categories) for p in CANONICAL_PROFILES) if i.has_any() or i.excluded]
-    return [discover_profile(p, workspace, home, scope, categories) for p in dict.fromkeys(resolve_profile(p) for p in raw.split(",") if p.strip())]
+    tokens = [p.strip() for p in raw.split(",") if p.strip()]
+    if not tokens:
+        raise SafetyRefusalError("invalid_profiles", "Specify one or more profile names or 'all'.")
+    return [discover_profile(p, workspace, home, scope, categories) for p in dict.fromkeys(resolve_profile(p) for p in tokens)]
 
 
 def _build_action_totals(actions: list[dict[str, Any]]) -> dict[str, Any]:
@@ -3419,6 +3441,8 @@ def _subcommand_outcome_payload(
 def cmd_inspect(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if getattr(args, "list_profiles", False):
         return {"ok": True, "command": "inspect", "version": SCHEMA_VERSION, "canonical_profiles": list(CANONICAL_PROFILES), "aliases": PROFILE_ALIASES}, 0
+    _require_nonempty_csv(args.profiles, code="invalid_profiles", message="Specify one or more profile names or 'all' for --profiles.")
+    _require_nonempty_csv(args.categories, code="invalid_categories", message="Specify one or more category names or 'all' for --categories.")
     ws, home = _resolve_ws_home(args)
     invs = select_profiles(args.profiles, ws, home, args.scope, parse_categories(args.categories))
     profiles_out = []
@@ -3504,18 +3528,23 @@ def execute_inventories_to_targets(
         tpp = get_profile_paths(tprof, workspace, home)
         active = invs if is_bundle_import else ([i for i in invs if i.profile != tprof] if len(invs) > 1 else invs)
 
-        seen_rules: dict[tuple[str, str, str], DiscoveredRule] = {}
-        for inv in active:
-            for r in inv.rules:
-                rk = (r.scope, r.kind, r.slug)
-                if rk in seen_rules:
-                    if seen_rules[rk].body.strip() != r.body.strip() or seen_rules[rk].globs != r.globs:
-                        actions.append(act("instructions", r.slug, "conflict", target_profile=tprof, reason="conflicting_rules_across_sources"))
-                    continue
-                seen_rules[rk] = r
-                res = apply_rule_to_target(r, tpp, workspace=workspace, home=home, allow_broaden_scope=allow_broaden_scope, redact_secrets=redact_secrets, backups=backups, warnings=warnings, dry_run=dry_run)
-                res["target_profile"] = tprof
-                actions.append(res)
+        _apply_grouped_candidates(
+            (r for inv in active for r in inv.rules),
+            key_fn=lambda r: (r.scope, r.kind, r.slug),
+            eq_fn=lambda a, b: (
+                a.body.strip() == b.body.strip()
+                and a.globs == b.globs
+                and a.description.strip() == b.description.strip()
+                and a.is_override == b.is_override
+            ),
+            conflict_fn=lambda r: act("instructions", r.slug, "conflict", reason="conflicting_rules_across_sources"),
+            apply_fn=lambda r: apply_rule_to_target(
+                r, tpp, workspace=workspace, home=home, allow_broaden_scope=allow_broaden_scope,
+                redact_secrets=redact_secrets, allow_git_tracked_secrets=allow_git_tracked_secrets,
+                backups=backups, warnings=warnings, dry_run=dry_run,
+            ),
+            target_profile=tprof, out_actions=actions,
+        )
 
         _apply_grouped_candidates(
             (s for inv in active for s in inv.skills),
@@ -3589,10 +3618,8 @@ def cmd_migrate(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     targets = list(dict.fromkeys(resolve_profile(t) for t in args.target.split(",") if t.strip()))
     if not targets:
         raise SafetyRefusalError("invalid_target", "At least one --target profile is required.")
-    if args.source == "":
-        raise SafetyRefusalError("invalid_source", "Specify a profile name or 'all' for --source.")
-    if args.categories == "":
-        raise SafetyRefusalError("invalid_categories", "Specify one or more category names or 'all' for --categories.")
+    _require_nonempty_csv(args.source, code="invalid_source", message="Specify a profile name or 'all' for --source.")
+    _require_nonempty_csv(args.categories, code="invalid_categories", message="Specify one or more category names or 'all' for --categories.")
     invs = select_profiles(args.source, ws, home, args.scope, parse_categories(args.categories))
     payload, code = execute_inventories_to_targets(
         invs, targets, workspace=ws, home=home, scope=args.scope, redact_secrets=args.redact_secrets,
@@ -3712,6 +3739,14 @@ def _stage_inventory_for_export(
                 doc_data = _json_utf8_bytes(_load_claude_settings_payload(d.content, redact_secrets=True)[0])
             elif d.subkind == "codex_toml_settings":
                 doc_data = render_toml_document(_load_codex_settings_payload(d.content, redact_secrets=True)[0]).encode("utf-8")
+            elif d.subkind == "antigravity_config_settings":
+                parsed_ag = _load_json_dict(d.content)
+                if isinstance(parsed_ag.get("userSettings"), dict):
+                    parsed_ag["userSettings"] = _scan_and_redact_dict_secrets(parsed_ag["userSettings"], prefix="userSettings", redact=True)[0]
+                doc_data = _json_utf8_bytes(parsed_ag)
+            elif d.subkind == "antigravity_cli_settings":
+                parsed_cli = _load_json_dict(d.content)
+                doc_data = _json_utf8_bytes(_scan_and_redact_dict_secrets(parsed_cli, redact=True)[0])
             elif doc_has_secrets:
                 doc_data = _redact_resource(d.content)
             doc_has_secrets = _resource_contains_secrets(doc_data)
@@ -3765,12 +3800,10 @@ def cmd_export_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if is_inside_autoload_dir(out_dir, ws, home):
         raise SafetyRefusalError("unsafe_output_dir", f"Transfer folder sits inside an auto-loaded context path: {out_dir}")
 
-    if args.profiles == "":
-        raise SafetyRefusalError("invalid_profiles", "Specify one or more profile names or 'all' for --profiles.")
-    if args.categories == "":
-        raise SafetyRefusalError("invalid_categories", "Specify one or more category names or 'all' for --categories.")
+    _require_nonempty_csv(args.profiles, code="invalid_profiles", message="Specify one or more profile names or 'all' for --profiles.")
+    _require_nonempty_csv(args.categories, code="invalid_categories", message="Specify one or more category names or 'all' for --categories.")
     invs = select_profiles(args.profiles, ws, home, args.scope, parse_categories(args.categories))
-    selected_profiles = CANONICAL_PROFILES if args.profiles.strip().lower() in ("", "all") else [p.strip() for p in args.profiles.split(",") if p.strip()]
+    selected_profiles = CANONICAL_PROFILES if args.profiles.strip().lower() == "all" else [p.strip() for p in args.profiles.split(",") if p.strip()]
     if is_inside_autoload_dir(out_dir, ws, home, configured_product_roots(selected_profiles, ws, home)):
         raise SafetyRefusalError("unsafe_output_dir", "Transfer folder sits inside an auto-loaded product path")
     entries: list[dict[str, Any]] = []
@@ -3858,7 +3891,16 @@ def cmd_import_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     wanted_profiles = None if raw_profs.lower() in ("", "all") else {resolve_profile(p) for p in raw_profs.split(",") if p.strip()}
     inv_by_prof: dict[str, ProfileInventory] = {}
     skill_groups: dict[tuple[str, str, str], dict[Path, tuple[bytes, bool]]] = {}
-    default_prof = manifest["profiles"][0] if manifest.get("profiles") else "cursor"
+    manifest_profiles = [str(p) for p in (manifest.get("profiles") or []) if str(p).strip()]
+    bundle_profiles = list(dict.fromkeys([
+        *manifest_profiles,
+        *(str(e.get("profile") or "").strip() for e in entries if e.get("category") != "env_secrets" and str(e.get("profile") or "").strip()),
+    ]))
+    effective_profiles = bundle_profiles or ["cursor"]
+    env_owner: str | None = (
+        effective_profiles[0] if wanted_profiles is None
+        else next((p for p in effective_profiles if p in wanted_profiles), None)
+    )
 
     for e in entries:
         prof, cat, esc, brel = str(e["profile"]), str(e["category"]), str(e["scope"]), str(e["bundle_path"])
@@ -3867,14 +3909,16 @@ def cmd_import_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             raise SafetyRefusalError("invalid_entry_scope", "Invalid manifest entry scope")
         if args.scope != "all" and esc != args.scope:
             continue
-        if wanted_profiles is not None and ((default_prof if cat == "env_secrets" else prof) not in wanted_profiles):
-            continue
         bp, data = in_dir / brel, verified[brel]
         if cat == "env_secrets":
+            if env_owner is None:
+                continue
             if esc != "project" or not is_project_dotenv(name):
                 raise SafetyRefusalError("invalid_env_entry", "Expected a project dotenv basename")
             rt = data.decode("utf-8")
-            inv_by_prof.setdefault(default_prof, ProfileInventory(default_prof)).env_files.append(DiscoveredEnvFile(name, "project", bp, rt, parse_dotenv_secrets(rt)[1]))
+            inv_by_prof.setdefault(env_owner, ProfileInventory(env_owner)).env_files.append(DiscoveredEnvFile(name, "project", bp, rt, parse_dotenv_secrets(rt)[1]))
+            continue
+        if wanted_profiles is not None and prof not in wanted_profiles:
             continue
         pinv = inv_by_prof.setdefault(prof, ProfileInventory(prof))
         if cat == "instructions":
@@ -3959,10 +4003,15 @@ def cmd_patch_mcp(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     s_style = infer_mcp_style_from_key(args.src_key_path, args.src_format, src_f)
     dst_key = args.dst_key_path or ("mcp_servers" if args.dst_format == "toml" or dst_f.suffix.lower() == ".toml" else "mcpServers")
     d_style = infer_mcp_style_from_key(dst_key, args.dst_format, dst_f)
+    wanted_servers = None if args.servers is None else list(dict.fromkeys(x.strip() for x in args.servers.split(",") if x.strip()))
+    if wanted_servers == []:
+        raise SafetyRefusalError("invalid_servers", "Specify at least one server name for --servers, or omit it to patch all.")
     selected = list(read_mcp_file(src_f, args.src_key_path, s_style, fmt=args.src_format).values())
-    if args.servers:
-        wanted = {x.strip() for x in args.servers.split(",") if x.strip()}
-        selected = [s for s in selected if s.name in wanted]
+    missing_servers: list[dict[str, Any]] = []
+    if wanted_servers is not None:
+        by_name = {s.name: s for s in selected}
+        selected = [by_name[w] for w in wanted_servers if w in by_name]
+        missing_servers = [act("mcp", w, "deferred", dst_f, reason="server_not_found") for w in wanted_servers if w not in by_name]
     backups = BackupManager(Path(args.backup_dir) if args.backup_dir else None, home=home, workspace=ws, dry_run=args.dry_run)
     warnings: list[dict[str, Any]] = []
     res = apply_mcp_servers_to_file(
@@ -3971,7 +4020,8 @@ def cmd_patch_mcp(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         claude_local_fallback_file=None, workspace=ws, auth_root=dst_auth, backups=backups, warnings=warnings, dry_run=args.dry_run,
         preserve_json_target_shapes=True,
     )
-    return _subcommand_outcome_payload("patch-mcp", args, res, backups, warnings)
+    all_actions = [*missing_servers, *res]
+    return _subcommand_outcome_payload("patch-mcp", args, all_actions, backups, warnings, deferred=[a for a in all_actions if a["outcome"] == "deferred"])
 
 
 def cmd_sync_skills(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
@@ -4000,16 +4050,22 @@ def cmd_sync_skills(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         excluded.extend(inv.excluded)
 
     actions: list[dict[str, Any]] = []
-    if wanted is not None:
-        by_name = {s.name: s for s in skills}
-        selected = [by_name[w] for w in wanted if w in by_name]
-        actions.extend(act("skills", w, "deferred", dst_root / w, reason="skill_not_found") for w in wanted if w not in by_name)
-    else:
-        selected = skills
+    by_name: dict[str, list[DiscoveredSkill]] = {}
+    for s in skills:
+        by_name.setdefault(s.name, []).append(s)
+    target_names = list(dict.fromkeys(wanted)) if wanted is not None else list(by_name.keys())
 
     backups = BackupManager(Path(args.backup_dir) if args.backup_dir else None, home=home, workspace=ws, dry_run=args.dry_run)
     warnings: list[dict[str, Any]] = []
-    for sk in selected:
+    for name in target_names:
+        cands = by_name.get(name)
+        if not cands:
+            actions.append(act("skills", name, "deferred", dst_root / name, reason="skill_not_found"))
+            continue
+        sk = cands[0]
+        if any(other.digest != sk.digest for other in cands[1:]):
+            actions.append(act("skills", name, "conflict", dst_root / name, reason="conflicting_skill_variants_across_scopes"))
+            continue
         dst_dir = dst_root / sk.name
         validate_contained(dst_dir, dst_auth_root, f"target_skill:{sk.name}")
         if dst_dir.resolve(strict=False) == sk.directory.resolve(strict=False):

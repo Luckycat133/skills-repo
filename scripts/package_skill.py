@@ -75,7 +75,10 @@ def _iter_package_files(directory: Path, skill: Path) -> Iterator[Path]:
         if stat.S_ISLNK(mode):
             raise ValueError(f"symlink is not allowed: {path}")
         if "__pycache__" in path.parts or path.suffix == ".pyc":
-            raise ValueError(f"bytecode cache is not allowed in Skill package: {path}")
+            raise ValueError(
+                f"bytecode cache is not allowed in Skill package: {path} "
+                "(remove __pycache__ and run Python with -B)"
+            )
         if stat.S_ISDIR(mode):
             yield from _iter_package_files(path, skill)
             continue

@@ -57,7 +57,8 @@ A process exit is not runtime proof or an atomic rollback guarantee.
 ## Maintainer-only commands
 
 In a checked-out repository, `bash validate-all.sh` checks structure and examples;
-`python3 -m unittest discover -s tests -p 'test_*.py' -v` is its Python test entry.
+`python3 -B -m unittest discover -s tests -p 'test_*.py' -v` is its Python test entry
+(use `-B` so `__pycache__` is not written into `skills/agent-skills-setup/scripts/`).
 `python3 scripts/package_skill.py --output <new-path.zip>` creates a guidance package,
 not a user-context backup. These tools are not included in the installed Skill.
 
