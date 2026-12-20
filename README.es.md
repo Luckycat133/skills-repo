@@ -119,9 +119,10 @@ códigos de salida `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Versión de origen**: `0.14.1` (la etiqueta publicada sigue siendo [GitHub Release `v0.14.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.1),
+- **Versión de origen**: `0.14.2` (la etiqueta publicada sigue siendo [GitHub Release `v0.14.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.1),
   commit `7a6ffafe41ef778d9f740713c4f34ebf6f3d215f`). Comprueba la etiqueta, el SHA de
   commit y `SHA256SUMS` en GitHub Releases antes de instalar.
+- **Novedades de `0.14.2`**: Aislamiento estricto de ámbito `project` frente a `user` al importar (impide que paquetes manipulados con ámbito `project` escriban ajustes globales o registros de plugins de Antigravity, registros de plugins de Claude, scripts, sidecars o memoria de usuario), listas blancas de nombres para ajustes/registros de Claude y limpieza de claves sensibles al importar registros de plugins de Antigravity.
 - **Novedades de `0.14.1`**: Descripción de disparo optimizada en `SKILL.md` (`doctor`/`diff` y límites negativos, validada con evaluación ciega de 20 consultas), lista blanca estricta de 4 archivos en `manifests` de Antigravity, puerta `--activate-hooks` para `hooks.json` en plugins y detección de secretos `KEY=...` con permisos privados `0700` en scripts auxiliares.
 - **Novedades de `0.14.0`**: Defensa en profundidad al importar (elimina claves no portables de `hooks`/`permissions`/`bypassPermissions` durante `import-device` / `migrate`), nuevo subcomando `doctor` de solo lectura y cero fugas (`--summary`, `--fail-on-issues` con salida `4`), `list-profiles` de primer nivel, eliminación de ejemplos `npx -y` sin versión fijada y reparación de todos los enlaces oficiales rotos (`0` rotos en 116 documentos).
 - **Novedades de `0.13.0`**: Nuevo subcomando `diff` de solo lectura y cero fugas (`--summary`, `--fail-on-drift` con salida `3`), **55 perfiles integrados** (`+openclaw`, `hermes`, `trae-work`, `jetbrains-ai`, `ona`, `codebuff`, `amazon-q`, `firebase-studio`, `ibm-bob`, `letta-code`), vista previa de mapeo de eventos Hooks entre Claude Code / Cursor / Antigravity / Kiro (inactivo por defecto) y comprobación semanal de enlaces oficiales (`docs-freshness.yml` + `scripts/check_doc_links.py`).
