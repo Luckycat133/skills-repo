@@ -65,7 +65,7 @@ def _ensure_python_311() -> None:
 
 
 _ensure_python_311()
-import tomllib
+import tomllib  # noqa: E402
 
 D = chr(36)  # "$" placeholder prefix to keep template syntax intact
 SCHEMA_VERSION = "0.13.0"
@@ -450,13 +450,18 @@ def atomic_write_bytes(
     if dry_run:
         return
     ensure_dir(dst.parent, private=private_parent, dry_run=False)
+    if dst.is_symlink():
+        raise SafetyRefusalError("symlink_escape", f"Refusing to write through symlink destination: {dst}")
     tmp = dst.parent / f".{dst.name}.tmp-{os.getpid()}-{os.urandom(4).hex()}"
-    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+    o_nofollow = getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | o_nofollow | getattr(os, "O_BINARY", 0)
     fd = os.open(str(tmp), flags, mode)
     try:
         try:
             if os.name == "nt" and mode & 0o077 == 0:
                 _require_private_windows_path(tmp)
+            if os.name != "nt" and hasattr(os, "fchmod"):
+                os.fchmod(fd, mode)
             remaining = memoryview(data)
             while remaining:
                 written = os.write(fd, remaining)
@@ -466,7 +471,10 @@ def atomic_write_bytes(
             os.fsync(fd)
         finally:
             os.close(fd)
-        os.chmod(tmp, mode)
+        if os.name != "nt" and not hasattr(os, "fchmod"):
+            os.chmod(tmp, mode)
+        if dst.is_symlink():
+            raise SafetyRefusalError("symlink_escape", f"Refusing to replace symlink destination: {dst}")
         if no_replace:
             # Publish the complete private backup without replacing a concurrent winner.
             os.link(tmp, dst)
@@ -1792,7 +1800,8 @@ def parse_rule_files(path: Path, scope: str, profile: str, *, native_rule: bool 
     if not meta and not text.removeprefix("\ufeff").startswith("---"):
         return [DiscoveredRule(slug, scope, "always_on", text, source_path=path, source_profile=profile)]
     eff_body = body if body.strip() else text
-    mk = lambda kind, globs=None, desc="": [DiscoveredRule(slug, scope, kind, eff_body, globs=globs or [], description=desc, source_path=path, source_profile=profile)]
+    def mk(kind: str, globs: list[str] | None = None, desc: str = "") -> list[DiscoveredRule]:
+        return [DiscoveredRule(slug, scope, kind, eff_body, globs=globs or [], description=desc, source_path=path, source_profile=profile)]
 
     if claude_rule:
         globs = split_globs(meta.get("paths"))

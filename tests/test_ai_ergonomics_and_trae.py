@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from support import ROOT, SCRIPT, load_script_module, run_cli
+from support import load_script_module, run_cli
 
 
 class TraeCnAndSyncSkillsTests(unittest.TestCase):
