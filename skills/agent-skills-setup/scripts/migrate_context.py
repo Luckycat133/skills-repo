@@ -484,21 +484,63 @@ def atomic_write_bytes(
         tmp.unlink(missing_ok=True)
 
 
+_GIT_WORKTREE_ROOT_CACHE: dict[Path, Path] = {}
+
+
+def _find_git_worktree_root(probe: Path) -> Path | None:
+    for candidate in (probe, *probe.parents):
+        cached = _GIT_WORKTREE_ROOT_CACHE.get(candidate)
+        if cached is not None and cached.exists():
+            return cached
+        if (candidate / ".git").exists():
+            try:
+                res = subprocess.run(
+                    ["git", "-C", str(candidate), "rev-parse", "--show-toplevel"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=5,
+                )
+            except (OSError, subprocess.SubprocessError):
+                return None
+            if res.returncode == 0 and res.stdout.strip():
+                root = Path(res.stdout.strip()).resolve(strict=False)
+                _GIT_WORKTREE_ROOT_CACHE[candidate] = root
+                _GIT_WORKTREE_ROOT_CACHE[root] = root
+                return root
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(probe), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode != 0 or not res.stdout.strip():
+        return None
+    root = Path(res.stdout.strip()).resolve(strict=False)
+    _GIT_WORKTREE_ROOT_CACHE[probe] = root
+    _GIT_WORKTREE_ROOT_CACHE[root] = root
+    return root
+
+
 def git_path_status(target: Path) -> str:
     resolved_target = target.resolve(strict=False)
     probe = resolved_target.parent
     while not probe.exists() and probe.parent != probe:
         probe = probe.parent
+    root = _find_git_worktree_root(probe)
+    if root is None:
+        return "not-git"
     try:
-        res = subprocess.run(["git", "-C", str(probe), "rev-parse", "--is-inside-work-tree"], capture_output=True, text=True, check=False, timeout=5)
-    except (OSError, subprocess.SubprocessError):
-        return "not-git"
-    if res.returncode != 0 or res.stdout.strip() != "true":
-        return "not-git"
-    rel = resolved_target.relative_to(probe).as_posix()
-    if subprocess.run(["git", "-C", str(probe), "ls-files", "--error-unmatch", "--", rel], capture_output=True, text=True, check=False, timeout=5).returncode == 0:
+        rel = resolved_target.relative_to(root).as_posix()
+    except ValueError:
+        rel = resolved_target.relative_to(probe).as_posix()
+    if subprocess.run(["git", "-C", str(root), "ls-files", "--error-unmatch", "--", rel], capture_output=True, text=True, check=False, timeout=5).returncode == 0:
         return "tracked"
-    ig = subprocess.run(["git", "-C", str(probe), "check-ignore", "-q", "--", rel], capture_output=True, text=True, check=False, timeout=5)
+    ig = subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "--", rel], capture_output=True, text=True, check=False, timeout=5)
     return "ignored" if ig.returncode == 0 else "untracked-unignored"
 
 

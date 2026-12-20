@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import subprocess
 import tomllib
 import unittest
 
@@ -297,6 +298,27 @@ class SecurityAndCliEdgeCaseTests(WorkspaceTestCase):
         self.assertEqual(mod.load_jsonc(""), {})
         with self.assertRaises(json.JSONDecodeError):
             mod.load_jsonc("{\n  \"broken\": [1, 2\n}")
+
+    def test_git_path_status_transitions_with_worktree_cache(self) -> None:
+        mod = load_script_module()
+        repo_dir = self.root / "git_cache_repo"
+        repo_dir.mkdir()
+        target = repo_dir / "notes.md"
+        target.write_text("hello\n", encoding="utf-8")
+
+        self.assertEqual(mod.git_path_status(target), "not-git")
+
+        subprocess.run(["git", "init", "-q", str(repo_dir)], check=True)
+        self.assertIsInstance(mod._GIT_WORKTREE_ROOT_CACHE, dict)
+        self.assertEqual(mod.git_path_status(target), "untracked-unignored")
+
+        subprocess.run(["git", "-C", str(repo_dir), "add", "notes.md"], check=True)
+        self.assertEqual(mod.git_path_status(target), "tracked")
+
+        (repo_dir / ".gitignore").write_text("*.log\n", encoding="utf-8")
+        ignored_target = repo_dir / "debug.log"
+        ignored_target.write_text("trace\n", encoding="utf-8")
+        self.assertEqual(mod.git_path_status(ignored_target), "ignored")
 
 
 if __name__ == "__main__":
