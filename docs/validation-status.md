@@ -121,3 +121,14 @@ Executed in isolated temporary workspaces with synthetic rules/skills/commands a
   - `SHA256SUMS`: `sha256:c46bb95d3b458874b4e1ab1a51c6bc4bddb87b1eb2b78cfba7038d5f4ffbab4c`
 - **Multi-Platform Status**: GitHub Release `v0.13.0` (`Latest`), GitHub Discussion `https://github.com/Luckycat133/skills-repo/discussions/58`, ClawHub `0.13.0` submitted (`https://clawhub.ai/Luckycat133/agent-skills-setup`).
 - **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
+
+### `0.14.0` Release Verification (`2026-12-20`, PR `#60`, tag `v0.14.0`)
+- **Immutable Release Commit**: `cb8035d4dd3752c7e409fbd5a1bcf711dbf04e52` ([Release `v0.14.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.0))
+- **Cross-OS GitHub Actions CI + CodeQL (`PR #60`)**: **13/13 GREEN** (`Validate (ubuntu-latest)`, `Validate (macos-26)`, `Validate (windows-latest)`, `py3.11`, `py3.13` + `CodeQL`; `216` offline tests).
+- **Live Official-Link Freshness Audit (`scripts/check_doc_links.py --live --fail-on-broken`)**: **PASS** (`116` docs, `375` links, `0` malformed, `0` broken, `367` OK, `6` WAF/bot-shield).
+- **Verified Deterministic Release Assets** (`scripts/build_release_bundle.py`, `130` Skill files):
+  - `agent-skills-setup-0.14.0.zip`: `sha256:7f73d0f63721a029d2fd7e3993466fe6464ec21889723a9852b7d535323680d7`
+  - `skills-repo-v0.14.0-bundle.zip`: `sha256:5393cd52be5136f149abfd5e44216a02f4d491485896154e6a70ebc4b60dbb3b`
+  - `SHA256SUMS`: `sha256:94cfff9b8242863be8d19165ad5d3c13c07be182a236c78068766e35b2ba0ccc`
+- **Multi-Platform Status**: GitHub Release `v0.14.0` (`Latest`), GitHub Discussion `https://github.com/Luckycat133/skills-repo/discussions/61`, ClawHub `0.14.0` submitted (`https://clawhub.ai/Luckycat133/agent-skills-setup`).
+- **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
