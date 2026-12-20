@@ -210,6 +210,73 @@ class MigrateContextDecompositionTests(unittest.TestCase):
         self.assertIn("scripts/mc_fs_safety.py", existing_siblings)
         self.assertIn("scripts/mc_writers.py", existing_siblings)
 
+    def test_sibling_script_rel_paths_matches_mc_modules(self) -> None:
+        spec = importlib.util.spec_from_file_location("pkg_skill_drift", ROOT / "scripts/package_skill.py")
+        assert spec is not None and spec.loader is not None
+        pkg = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pkg)
+        actual_mc_modules = {
+            f"scripts/{p.name}"
+            for p in (pkg.SKILL / "scripts").glob("mc_*.py")
+            if p.is_file()
+        }
+        self.assertEqual(pkg.SIBLING_SCRIPT_REL_PATHS, actual_mc_modules)
+
+    def test_pending_transfer_exdev_fallback_and_collision_safety(self) -> None:
+        wf = _load("mc_workflows")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            out_dir = root / "transfer-out"
+            with wf._pending_transfer(out_dir, dry_run=False) as pending:
+                (pending / "manifest.json").write_text("{}", encoding="utf-8")
+            self.assertTrue((out_dir / "manifest.json").is_file())
+
+            # Destination collision raises SafetyRefusalError
+            with self.assertRaises(wf.SafetyRefusalError) as ctx:
+                with wf._pending_transfer(out_dir, dry_run=False) as pending:
+                    (pending / "manifest.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(ctx.exception.code, "output_already_exists")
+
+            # EXDEV fallback copies and moves safely
+            import errno
+            exdev_out = root / "transfer-exdev"
+            orig_rename = os.rename
+            calls = {"n": 0}
+
+            def fake_rename(src, dst):
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    raise OSError(errno.EXDEV, "Invalid cross-device link")
+                return orig_rename(src, dst)
+
+            os.rename = fake_rename
+            try:
+                with wf._pending_transfer(exdev_out, dry_run=False) as pending:
+                    (pending / "manifest.json").write_text("{\"ok\":true}", encoding="utf-8")
+            finally:
+                os.rename = orig_rename
+            self.assertTrue((exdev_out / "manifest.json").is_file())
+
+    def test_load_and_verify_bundle_size_and_schema_checks(self) -> None:
+        wf = _load("mc_workflows")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bundle = root / "bundle"
+            bundle.mkdir()
+            (bundle / "manifest.json").write_text('{"schema_version": 2, "entries": []}', encoding="utf-8")
+            with self.assertRaises(wf.SafetyRefusalError) as ctx:
+                wf._load_and_verify_bundle(str(bundle))
+            self.assertEqual(ctx.exception.code, "unsupported_manifest_schema")
+
+            orig_max = wf._MAX_MANIFEST_JSON_BYTES
+            wf._MAX_MANIFEST_JSON_BYTES = 10
+            try:
+                with self.assertRaises(wf.SafetyRefusalError) as ctx2:
+                    wf._load_and_verify_bundle(str(bundle))
+                self.assertEqual(ctx2.exception.code, "manifest_too_large")
+            finally:
+                wf._MAX_MANIFEST_JSON_BYTES = orig_max
+
 
 if __name__ == "__main__":
     unittest.main()

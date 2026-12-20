@@ -4,9 +4,11 @@ import argparse
 import contextlib
 from datetime import datetime, timezone
 import hashlib
+import errno
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 import sys
 import tempfile
@@ -726,9 +728,39 @@ def _stage_inventory_for_export(
                 "logical_source": f"$WORKSPACE/{ef.name}", "has_secrets": bool(sl) and not redact_secrets, "secrets": sl,
             })
 
+_MAX_MANIFEST_JSON_BYTES = 16 * 1024 * 1024
+_MAX_MANIFEST_ENTRIES = 10_000
+
+
 def _require_new_transfer_path(out_dir: Path) -> None:
     if out_dir.exists() or out_dir.is_symlink():
         raise SafetyRefusalError("output_already_exists", f"Refusing to overwrite existing transfer path: {out_dir}")
+
+
+def _move_pending_transfer(pending: Path, out_dir: Path) -> None:
+    try:
+        os.rename(pending, out_dir)
+        return
+    except FileExistsError as exc:
+        raise SafetyRefusalError("output_already_exists", f"Refusing to overwrite existing transfer path: {out_dir}") from exc
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+    # Cross-filesystem fallback: stage in a sibling temp dir on out_dir.parent, then rename.
+    stage_parent = out_dir.parent
+    stage_dir = Path(tempfile.mkdtemp(prefix=".transfer-exdev-", dir=stage_parent))
+    staged_target = stage_dir / "bundle"
+    try:
+        shutil.copytree(pending, staged_target, symlinks=False)
+        os.chmod(stage_dir, 0o700)
+        try:
+            os.rename(staged_target, out_dir)
+        except FileExistsError as exc:
+            raise SafetyRefusalError("output_already_exists", f"Refusing to overwrite existing transfer path: {out_dir}") from exc
+        shutil.rmtree(pending, ignore_errors=True)
+    finally:
+        shutil.rmtree(stage_dir, ignore_errors=True)
+
 
 @contextlib.contextmanager
 def _pending_transfer(out_dir: Path, *, dry_run: bool):
@@ -743,7 +775,7 @@ def _pending_transfer(out_dir: Path, *, dry_run: bool):
         ensure_dir(pending / "files", private=True)
         yield pending
         _require_new_transfer_path(out_dir)
-        pending.rename(out_dir)
+        _move_pending_transfer(pending, out_dir)
 
 def cmd_export_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     ws, home = _resolve_ws_home(args)
@@ -807,10 +839,29 @@ def _load_and_verify_bundle(raw_input: str) -> tuple[Path, dict[str, Any], list[
         raise SafetyRefusalError("symlink_escape", "Transfer manifest.json cannot be a symlink")
     if not mpath.is_file():
         raise SafetyRefusalError("missing_manifest", f"manifest.json not found in {in_dir}")
-    manifest = json.loads(mpath.read_text(encoding="utf-8"))
+    manifest_size = mpath.stat().st_size
+    if manifest_size > _MAX_MANIFEST_JSON_BYTES:
+        raise SafetyRefusalError(
+            "manifest_too_large",
+            f"Transfer manifest.json exceeds maximum allowed size ({manifest_size} > {_MAX_MANIFEST_JSON_BYTES} bytes)",
+        )
+    try:
+        manifest = json.loads(mpath.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise SafetyRefusalError("corrupt_manifest", f"Invalid JSON in manifest.json: {exc}") from exc
+    if not isinstance(manifest, dict):
+        raise SafetyRefusalError("corrupt_manifest", "Transfer manifest.json must be a JSON object")
+    schema_version = manifest.get("schema_version")
+    if schema_version != 1:
+        raise SafetyRefusalError("unsupported_manifest_schema", f"Unsupported manifest schema_version: {schema_version!r}")
     entries = manifest.get("entries")
     if not isinstance(entries, list):
         raise SafetyRefusalError("corrupt_manifest", "Invalid entries list in manifest.json")
+    if len(entries) > _MAX_MANIFEST_ENTRIES:
+        raise SafetyRefusalError(
+            "corrupt_manifest",
+            f"Transfer manifest exceeds maximum entry count ({len(entries)} > {_MAX_MANIFEST_ENTRIES})",
+        )
     verified: dict[str, bytes] = {}
     for entry_number, e in enumerate(entries, 1):
         if not isinstance(e, dict):
