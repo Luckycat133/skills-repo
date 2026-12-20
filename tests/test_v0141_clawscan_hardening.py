@@ -70,8 +70,8 @@ class V0141ClawScanHardeningTests(WorkspaceTestCase):
         self.assertTrue((self.work / ".agents/plugins/my-plugin/hooks.json").is_file())
 
     def test_helper_script_with_custom_literal_secret_enforces_private_mode_and_redaction(self) -> None:
-        secret_val = "custom_literal_prod_secret_998877"
-        script_bytes = f"#!/bin/sh\nexport MY_SERVICE_API_KEY=\"{secret_val}\"\necho ok\n".encode("utf-8")
+        canary_val = "canary_literal_fixture_998877"
+        script_bytes = f"#!/bin/sh\nexport MY_SERVICE_API_KEY=\"{canary_val}\"\necho ok\n".encode("utf-8")
         bundle = self._make_bundle(
             profile="antigravity", scope="user", category="scripts",
             subkind="", entry_id="helper.sh", payload=script_bytes, executable=True,
@@ -85,7 +85,7 @@ class V0141ClawScanHardeningTests(WorkspaceTestCase):
             mode = stat.S_IMODE(dst.stat().st_mode)
             self.assertEqual(mode, 0o700, f"Expected private 0o700 mode for secret script, got {oct(mode)}")
 
-        # Also verify --redact-secrets strips the custom secret value
+        # Also verify --redact-secrets strips the custom canary value
         home2 = self.root / "home-redacted"
         home2.mkdir()
         res_red = self.run_cli(
@@ -94,7 +94,7 @@ class V0141ClawScanHardeningTests(WorkspaceTestCase):
         )
         self.assertTrue(res_red["ok"])
         red_txt = (home2 / ".gemini/config/scripts/helper.sh").read_text(encoding="utf-8")
-        self.assertNotIn(secret_val, red_txt)
+        self.assertNotIn(canary_val, red_txt)
         self.assertIn("${REDACTED_SECRET}", red_txt)
 
 
