@@ -57,8 +57,8 @@ A process exit is not runtime proof or an atomic rollback guarantee.
 ## Maintainer-only commands
 
 In a checked-out repository, `bash validate-all.sh` checks structure and examples;
-`PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -p 'test_*.py' -v` is its Python test entry
-(use `-B` so `__pycache__` is not written into `skills/agent-skills-setup/scripts/`).
+`PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=tests python3 -B -m unittest discover -s tests -p 'test_*.py' -v` is its Python test entry
+(use `-B` so `__pycache__` is not written into `skills/agent-skills-setup/scripts/`). Note that `scripts/migrate_context.py` imports sibling modules `mc_fs_safety.py`, `mc_parsers.py`, and `mc_discovery.py`, which `scripts/package_skill.py` bundles automatically.
 `python3 -B scripts/package_skill.py --output <new-path.zip>` creates a guidance package
 (and `python3 -B scripts/build_release_bundle.py --output-dir <new-empty-dir>` builds the
 double-verified 3-asset release bundle), not a user-context backup. These tools are not
