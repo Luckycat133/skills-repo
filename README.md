@@ -121,9 +121,10 @@ exit codes `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Source version**: `0.14.0` (published tag remains [GitHub Release `v0.14.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.0),
+- **Source version**: `0.14.1` (published tag remains [GitHub Release `v0.14.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.0),
   commit `cb8035d4dd3752c7e409fbd5a1bcf711dbf04e52`). Verify the tag, commit SHA, and
   `SHA256SUMS` on GitHub Releases before installing.
+- **What `0.14.1` adds**: Optimized `SKILL.md` trigger description (`doctor`/`diff` coverage + negative boundaries, validated via 20-query blind trigger eval & 15/15 behavioral benchmark), strict allowlist on Antigravity `manifests` imports, `--activate-hooks` gate on plugin `hooks.json`, and custom `KEY=...` secret detection + private `0700` enforcement on helper scripts.
 - **What `0.14.0` adds**: Defense-in-depth import-side stripping of non-portable hook,
   permission, and helper settings keys (`import-device` / `migrate`), read-only zero-leak
   `doctor` subcommand (`--summary`, `--fail-on-issues` exit `4`), top-level `list-profiles`

@@ -204,7 +204,7 @@ class V0140SecurityAndDoctorTests(WorkspaceTestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         payload = json.loads(res.stdout)
         self.assertEqual(payload["subcommand"], "list-profiles")
-        self.assertEqual(payload["schema_version"], "0.14.0")
+        self.assertEqual(payload["schema_version"], "0.14.1")
         self.assertEqual(payload["profile_count"], 55)
         self.assertIn("claude-code", payload["profiles"])
 

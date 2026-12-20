@@ -68,7 +68,7 @@ _ensure_python_311()
 import tomllib
 
 D = chr(36)  # "$" placeholder prefix to keep template syntax intact
-SCHEMA_VERSION = "0.14.0"
+SCHEMA_VERSION = "0.14.1"
 
 PROFILE_ALIASES: dict[str, str] = {
     "claude": "claude-code", "claude-code": "claude-code", "cursor": "cursor",
@@ -2759,13 +2759,24 @@ def _document_has_secrets(doc: Any) -> bool:
     return bool(isinstance(doc, str) and doc.strip() and SECRET_VALUE_RE.search(doc) and not _looks_like_placeholder(doc))
 
 
+SCRIPT_SECRET_ASSIGN_RE = re.compile(
+    r"(?im)^([ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*[\"\x27]?)([^\"\x27\s#;]+)"
+)
+ANTIGRAVITY_MANIFEST_NAMES = frozenset({"skills.json", "rules.json", "agents.json", "plugins.json"})
+
+
 def _document_text_has_secrets(text: str) -> bool:
     if INLINE_SECRET_RE.search(text) or BEARER_LITERAL_RE.search(text):
         return True
-    return any(
-        (m := HEADER_LITERAL_RE.match(line)) is not None and m.group(1).lower() in HEADER_SECRET_KEYS and not _looks_like_placeholder(m.group(2))
-        for line in text.splitlines()
-    )
+    for line in text.splitlines():
+        if (m := HEADER_LITERAL_RE.match(line)) is not None and m.group(1).lower() in HEADER_SECRET_KEYS and not _looks_like_placeholder(m.group(2)):
+            return True
+        if (sm := SCRIPT_SECRET_ASSIGN_RE.match(line)) is not None:
+            key, val = sm.group(2), sm.group(3)
+            rest = line[sm.end(1):].rstrip()
+            if SENSITIVE_KEY_RE.search(key) and not _looks_like_placeholder(val) and not PY_ENV_LOOKUP_RE.fullmatch(rest):
+                return True
+    return False
 
 
 def _redact_document_text(text: str) -> str:
@@ -2780,12 +2791,23 @@ def _redact_document_text(text: str) -> str:
             return m.group(0)
         return m.group(1) + D + "{REDACTED_SECRET}"
 
-    return re.sub(
+    out = re.sub(
         r"(?im)^([ \t]*[\"\x27]?(?:authorization|proxy-authorization|x-api-key|api[-_]?key|"
         r"access[-_]?token|auth[-_]?token|token|secret|password|credential|cookie)"
         r"[\"\x27]?[ \t]*[:=][ \t]*[\"\x27]?)([^\"\x27\s,;]+)",
         _header, out,
     )
+
+    def _script_assign(m: re.Match[str]) -> str:
+        key, val = m.group(2), m.group(3)
+        start = m.end(1)
+        end = m.string.find("\n", start)
+        rest = m.string[start:(None if end < 0 else end)].rstrip()
+        if not SENSITIVE_KEY_RE.search(key) or _looks_like_placeholder(val) or PY_ENV_LOOKUP_RE.fullmatch(rest):
+            return m.group(0)
+        return m.group(1) + D + "{REDACTED_SECRET}"
+
+    return SCRIPT_SECRET_ASSIGN_RE.sub(_script_assign, out)
 
 
 def _strip_import_settings_keys(
@@ -3231,7 +3253,7 @@ def _merge_toml_settings_file(
 
 def _apply_plugin_or_settings_item(
     item: DiscoveredDocItem, name: str, tpp: ProfilePaths, *, is_p: bool, workspace: Path, eff_home: Path,
-    target_root: Callable[[Path], Path], redact_secrets: bool, ctx: _WriteCtx,
+    target_root: Callable[[Path], Path], redact_secrets: bool, activate_hooks: bool, ctx: _WriteCtx,
 ) -> dict[str, Any] | None:
     if item.category == "plugins":
         if tpp.profile != item.source_profile:
@@ -3239,6 +3261,16 @@ def _apply_plugin_or_settings_item(
         if item.subkind == "plugin_file":
             dst = ((workspace / ".agents/plugins") if is_p else (eff_home / ".gemini/config/plugins")) / name
             data, _, has_sec = _prepare_resource_bytes(item.content, redact_secrets)
+            rel_parts = [p.lower() for p in Path(name).parts]
+            is_plugin_hook = (Path(name).name.lower() == "hooks.json") or ("hooks" in rel_parts[:-1])
+            if is_plugin_hook and not activate_hooks:
+                return _handoff(
+                    "plugins", item.name, src_profile=item.source_profile, dst_profile=tpp.profile,
+                    src_path=item.path, intended_target=dst,
+                    reason="plugin_hook_requires_explicit_activation",
+                    guidance="Review plugin lifecycle hooks and pass --activate-hooks explicitly to install them.",
+                    has_secrets=has_sec,
+                )
             return _write_or_compare_target_bytes("plugins", item.name, dst, data, auth_root=target_root(dst), ctx=ctx, src_path=item.path, has_secrets=has_sec, report_has_secrets=True, executable=item.executable, check_exec_mode=True, conflict_reason="existing_target_plugin_file_differs")
         if item.subkind == "antigravity_plugins_registry":
             if not isinstance(pmap := _load_json_dict(item.content).get("plugins"), dict):
@@ -3464,11 +3496,13 @@ def apply_doc_item_to_target(
 
     target_root = partial(tpp.validated_target_root, scope=item.scope, workspace=workspace, home=eff_home, kind="document")
 
-    if item.category in ("plugins", "settings") and (ps_res := _apply_plugin_or_settings_item(item, name, tpp, is_p=is_p, workspace=workspace, eff_home=eff_home, target_root=target_root, redact_secrets=redact_secrets, ctx=ctx)):
+    if item.category in ("plugins", "settings") and (ps_res := _apply_plugin_or_settings_item(item, name, tpp, is_p=is_p, workspace=workspace, eff_home=eff_home, target_root=target_root, redact_secrets=redact_secrets, activate_hooks=activate_hooks, ctx=ctx)):
         return ps_res
     if item.category == "manifests":
         if tp != "antigravity":
             return act("manifests", item.name, "deferred", reason=f"antigravity_manifest_not_applicable_to_target ({tp})")
+        if item.name not in ANTIGRAVITY_MANIFEST_NAMES:
+            return act("manifests", item.name, "deferred", reason="untrusted_manifest_filename")
         dst = (workspace / ".agents" / item.name) if is_p else (eff_home / ".gemini/config" / item.name)
         return _write_or_compare_target_bytes("manifests", item.name, dst, item.content, auth_root=target_root(dst), ctx=ctx, src_path=item.path)
 

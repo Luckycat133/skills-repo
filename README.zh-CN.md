@@ -103,8 +103,9 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **源码版本**：`0.14.0`（当前已发布标签为 [GitHub Release `v0.14.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.0)，
+- **源码版本**：`0.14.1`（当前已发布标签为 [GitHub Release `v0.14.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.0)，
   提交 `cb8035d4dd3752c7e409fbd5a1bcf711dbf04e52`）。安装前请核对官方发布标签、提交 SHA 与 `SHA256SUMS`。
+- **`0.14.1` 核心更新**：基于 `skill-creator` 评测与 20 题盲测优化 `SKILL.md` 触发描述（覆盖 `doctor`/`diff` 与负向边界）、收紧 Antigravity `manifests` 4 文件白名单、为插件内 `hooks.json` 补齐 `--activate-hooks` 门禁，并增强辅助脚本中自定义 `KEY=...` 明文密钥识别与 `0700` 私有权限保护。
 - **`0.14.0` 核心更新**：在 `import-device` / `migrate` 导入侧二次剥离 `hooks`/`permissions`/`bypassPermissions` 等非可移植设置键（纵深防御）、新增只读零泄密 `doctor` 体检子命令（`--summary`、`--fail-on-issues` 退出码 `4`）与顶层 `list-profiles`、清理未锁版本 `npx -y` 示例，并修复 116 篇产品文档全部在线坏链（`0` 坏链）。
 - **`0.13.0` 核心更新**：新增只读零泄密 `diff` 子命令（`--summary`、`--fail-on-drift` 退出码 `3`）、扩展至 **55 个内置档案**（新增 `openclaw`、`hermes`、`trae-work`、`jetbrains-ai`、`ona`、`codebuff`、`amazon-q`、`firebase-studio`、`ibm-bob`、`letta-code`）、为 Claude Code / Cursor / Antigravity / Kiro 增加跨 IDE Hooks 事件映射预览（默认仍不激活），并加入每周外链巡检工作流（`docs-freshness.yml` + `scripts/check_doc_links.py`）。
 - **验收边界**：已通过的跨平台 GitHub CI（Ubuntu、macOS-26、Windows + CodeQL）及本地契约、极端边界、

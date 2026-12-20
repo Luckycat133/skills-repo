@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.14.1] — 2026-12-20
+
+- **Skill trigger description & workflow optimization (`skill-creator` Iteration 1 + 20-query blind eval)**: Expanded `SKILL.md` frontmatter `description` to explicitly cover `doctor` audits, `diff` drift checks, and negative boundaries (20/20 precision & recall on blind trigger eval; 15/15 = 100% pass rate vs 87.8% baseline with 0 LLM secret leaks), and documented running `python3 -B` and running `doctor` first on broken workspaces.
+- **ClawScan manifest/plugin hook-bypass & script-secret hardening**: Restricted Antigravity `manifests` imports to the 4 discovery manifests (`skills.json`, `rules.json`, `agents.json`, `plugins.json`), gated plugin `hooks.json` / `hooks/*` behind explicit `--activate-hooks` (`agent_handoff` otherwise), and expanded `_document_text_has_secrets` / `_redact_document_text` to catch custom `export KEY="..."` / `KEY="..."` sensitive assignments in helper scripts so `0700`/`0600` private permissions and `--redact-secrets` always apply.
+
 ## [0.14.0] — 2026-12-20
 
 - **Defense-in-depth import settings stripping**: Re-enforced `CLAUDE_STRIP_SETTINGS_KEYS`, `ANTIGRAVITY_STRIP_USER_SETTINGS`, `ANTIGRAVITY_STRIP_CLI_SETTINGS`, and `CODEX_STRIP_SETTINGS_KEYS` during `import-device` / `migrate` apply paths so hand-edited or untrusted bundles cannot smuggle lifecycle `hooks`, `permissions`, `bypassPermissions`, `apiKeyHelper`, `autoExecutionPolicy`, `toolPermission`, `approval_policy`, `sandbox_mode`, `notify`, or `mcp_servers` into target settings (emitting structured warnings and deferring when no portable keys remain).
