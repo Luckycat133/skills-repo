@@ -45,18 +45,18 @@ MCP サーバー定義、プロンプト、スラッシュコマンド、ワー�
 `.cursor/skills/agent-skills-setup`、`.agents/skills/agent-skills-setup`）へ **`skills/agent-skills-setup/` のみ**
 を配置してください。`dev/`、`evals/`、`docs/`、`tests/` はリポジトリ管理専用です。
 
-以下は最新の公開済み安定版（[**`v0.13.0`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0)）を
+以下は最新の公開済み安定版（[**`v0.14.0`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.0)）を
 インストールする例です。配置前に必ず公式 GitHub Releases 記録と完全なコミット SHA を照合してください：
 
 ```bash
-git clone --depth 1 --branch v0.13.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.13.0 &&
-  test "$(git -C /tmp/skills-repo-v0.13.0 rev-parse HEAD)" = "61955bb7f788de7d99537c2cfe86f594da2a9d60" &&
-  cp -R /tmp/skills-repo-v0.13.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.13.0
+git clone --depth 1 --branch v0.14.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.14.0 &&
+  test "$(git -C /tmp/skills-repo-v0.14.0 rev-parse HEAD)" = "cb8035d4dd3752c7e409fbd5a1bcf711dbf04e52" &&
+  cp -R /tmp/skills-repo-v0.14.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.14.0
 ```
 
-**Windows / Release ZIP での導入**: [GitHub Release `v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0)
-から `agent-skills-setup-0.13.0.zip` と `SHA256SUMS` をダウンロードし、`Get-FileHash -Algorithm SHA256`
+**Windows / Release ZIP での導入**: [GitHub Release `v0.14.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.0)
+から `agent-skills-setup-0.14.0.zip` と `SHA256SUMS` をダウンロードし、`Get-FileHash -Algorithm SHA256`
 （PowerShell）または `sha256sum -c` で検証後、`agent-skills-setup/` をクライアントの Skills ディレクトリへ展開してください。
 
 配置先はご利用のクライアントに合わせて変更してください（例: `~/.claude/skills/agent-skills-setup`、
@@ -104,8 +104,8 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **ソースバージョン**: `0.14.0`（公開済みタグは [GitHub Release `v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0)、
-  コミット `61955bb7f788de7d99537c2cfe86f594da2a9d60` のままタグ後ピン待ち）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
+- **ソースバージョン**: `0.14.0`（公開済みタグは [GitHub Release `v0.14.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.0)、
+  コミット `cb8035d4dd3752c7e409fbd5a1bcf711dbf04e52` ）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
 - **`0.14.0` の主な更新**: `import-device` / `migrate` の適用時にも非ポータブルな `hooks`/`permissions`/`bypassPermissions` 設定キーを多層防御で除外、読み取り専用・ゼロ漏洩の `doctor` サブコマンド（`--summary`、`--fail-on-issues` 終了コード `4`）とトップレベル `list-profiles` を追加、バージョン未固定の `npx -y` 例を整理し、全 116 文書の公式リンク切れを `0` 件に修正。
 - **`0.13.0` の主な更新**: 読み取り専用・ゼロ漏洩の `diff` サブコマンド（`--summary`、`--fail-on-drift` 終了コード `3`）、組み込みプロファイル **55 件**への拡張（`openclaw`、`hermes`、`trae-work`、`jetbrains-ai`、`ona`、`codebuff`、`amazon-q`、`firebase-studio`、`ibm-bob`、`letta-code` 追加）、Claude Code / Cursor / Antigravity / Kiro 向けクロス IDE Hooks イベント変換プレビュー（既定で無効）、および週次公式リンク巡回（`docs-freshness.yml` + `scripts/check_doc_links.py`）を追加。
 - **検証の境界**: クロス OS GitHub CI（Ubuntu、macOS-26、Windows + CodeQL）およびローカル検証（契約・

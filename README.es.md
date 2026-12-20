@@ -55,18 +55,18 @@ agente anfitrión (por ejemplo `.claude/skills/agent-skills-setup`,
 `dev/`, `evals/`, `docs/` y `tests/` son solo para el mantenimiento del repositorio.
 
 El siguiente ejemplo instala la última versión estable publicada
-(https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0).
+(https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.0).
 Comprueba siempre el SHA completo contra el registro oficial de GitHub Releases antes de copiar el Skill:
 
 ```bash
-git clone --depth 1 --branch v0.13.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.13.0 &&
-  test "$(git -C /tmp/skills-repo-v0.13.0 rev-parse HEAD)" = "61955bb7f788de7d99537c2cfe86f594da2a9d60" &&
-  cp -R /tmp/skills-repo-v0.13.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.13.0
+git clone --depth 1 --branch v0.14.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.14.0 &&
+  test "$(git -C /tmp/skills-repo-v0.14.0 rev-parse HEAD)" = "cb8035d4dd3752c7e409fbd5a1bcf711dbf04e52" &&
+  cp -R /tmp/skills-repo-v0.14.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.14.0
 ```
 
-**Alternativa para Windows / ZIP de lanzamiento**: Descarga `agent-skills-setup-0.13.0.zip`
-y `SHA256SUMS` desde [GitHub Release `v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0),
+**Alternativa para Windows / ZIP de lanzamiento**: Descarga `agent-skills-setup-0.14.0.zip`
+y `SHA256SUMS` desde [GitHub Release `v0.14.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.0),
 comprueba el hash con `Get-FileHash -Algorithm SHA256` (PowerShell) o `sha256sum -c`, y
 extrae `agent-skills-setup/` en el directorio de Skills de tu cliente.
 
@@ -119,8 +119,8 @@ códigos de salida `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Versión de origen**: `0.14.0` (la etiqueta publicada sigue siendo [GitHub Release `v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0),
-  commit `61955bb7f788de7d99537c2cfe86f594da2a9d60` hasta el fijado posterior a la etiqueta). Comprueba la etiqueta, el SHA de
+- **Versión de origen**: `0.14.0` (la etiqueta publicada sigue siendo [GitHub Release `v0.14.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.0),
+  commit `cb8035d4dd3752c7e409fbd5a1bcf711dbf04e52`). Comprueba la etiqueta, el SHA de
   commit y `SHA256SUMS` en GitHub Releases antes de instalar.
 - **Novedades de `0.14.0`**: Defensa en profundidad al importar (elimina claves no portables de `hooks`/`permissions`/`bypassPermissions` durante `import-device` / `migrate`), nuevo subcomando `doctor` de solo lectura y cero fugas (`--summary`, `--fail-on-issues` con salida `4`), `list-profiles` de primer nivel, eliminación de ejemplos `npx -y` sin versión fijada y reparación de todos los enlaces oficiales rotos (`0` rotos en 116 documentos).
 - **Novedades de `0.13.0`**: Nuevo subcomando `diff` de solo lectura y cero fugas (`--summary`, `--fail-on-drift` con salida `3`), **55 perfiles integrados** (`+openclaw`, `hermes`, `trae-work`, `jetbrains-ai`, `ona`, `codebuff`, `amazon-q`, `firebase-studio`, `ibm-bob`, `letta-code`), vista previa de mapeo de eventos Hooks entre Claude Code / Cursor / Antigravity / Kiro (inactivo por defecto) y comprobación semanal de enlaces oficiales (`docs-freshness.yml` + `scripts/check_doc_links.py`).
