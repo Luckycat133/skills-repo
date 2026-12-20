@@ -55,8 +55,8 @@ class SkillContract(unittest.TestCase):
         self.assertTrue(set(package.REQUIRED_ROOT_FILES).issubset(rels))
         top_products = [r for r in rels if re.fullmatch(r"references/products/[^/]+\.md", r)]
         self.assertEqual(len(top_products), 91)
-        py_files = [r for r in rels if r.endswith(".py")]
-        self.assertEqual(py_files, ["scripts/migrate_context.py"])
+        py_files = sorted(r for r in rels if r.endswith(".py"))
+        self.assertEqual(py_files, sorted(["scripts/migrate_context.py", *package.SIBLING_SCRIPT_REL_PATHS]))
         helper_text = (SKILL / "scripts/migrate_context.py").read_text(encoding="utf-8")
         self.assertIn("# /// script", helper_text)
         self.assertIn('requires-python = ">=3.11"', helper_text)

@@ -18,6 +18,11 @@ SKILL = ROOT / "skills" / "agent-skills-setup"
 EXECUTABLE_REL_PATHS = frozenset({
     "scripts/migrate_context.py",
 })
+SIBLING_SCRIPT_REL_PATHS = frozenset({
+    "scripts/mc_fs_safety.py",
+    "scripts/mc_parsers.py",
+    "scripts/mc_discovery.py",
+})
 WINDOWS_FORBIDDEN_CHARS = frozenset('<>:"/\\|?*')
 WINDOWS_DEVICE_NAMES = frozenset({"CON", "PRN", "AUX", "NUL"}) | frozenset(
     kind + number for kind in ("COM", "LPT") for number in "123456789¹²³"
@@ -26,6 +31,7 @@ REQUIRED_ROOT_FILES = frozenset({
     "LICENSE",
     "SKILL.md",
     "scripts/migrate_context.py",
+    *SIBLING_SCRIPT_REL_PATHS,
     "references/products.md",
     "references/instructions.md",
     "references/mcp.md",

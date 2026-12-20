@@ -1,0 +1,390 @@
+from __future__ import annotations
+import contextlib
+import hashlib
+import os
+import re
+import subprocess
+import tempfile
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+AUTOLOAD_PARTS = (
+    (".cursor", "rules"), (".cursor", "skills"), (".cursor", "commands"), (".cursor", "agents"),
+    (".claude", "rules"), (".claude", "skills"), (".claude", "commands"), (".claude", "agents"),
+    (".codex", "prompts"), (".codex", "agents"), (".codex", "rules"), (".codex", "skills"),
+    (".agents", "skills"), (".agents", "rules"), (".agents", "workflows"), (".agents", "agents"), (".agents", "plugins"),
+    (".github", "instructions"), (".github", "skills"), (".github", "prompts"), (".github", "agents"), (".github", "hooks"),
+    (".windsurf", "rules"), (".windsurf", "skills"), (".windsurf", "workflows"), (".copilot", "agents"),
+    (".gemini", "skills"), (".gemini", "commands"), (".gemini", "agents"),
+    (".gemini", "config", "rules"), (".gemini", "config", "skills"), (".gemini", "config", "agents"),
+    (".gemini", "config", "workflows"), (".gemini", "config", "plugins"), (".gemini", "config", "sidecars"),
+    (".gemini", "antigravity", "skills"), (".qwen", "skills"), (".qwen", "commands"), (".qwen", "agents"),
+    (".kilo", "skills"), (".kilo", "agents"), (".kilo", "workflows"), (".opencode", "commands"), (".opencode", "agents"),
+    (".cline", "workflows"), (".pi", "prompts"),
+    (".trae", "rules"), (".trae", "skills"), (".trae", "commands"), (".trae", "agents"),
+    (".trae-cn", "rules"), (".trae-cn", "skills"), (".trae-cn", "commands"), (".trae-cn", "agents"),
+    (".kiro", "steering"), (".kiro", "skills"), (".kiro", "agents"), (".kiro", "hooks"),
+    (".junie", "rules"), (".junie", "skills"), (".junie", "agents"),
+    (".codebuddy", "rules"), (".codebuddy", "skills"), (".codebuddy", "commands"), (".codebuddy", "agents"),
+    (".qoder", "rules"), (".qoder", "skills"), (".qoder", "commands"), (".qoder", "agents"),
+    (".lingma", "rules"), (".lingma", "skills"), (".roo", "rules"), (".roo", "skills"),
+    (".augment", "rules"), (".augment", "skills"), (".augment", "commands"), (".augment", "agents"),
+    (".factory", "skills"), (".factory", "commands"), (".factory", "droids"),
+    (".continue", "rules"), (".continue", "prompts"), (".goose", "skills"),
+    (".devin", "rules"), (".devin", "skills"), (".openhands", "skills"),
+    (".comate", "rules"), (".comate", "skills"), (".comate", "agents"),
+    (".minimax", "skills"), (".vibe", "skills"), (".vibe", "agents"),
+    (".crush", "skills"), (".forge", "skills"), (".codely-cli", "skills"),
+    (".zcode", "rules"), (".zcode", "skills"),
+)
+
+class SafetyRefusalError(Exception):
+    def __init__(self, code: str, message: str, details: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.details = details or {}
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_prefix(val: str) -> str:
+    return hashlib.sha256(val.encode("utf-8")).hexdigest()[:8]
+
+
+def slugify(name: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9_-]+", "-", name.strip()).strip("-").lower() or "item"
+
+def _lexical_abs(raw: str | Path) -> Path:
+    return Path(os.path.abspath(Path(raw).expanduser()))
+
+
+def validate_contained(path: Path, root: Path, label: str = "path") -> None:
+    root_res = root.resolve()
+    try:
+        rel = path.relative_to(root)
+    except ValueError:
+        try:
+            rel = path.resolve(strict=False).relative_to(root_res)
+        except ValueError as exc:
+            raise SafetyRefusalError("path_outside_root", f"{label} escapes authorized root: {path}") from exc
+    if ".." in rel.parts:
+        raise SafetyRefusalError("path_traversal", f"Rejected '..' traversal in {label}")
+    cur = root
+    for part in rel.parts:
+        cur = cur / part
+        if cur.is_symlink() and not cur.resolve().is_relative_to(root_res):
+            raise SafetyRefusalError("symlink_escape", f"Symlink escapes authorized root in {label}: {cur.name}", {"entry": str(rel)})
+    if (path.exists() or path.is_symlink()) and not path.resolve(strict=False).is_relative_to(root_res):
+        raise SafetyRefusalError("symlink_escape", f"Resolved {label} escapes authorized root: {rel}", {"entry": str(rel)})
+
+
+def _resolve_cli_endpoint(
+    raw: str | Path, *, ws_lex: Path, ws: Path, home_lex: Path, home: Path, label: str, forbid_root: bool = False,
+) -> tuple[Path, Path]:
+    path = _lexical_abs(raw)
+    if forbid_root and path == Path(path.anchor):
+        raise SafetyRefusalError("invalid_destination", f"Destination cannot be filesystem root: {path}")
+    for cand_root in (ws_lex, ws, home_lex, home):
+        if path.is_relative_to(cand_root):
+            validate_contained(path, cand_root, label)
+            return path, cand_root.resolve()
+    anc = path.parent if path != Path(path.anchor) else path
+    while anc != Path(anc.anchor) and not anc.exists():
+        anc = anc.parent
+    probe = path
+    while probe != Path(probe.anchor):
+        if probe.is_symlink() and probe.parent != Path(probe.anchor):
+            raise SafetyRefusalError("symlink_escape", f"Symlink not permitted on external endpoint {label}: {probe.name}", {"entry": str(probe)})
+        probe = probe.parent
+    validate_contained(path, anc, label)
+    return path, anc.resolve()
+
+
+def is_inside_autoload_dir(candidate: Path, workspace: Path, home: Path, product_roots: tuple[Path, ...] = ()) -> bool:
+    cand = candidate.resolve(strict=False)
+    if any(cand.is_relative_to(root.resolve(strict=False)) for root in product_roots):
+        return True
+    for base in (workspace.resolve(strict=False), home.resolve(strict=False)):
+        for parts in AUTOLOAD_PARTS:
+            auto_dir = base.joinpath(*parts)
+            if cand == auto_dir or cand.is_relative_to(auto_dir):
+                return True
+    return False
+
+
+@cache
+def _windows_user_sid() -> str:
+    system_root = os.environ.get("SystemRoot")
+    if not system_root:
+        raise ValueError("SystemRoot environment variable is missing")
+    whoami = Path(system_root) / "System32" / "whoami.exe"
+    result = subprocess.check_output([str(whoami), "/user", "/fo", "csv", "/nh"], timeout=10)
+    match = re.search(rb'"(S-1-[0-9-]+)"\s*$', result)
+    if not match:
+        raise ValueError("Windows account SID unavailable")
+    return match.group(1).decode("ascii")
+
+
+def _require_private_windows_path(path: Path) -> None:
+    """Accept only an owner, SYSTEM and administrators DACL. Never rewrite shared ACLs."""
+    import ctypes
+
+    descriptor = ctypes.c_void_p()
+    sddl = ctypes.c_wchar_p()
+    security = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    info = 0x1 | 0x4
+    try:
+        error = security.GetNamedSecurityInfoW(str(path), 1, info, None, None, None, None, ctypes.byref(descriptor))
+        if error:
+            raise ctypes.WinError(error)
+        if not security.ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, 1, info, ctypes.byref(sddl), None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        user = _windows_user_sid()
+        owner, separator, dacl = (sddl.value or "").removeprefix("O:").partition("D:")
+        approved = {user, "SY", "BA"}
+        entries = re.fullmatch(r"[A-Z]*((?:\([^()]+\))+)", dacl)
+        if separator and owner in approved and entries:
+            for ace in re.findall(r"\(([^()]+)\)", entries[1]):
+                kind, *fields = ace.split(";")
+                if len(fields) != 5 or kind not in {"A", "D"} or (kind == "A" and fields[-1] not in approved | {"OW"}):
+                    break
+            else:
+                return
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise SafetyRefusalError("unsafe_windows_acl", f"Cannot verify private access to {path.name}") from error
+    finally:
+        if sddl:
+            kernel.LocalFree(ctypes.cast(sddl, ctypes.c_void_p))
+        if descriptor:
+            kernel.LocalFree(descriptor)
+    raise SafetyRefusalError("unsafe_windows_acl", f"Private Windows ACL required for {path.name}")
+
+
+_HOST_GLOBALS: dict[str, Any] | None = None
+
+
+def bind_host_module(host_globals: dict[str, Any] | None) -> None:
+    global _HOST_GLOBALS
+    _HOST_GLOBALS = host_globals
+
+
+def apply_private_mode(path: Path, mode: int) -> None:
+    os_mod = _HOST_GLOBALS.get("os", os) if _HOST_GLOBALS is not None else os
+    if os_mod.name == "nt":
+        req_fn = (
+            _HOST_GLOBALS.get("_require_private_windows_path", _require_private_windows_path)
+            if _HOST_GLOBALS is not None
+            else _require_private_windows_path
+        )
+        req_fn(path)
+    else:
+        os_mod.chmod(path, mode)
+
+
+def _ensure_private_if_needed(path: Path, *, has_secrets: bool, executable: bool = False, dry_run: bool = False) -> None:
+    if not dry_run and has_secrets and path.exists():
+        apply_private_mode(path, 0o700 if executable else 0o600)
+
+
+def ensure_dir(path: Path, private: bool = False, dry_run: bool = False) -> None:
+    if dry_run:
+        return
+    if not private:
+        path.mkdir(parents=True, exist_ok=True)
+        return
+    missing: list[Path] = []
+    cur = path
+    while not cur.exists():
+        missing.append(cur)
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+    for d in reversed(missing):
+        d.mkdir(mode=0o700, exist_ok=True)
+        apply_private_mode(d, 0o700)
+    if path.is_dir():
+        apply_private_mode(path, 0o700)
+
+
+@contextlib.contextmanager
+def _locked_target_file(dst_path: Path, *, dry_run: bool = False):
+    """Serialize read-modify-write config merges across processes via OS file locks."""
+    if dry_run:
+        yield
+        return
+    key = hashlib.sha256(str(dst_path.resolve()).encode("utf-8")).hexdigest()[:16]
+    lock_path = Path(tempfile.gettempdir()) / f"agent-skills-setup-{key}.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as lock_stream:
+        if os.name == "nt":
+            import msvcrt
+            lock_stream.seek(0)
+            msvcrt.locking(lock_stream.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                lock_stream.seek(0)
+                msvcrt.locking(lock_stream.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock_stream.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock_stream.fileno(), fcntl.LOCK_UN)
+
+
+def atomic_write_bytes(
+    dst: Path, data: bytes, *, mode: int = 0o644, private_parent: bool = False,
+    dry_run: bool = False, no_replace: bool = False,
+) -> None:
+    if dry_run:
+        return
+    ensure_dir(dst.parent, private=private_parent, dry_run=False)
+    if dst.is_symlink():
+        raise SafetyRefusalError("symlink_escape", f"Refusing to write through symlink destination: {dst}")
+    tmp = dst.parent / f".{dst.name}.tmp-{os.getpid()}-{os.urandom(4).hex()}"
+    o_nofollow = getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | o_nofollow | getattr(os, "O_BINARY", 0)
+    fd = os.open(str(tmp), flags, mode)
+    try:
+        try:
+            if os.name == "nt" and mode & 0o077 == 0:
+                _require_private_windows_path(tmp)
+            if os.name != "nt" and hasattr(os, "fchmod"):
+                os.fchmod(fd, mode)
+            remaining = memoryview(data)
+            while remaining:
+                written = os.write(fd, remaining)
+                if written <= 0:
+                    raise OSError("atomic write made no progress")
+                remaining = remaining[written:]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        if os.name != "nt" and not hasattr(os, "fchmod"):
+            os.chmod(tmp, mode)
+        if dst.is_symlink():
+            raise SafetyRefusalError("symlink_escape", f"Refusing to replace symlink destination: {dst}")
+        if no_replace:
+            # Publish the complete private backup without replacing a concurrent winner.
+            os.link(tmp, dst)
+        else:
+            os.replace(tmp, dst)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+_GIT_WORKTREE_ROOT_CACHE: dict[Path, Path] = {}
+
+
+def _find_git_worktree_root(probe: Path) -> Path | None:
+    for candidate in (probe, *probe.parents):
+        cached = _GIT_WORKTREE_ROOT_CACHE.get(candidate)
+        if cached is not None and cached.exists():
+            return cached
+        if (candidate / ".git").exists():
+            try:
+                res = subprocess.run(
+                    ["git", "-C", str(candidate), "rev-parse", "--show-toplevel"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=5,
+                )
+            except (OSError, subprocess.SubprocessError):
+                return None
+            if res.returncode == 0 and res.stdout.strip():
+                root = Path(res.stdout.strip()).resolve(strict=False)
+                _GIT_WORKTREE_ROOT_CACHE[candidate] = root
+                _GIT_WORKTREE_ROOT_CACHE[root] = root
+                return root
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(probe), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode != 0 or not res.stdout.strip():
+        return None
+    root = Path(res.stdout.strip()).resolve(strict=False)
+    _GIT_WORKTREE_ROOT_CACHE[probe] = root
+    _GIT_WORKTREE_ROOT_CACHE[root] = root
+    return root
+
+
+def git_path_status(target: Path) -> str:
+    resolved_target = target.resolve(strict=False)
+    probe = resolved_target.parent
+    while not probe.exists() and probe.parent != probe:
+        probe = probe.parent
+    root = _find_git_worktree_root(probe)
+    if root is None:
+        return "not-git"
+    try:
+        rel = resolved_target.relative_to(root).as_posix()
+    except ValueError:
+        rel = resolved_target.relative_to(probe).as_posix()
+    if subprocess.run(["git", "-C", str(root), "ls-files", "--error-unmatch", "--", rel], capture_output=True, text=True, check=False, timeout=5).returncode == 0:
+        return "tracked"
+    ig = subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "--", rel], capture_output=True, text=True, check=False, timeout=5)
+    return "ignored" if ig.returncode == 0 else "untracked-unignored"
+
+
+class BackupManager:
+    def __init__(self, backup_dir: Path | None, home: Path, workspace: Path, dry_run: bool, product_roots: tuple[Path, ...] = ()) -> None:
+        self.home = home.resolve(strict=False)
+        self.workspace = workspace.resolve(strict=False)
+        self.dry_run = dry_run
+        self.backed_up: dict[Path, Path] = {}
+        if backup_dir is None:
+            self.root: Path | None = None
+            return
+        self.root = backup_dir.expanduser().resolve(strict=False)
+        if is_inside_autoload_dir(self.root, workspace, home, product_roots):
+            raise SafetyRefusalError("unsafe_backup_dir", f"Backup dir sits inside an auto-loaded context path: {self.root}")
+        if git_path_status(self.root) == "tracked":
+            raise SafetyRefusalError("unsafe_backup_dir", f"Backup dir must not be Git-tracked: {self.root}")
+
+    def backup_if_exists(self, target: Path) -> str | None:
+        if self.root is None or not target.exists() or target.is_dir():
+            return None
+        resolved = target.resolve(strict=False)
+        if resolved in self.backed_up:
+            return str(self.backed_up[resolved])
+        if resolved.is_relative_to(self.workspace):
+            rel = Path("workspace") / resolved.relative_to(self.workspace)
+        elif resolved.is_relative_to(self.home):
+            rel = Path("home") / resolved.relative_to(self.home)
+        else:
+            rel = Path("external") / f"{sha256_prefix(str(resolved))}-{resolved.name}"
+        bpath = self.root / rel
+        validate_fn = _HOST_GLOBALS.get("validate_contained", validate_contained) if _HOST_GLOBALS is not None else validate_contained
+        validate_fn(bpath, self.root, "backup_file")
+        for part in (*bpath.parents, bpath):
+            if part.is_relative_to(self.root) and part.is_symlink():
+                raise SafetyRefusalError("unsafe_backup_path", "Backup paths cannot contain symlinks")
+        if bpath.resolve(strict=False) == resolved:
+            raise SafetyRefusalError(
+                "backup_target_collision",
+                "Rollback backup would point to the destination itself. Choose a different --backup-dir.",
+                {"path": str(bpath)},
+            )
+        conflict = "An earlier rollback backup already exists. Choose a new --backup-dir."
+        if bpath.exists():
+            raise SafetyRefusalError("backup_already_exists", conflict, {"path": str(bpath)})
+        if not self.dry_run:
+            ensure_dir(self.root, private=True, dry_run=False)
+            write_fn = _HOST_GLOBALS.get("atomic_write_bytes", atomic_write_bytes) if _HOST_GLOBALS is not None else atomic_write_bytes
+            try:
+                write_fn(bpath, target.read_bytes(), mode=0o600, private_parent=True, dry_run=False, no_replace=True)
+            except FileExistsError as exc:
+                raise SafetyRefusalError("backup_already_exists", conflict, {"path": str(bpath)}) from exc
+        self.backed_up[resolved] = bpath
+        return str(bpath)
