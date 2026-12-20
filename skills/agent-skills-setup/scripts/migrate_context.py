@@ -68,7 +68,7 @@ _ensure_python_311()
 import tomllib
 
 D = chr(36)  # "$" placeholder prefix to keep template syntax intact
-SCHEMA_VERSION = "0.14.2"
+SCHEMA_VERSION = "0.14.3"
 
 PROFILE_ALIASES: dict[str, str] = {
     "claude": "claude-code", "claude-code": "claude-code", "cursor": "cursor",
@@ -4076,7 +4076,29 @@ def _inventory_comparable_entries(
                 sec_names = sorted(x.get("name", "") for x in sec_list if isinstance(x, dict))
                 key = f"{sc}:{srv.name}"
                 entries["mcp"][key] = _fingerprint_value({
-                    "transport": srv.transport, "secret_names": sec_names, "has_secrets": has_sec,
+                    "transport": srv.transport,
+                    "command": srv.command,
+                    "args": srv.args,
+                    "url": srv.url,
+                    "cwd": srv.cwd,
+                    "env_digests": {
+                        k: hashlib.sha256(str(v).encode("utf-8")).hexdigest()[:16]
+                        for k, v in sorted(srv.env.items())
+                    },
+                    "header_digests": {
+                        k: hashlib.sha256(str(v).encode("utf-8")).hexdigest()[:16]
+                        for k, v in sorted(srv.headers.items())
+                    },
+                    "disabled": srv.disabled,
+                    "timeout": srv.timeout,
+                    "startup_timeout_sec": srv.startup_timeout_sec,
+                    "tool_timeout_sec": srv.tool_timeout_sec,
+                    "tool_allow": sorted(srv.tool_allow),
+                    "tool_deny": sorted(srv.tool_deny),
+                    "knob_only": srv.knob_only,
+                    "stripped_grants": sorted(srv.stripped_grants),
+                    "secret_names": sec_names,
+                    "has_secrets": has_sec,
                 })
     if "env_secrets" in wanted_cats:
         for env in inv.env_files:
@@ -4085,7 +4107,9 @@ def _inventory_comparable_entries(
             sec_names = sorted(x.get("name", "") for x in env.secrets if isinstance(x, dict))
             key = f"{env.scope}:{env.name}"
             entries["env_secrets"][key] = _fingerprint_value({
-                "secret_names": sec_names, "has_secrets": bool(env.secrets),
+                "digest": hashlib.sha256(env.raw_text.encode("utf-8")).hexdigest()[:16],
+                "secret_names": sec_names,
+                "has_secrets": bool(env.secrets),
             })
     for doc in inv.doc_items:
         if doc.category not in wanted_cats:

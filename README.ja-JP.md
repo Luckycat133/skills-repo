@@ -104,8 +104,9 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **ソースバージョン**: `0.14.2`（公開済みタグは [GitHub Release `v0.14.2`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.2)、
+- **ソースバージョン**: `0.14.3`（公開済みタグは [GitHub Release `v0.14.2`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.2)、
   コミット `2fabd9988561dc5d74dd93b017717b323ead34ed`）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
+- **`0.14.3` の主な更新**: `diff` の MCP・`.env` ドリフト指紋を全主要フィールド（`command`/`args`/`url`/`cwd`、キー別 `env`/`headers` ハッシュ、`disabled`、タイムアウト、`tool_allow`/`tool_deny`、`.env` 要約）へ拡張し、エンドポイント・コマンド・ツール制限変更の見逃しを防止。
 - **`0.14.2` の主な更新**: インポート時の project / user スコープ分離を厳格化（`project` スコープを装ったバンドルによるグローバル Antigravity 設定・プラグイン登録・Claude プラグイン登録・scripts・sidecars・ユーザー記憶への書き込みを拒否）、Claude 設定・プラグイン登録のファイル名許可リストを追加、Antigravity プラグイン登録インポート時の機密キー除外を強化。
 - **`0.14.1` の主な更新**: `skill-creator` 評価と 20 問トリガー盲検に基づき `SKILL.md` の description を最適化し、Antigravity `manifests` の 4 ファイル許可リスト化、プラグイン内 `hooks.json` への `--activate-hooks` ゲート追加、および補助スクリプト内のカスタム `KEY=...` 機密検出・`0700` 権限保護を強化。
 - **`0.14.0` の主な更新**: `import-device` / `migrate` の適用時にも非ポータブルな `hooks`/`permissions`/`bypassPermissions` 設定キーを多層防御で除外、読み取り専用・ゼロ漏洩の `doctor` サブコマンド（`--summary`、`--fail-on-issues` 終了コード `4`）とトップレベル `list-profiles` を追加、バージョン未固定の `npx -y` 例を整理し、全 116 文書の公式リンク切れを `0` 件に修正。

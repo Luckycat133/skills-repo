@@ -103,8 +103,9 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **源码版本**：`0.14.2`（当前已发布标签为 [GitHub Release `v0.14.2`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.2)，
+- **源码版本**：`0.14.3`（当前已发布标签为 [GitHub Release `v0.14.2`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.2)，
   提交 `2fabd9988561dc5d74dd93b017717b323ead34ed`）。安装前请核对官方发布标签、提交 SHA 与 `SHA256SUMS`。
+- **`0.14.3` 核心更新**：补全 `diff` 中 MCP 与 `.env` 的全字段零泄密指纹（对 `command`、`args`、`url`、`cwd`、`env`/`headers` 键值哈希、`disabled`、超时、`tool_allow`/`tool_deny` 及 `.env` 摘要参与比对，确保变更端点、命令、工具限制或轮换凭证必报漂移）。
 - **`0.14.2` 核心更新**：收紧导入侧项目/用户作用域隔离（阻止伪造为 `project` 作用域的导入包越权写入全局 Antigravity 设置/插件注册表、Claude 插件注册表、脚本、sidecars 或用户记忆），为 Claude 设置与插件注册表增加文件名白名单，并在 Antigravity 插件注册表导入侧二次剥离敏感键。
 - **`0.14.1` 核心更新**：基于 `skill-creator` 评测与 20 题盲测优化 `SKILL.md` 触发描述（覆盖 `doctor`/`diff` 与负向边界）、收紧 Antigravity `manifests` 4 文件白名单、为插件内 `hooks.json` 补齐 `--activate-hooks` 门禁，并增强辅助脚本中自定义 `KEY=...` 明文密钥识别与 `0700` 私有权限保护。
 - **`0.14.0` 核心更新**：在 `import-device` / `migrate` 导入侧二次剥离 `hooks`/`permissions`/`bypassPermissions` 等非可移植设置键（纵深防御）、新增只读零泄密 `doctor` 体检子命令（`--summary`、`--fail-on-issues` 退出码 `4`）与顶层 `list-profiles`、清理未锁版本 `npx -y` 示例，并修复 116 篇产品文档全部在线坏链（`0` 坏链）。
