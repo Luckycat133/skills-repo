@@ -21,6 +21,7 @@ EXECUTABLE_REL_PATHS = frozenset({
 SIBLING_SCRIPT_REL_PATHS = frozenset({
     "scripts/mc_fs_safety.py",
     "scripts/mc_parsers.py",
+    "scripts/mc_mcp_serialize.py",
     "scripts/mc_discovery.py",
     "scripts/mc_writers.py",
 })

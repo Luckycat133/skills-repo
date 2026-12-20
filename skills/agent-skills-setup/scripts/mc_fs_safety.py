@@ -283,28 +283,79 @@ _GIT_STATUS_CACHE_MAX = 4096
 
 
 def _git_state_fingerprint(root: Path) -> tuple[tuple[str, int, int], ...]:
-    """Cheap mtime/size fingerprint for git index and ignore files to invalidate cached statuses."""
+    """Cheap mtime/size fingerprint for git index, worktree excludes, and ignore files."""
     entries: list[tuple[str, int, int]] = []
     git_dir = root / ".git"
+    common_git_dir: Path | None = None
     if git_dir.is_file():
         with contextlib.suppress(OSError):
             raw = git_dir.read_text(encoding="utf-8").strip()
             if raw.startswith("gitdir:"):
                 resolved_git_dir = (root / raw.removeprefix("gitdir:").strip()).resolve(strict=False)
                 git_dir = resolved_git_dir
-    candidates = (
+                commondir_file = git_dir / "commondir"
+                if commondir_file.is_file():
+                    with contextlib.suppress(OSError):
+                        c_raw = commondir_file.read_text(encoding="utf-8").strip()
+                        if c_raw:
+                            common_git_dir = (git_dir / c_raw).resolve(strict=False)
+    candidates: list[Path] = [
         git_dir / "index",
         git_dir / "HEAD",
+        git_dir / "info",
         git_dir / "info" / "exclude",
         root / ".gitignore",
-    )
+    ]
+    if common_git_dir is not None and common_git_dir != git_dir:
+        candidates.extend([
+            common_git_dir / "info",
+            common_git_dir / "info" / "exclude",
+        ])
+    seen_paths: set[Path] = set()
     for cand in candidates:
+        if cand in seen_paths:
+            continue
+        seen_paths.add(cand)
         try:
             st = cand.stat()
         except OSError:
             entries.append((str(cand), 0, 0))
         else:
             entries.append((str(cand), st.st_mtime_ns, st.st_size))
+
+    gitignore_files: list[Path] = []
+    stack: list[Path] = [root]
+    while stack:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                for entry in it:
+                    name = entry.name
+                    if name == ".git":
+                        continue
+                    try:
+                        is_symlink = entry.is_symlink()
+                        is_dir = entry.is_dir(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    if is_symlink:
+                        continue
+                    if is_dir:
+                        stack.append(Path(entry.path))
+                    elif name == ".gitignore":
+                        p = Path(entry.path)
+                        if p != root / ".gitignore":
+                            gitignore_files.append(p)
+        except OSError:
+            continue
+    gitignore_files.sort()
+    for gi in gitignore_files:
+        try:
+            st = gi.stat()
+        except OSError:
+            entries.append((str(gi), 0, 0))
+        else:
+            entries.append((str(gi), st.st_mtime_ns, st.st_size))
     return tuple(entries)
 
 
