@@ -16,12 +16,19 @@ from urllib.parse import urlparse
 
 DEFAULT_PRODUCTS_DIR = Path("skills/agent-skills-setup/references/products")
 DEFAULT_USER_AGENT = (
-    "Mozilla/5.0 (compatible; skills-repo-doc-link-checker/0.13.0; "
+    "Mozilla/5.0 (compatible; skills-repo-doc-link-checker/0.14.0; "
     "+https://github.com/Luckycat133/skills-repo)"
 )
 URL_RE = re.compile(r"https://[^\s<>()\[\]`'\"\x00-\x1f]+")
 DOUBLE_SCHEME_RE = re.compile(r"https://.*https://", re.IGNORECASE)
 NESTED_MD_LINK_RE = re.compile(r"\[[^\]]*\[[^\]]*\][^\]]*\]\([^)]*\)")
+PLACEHOLDER_HOSTS = (
+    "example.com",
+    "mycompany.com",
+    "localhost",
+    "127.0.0.1",
+)
+BOT_SHIELD_STATUSES = {403, 429, 567}
 
 
 @dataclass(frozen=True)
@@ -71,15 +78,33 @@ def iter_product_docs(products_dir: Path) -> list[Path]:
     return sorted(p for p in products_dir.rglob("*.md") if p.is_file())
 
 
+def _is_placeholder_host(url: str) -> bool:
+    host = (urlparse(url).hostname or "").strip(".").lower()
+    if not host:
+        return False
+    for ph in PLACEHOLDER_HOSTS:
+        if host == ph or host.endswith("." + ph):
+            return True
+    return False
+
+
 def extract_links(repo_root: Path, products_dir: Path) -> tuple[list[LinkFinding], int]:
     docs = iter_product_docs(products_dir)
     findings: list[LinkFinding] = []
     for doc in docs:
         rel = doc.relative_to(repo_root).as_posix() if doc.is_relative_to(repo_root) else doc.as_posix()
         text = doc.read_text(encoding="utf-8", errors="replace")
+        in_fence = False
         for lineno, line in enumerate(text.splitlines(), start=1):
+            if line.lstrip().startswith("```"):
+                in_fence = not in_fence
+                continue
+            if in_fence:
+                continue
             for match in URL_RE.finditer(line):
                 url = _trim_url(match.group(0))
+                if _is_placeholder_host(url):
+                    continue
                 cat, reason = classify_syntax(url, line)
                 findings.append(LinkFinding(file=rel, line=lineno, url=url, category=cat, reason=reason))
     return findings, len(docs)
@@ -108,7 +133,7 @@ def _http_request(url: str, method: str, timeout: float) -> tuple[int | None, st
 
 def probe_live_url(url: str, timeout: float = 10.0) -> tuple[str, int | None, str]:
     status, reason = _http_request(url, "HEAD", timeout)
-    if status in (403, 405, 429, 501) or status is None:
+    if status in (400, 403, 404, 405, 429, 501) or status is None:
         get_status, get_reason = _http_request(url, "GET", timeout)
         if get_status is not None:
             status, reason = get_status, get_reason
@@ -118,7 +143,7 @@ def probe_live_url(url: str, timeout: float = 10.0) -> tuple[str, int | None, st
         return "network_error", None, reason
     if 200 <= status < 400:
         return "ok", status, reason
-    if status in (403, 429):
+    if status in BOT_SHIELD_STATUSES:
         return "blocked_bot_shield", status, reason
     if status in (404, 410) or status >= 500:
         return "broken", status, reason

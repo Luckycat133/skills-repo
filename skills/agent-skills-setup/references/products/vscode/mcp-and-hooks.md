@@ -30,4 +30,4 @@ Parent: [vscode.md](../vscode.md)
 - Repository hooks require a trusted workspace; User setting `chat.useHooks` disables repository and custom-agent hooks. Legacy Local-format hooks are deprecated and require migration.
 - Always keep hook scripts parked via `agent_handoff` on cross-tool moves unless `--activate-hooks` is explicitly passed on compatible targets; exclude Settings Sync & `state.vscdb`.
 
-Official sources: [VS Code MCP](https://code.visualstudio.com/docs/agent-customization/mcp-servers) · [VS Code Hooks](https://code.visualstudio.com/docs/agent-customization/hooks) · [VS Code Plugins](https://code.visualstudio.com/docs/agent-customization/agent-plugin-reference)
+Official sources: [VS Code MCP](https://code.visualstudio.com/docs/agent-customization/mcp-servers) · [VS Code Hooks](https://code.visualstudio.com/docs/agent-customization/hooks) · [VS Code Plugins](https://code.visualstudio.com/docs/agent-customization/agent-plugins)
