@@ -68,6 +68,7 @@ class MigrateContextDecompositionTests(unittest.TestCase):
                 "scripts/mc_mcp_serialize.py",
                 "scripts/mc_discovery.py",
                 "scripts/mc_writers.py",
+                "scripts/mc_workflows.py",
             }),
         )
 

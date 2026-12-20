@@ -1,4 +1,5 @@
 from __future__ import annotations
+from collections import OrderedDict
 import contextlib
 import hashlib
 import os
@@ -277,9 +278,32 @@ def atomic_write_bytes(
     finally:
         tmp.unlink(missing_ok=True)
 
-_GIT_WORKTREE_ROOT_CACHE: dict[Path, Path] = {}
-_GIT_STATUS_CACHE: dict[tuple[Path, str, tuple[tuple[str, int, int], ...]], str] = {}
+_GIT_WORKTREE_ROOT_CACHE: dict[Path, tuple[Path, tuple[Any, ...]]] = {}
+_GIT_STATUS_CACHE: OrderedDict[tuple[Path, str, tuple[tuple[str, int, int], ...]], str] = OrderedDict()
 _GIT_STATUS_CACHE_MAX = 4096
+
+
+def _git_marker_signature(candidate: Path) -> tuple[Any, ...] | None:
+    """Return a content/stat signature for candidate's .git marker, or None if absent."""
+    marker = candidate / ".git"
+    try:
+        st = marker.lstat()
+    except OSError:
+        return None
+    if marker.is_symlink():
+        try:
+            target = os.readlink(marker)
+        except OSError:
+            target = ""
+        return ("symlink", st.st_mtime_ns, st.st_size, target)
+    if marker.is_file():
+        raw = ""
+        with contextlib.suppress(OSError):
+            raw = marker.read_text(encoding="utf-8", errors="replace").strip()
+        return ("file", st.st_mtime_ns, st.st_size, raw)
+    if marker.is_dir():
+        return ("dir", st.st_mtime_ns, st.st_size, "")
+    return ("other", st.st_mtime_ns, st.st_size, "")
 
 
 def _git_state_fingerprint(root: Path) -> tuple[tuple[str, int, int], ...]:
@@ -360,17 +384,25 @@ def _git_state_fingerprint(root: Path) -> tuple[tuple[str, int, int], ...]:
 
 
 def _record_git_status_cache(key: tuple[Path, str, tuple[tuple[str, int, int], ...]], status: str) -> None:
-    if len(_GIT_STATUS_CACHE) >= _GIT_STATUS_CACHE_MAX:
-        _GIT_STATUS_CACHE.clear()
+    if key in _GIT_STATUS_CACHE:
+        _GIT_STATUS_CACHE[key] = status
+        _GIT_STATUS_CACHE.move_to_end(key, last=True)
+        return
+    while len(_GIT_STATUS_CACHE) >= _GIT_STATUS_CACHE_MAX:
+        _GIT_STATUS_CACHE.popitem(last=False)
     _GIT_STATUS_CACHE[key] = status
 
 
 def _find_git_worktree_root(probe: Path) -> Path | None:
     for candidate in (probe, *probe.parents):
+        marker_sig = _git_marker_signature(candidate)
         cached = _GIT_WORKTREE_ROOT_CACHE.get(candidate)
-        if cached is not None and cached.exists():
-            return cached
-        if (candidate / ".git").exists():
+        if cached is not None:
+            cached_root, cached_sig = cached
+            if cached_sig == marker_sig and cached_root.exists():
+                return cached_root
+            _GIT_WORKTREE_ROOT_CACHE.pop(candidate, None)
+        if marker_sig is not None:
             try:
                 res = subprocess.run(
                     ["git", "-C", str(candidate), "rev-parse", "--show-toplevel"],
@@ -383,8 +415,9 @@ def _find_git_worktree_root(probe: Path) -> Path | None:
                 return None
             if res.returncode == 0 and res.stdout.strip():
                 root = Path(res.stdout.strip()).resolve(strict=False)
-                _GIT_WORKTREE_ROOT_CACHE[candidate] = root
-                _GIT_WORKTREE_ROOT_CACHE[root] = root
+                root_sig = _git_marker_signature(root) or marker_sig
+                _GIT_WORKTREE_ROOT_CACHE[candidate] = (root, marker_sig)
+                _GIT_WORKTREE_ROOT_CACHE[root] = (root, root_sig)
                 return root
     try:
         res = subprocess.run(
@@ -399,8 +432,10 @@ def _find_git_worktree_root(probe: Path) -> Path | None:
     if res.returncode != 0 or not res.stdout.strip():
         return None
     root = Path(res.stdout.strip()).resolve(strict=False)
-    _GIT_WORKTREE_ROOT_CACHE[probe] = root
-    _GIT_WORKTREE_ROOT_CACHE[root] = root
+    probe_sig = _git_marker_signature(probe) or ()
+    root_sig = _git_marker_signature(root) or probe_sig
+    _GIT_WORKTREE_ROOT_CACHE[probe] = (root, probe_sig)
+    _GIT_WORKTREE_ROOT_CACHE[root] = (root, root_sig)
     return root
 
 
@@ -433,6 +468,7 @@ def git_path_status_batch(targets: list[Path] | tuple[Path, ...]) -> dict[Path, 
         cache_key = (root, rel, fp)
         cached = _GIT_STATUS_CACHE.get(cache_key)
         if cached is not None:
+            _GIT_STATUS_CACHE.move_to_end(cache_key, last=True)
             results[target] = cached
             continue
         grouped.setdefault((root, fp), []).append((target, rel))
@@ -494,6 +530,7 @@ def git_path_status(target: Path) -> str:
     cache_key = (root, rel, fp)
     cached = _GIT_STATUS_CACHE.get(cache_key)
     if cached is not None:
+        _GIT_STATUS_CACHE.move_to_end(cache_key, last=True)
         return cached
     if subprocess.run(["git", "-C", str(root), "ls-files", "--error-unmatch", "--", rel], capture_output=True, text=True, check=False, timeout=5).returncode == 0:
         status = "tracked"

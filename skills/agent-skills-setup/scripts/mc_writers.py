@@ -137,6 +137,9 @@ def _call_mc(name: str, *args: Any, **kwargs: Any) -> Any:
     for fallback in (_FS, _DISCOVERY):
         if hasattr(fallback, name):
             return getattr(fallback, name)(*args, **kwargs)
+    workflows = sys.modules.get("mc_workflows")
+    if workflows is not None and hasattr(workflows, name):
+        return getattr(workflows, name)(*args, **kwargs)
     raise AttributeError(name)
 
 

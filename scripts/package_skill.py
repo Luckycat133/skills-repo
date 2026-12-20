@@ -24,6 +24,7 @@ SIBLING_SCRIPT_REL_PATHS = frozenset({
     "scripts/mc_mcp_serialize.py",
     "scripts/mc_discovery.py",
     "scripts/mc_writers.py",
+    "scripts/mc_workflows.py",
 })
 WINDOWS_FORBIDDEN_CHARS = frozenset('<>:"/\\|?*')
 WINDOWS_DEVICE_NAMES = frozenset({"CON", "PRN", "AUX", "NUL"}) | frozenset(

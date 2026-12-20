@@ -95,7 +95,10 @@ def strip_jsonc(text: str) -> str:
                 if text[i] in "\r\n":
                     out.append(text[i])
                 i += 1
-            i += 2
+            if i + 1 < n:
+                i += 2
+            else:
+                i = n
         else:
             out.append(ch)
             i += 1
