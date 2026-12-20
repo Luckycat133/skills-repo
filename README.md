@@ -99,7 +99,7 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same --categories skills,mcp --dry-run
 ```
 
-8 CLI subcommands are available (`inspect`, `diff`, `migrate`, `export-device`,
+10 CLI subcommands are available (`inspect`, `list-profiles`, `diff`, `doctor`, `migrate`, `export-device`,
 `import-device`, `patch-mcp`, `sync-skills`, `copy-files`). For clients outside the 55
 built-in profiles, compose the 3 generic primitives directly: `sync-skills`,
 `patch-mcp`, and `copy-files` (run `migrate_context.py --help` for full syntax and
@@ -121,10 +121,15 @@ exit codes `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Source version**: `0.13.0` (published tag remains [GitHub Release `v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0),
+- **Source version**: `0.14.0` (published tag remains [GitHub Release `v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0),
   commit `61955bb7f788de7d99537c2cfe86f594da2a9d60` until post-tag pin). Verify the tag, commit SHA, and
   `SHA256SUMS` on GitHub Releases before installing.
-- **What `0.13.0` adds**: 55 built-in declarative profiles (`45 -> 55`: `openclaw`,
+- **What `0.14.0` adds**: Defense-in-depth import-side stripping of non-portable hook,
+  permission, and helper settings keys (`import-device` / `migrate`), read-only zero-leak
+  `doctor` subcommand (`--summary`, `--fail-on-issues` exit `4`), top-level `list-profiles`
+  (`[--search]`), removal of unpinned `npx -y` bridge examples, and live official-link
+  fixes (`0` broken links across 116 docs).
+- **What `0.13.0` added**: 55 built-in declarative profiles (`45 -> 55`: `openclaw`,
   `hermes`, `trae-work`, `jetbrains-ai`, `ona`, `codebuff`, `amazon-q`,
   `firebase-studio`, `ibm-bob`, `letta-code`), 8 CLI subcommands including zero-write,
   zero-context-leak `diff --source <p> --target <p1,p2> [--summary] [--fail-on-drift]`,

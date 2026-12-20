@@ -85,7 +85,7 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same --categories skills,mcp --dry-run
 ```
 
-共提供 8 个 CLI 子命令（`inspect`、`diff`、`migrate`、`export-device`、`import-device`、`patch-mcp`、`sync-skills`、`copy-files`）。对于 55 个内置档案之外的客户端，可直接组合 3 个通用原语：`sync-skills`、`patch-mcp` 与 `copy-files`（运行 `migrate_context.py --help` 查看完整参数及退出码 `0`/`2`/`3`）。
+共提供 10 个 CLI 子命令（`inspect`、`list-profiles`、`diff`、`doctor`、`migrate`、`export-device`、`import-device`、`patch-mcp`、`sync-skills`、`copy-files`）。对于 55 个内置档案之外的客户端，可直接组合 3 个通用原语：`sync-skills`、`patch-mcp` 与 `copy-files`（运行 `migrate_context.py --help` 查看完整参数及退出码 `0`/`2`/`3`/`4`）。
 
 ## 常见问题与安全拦截排查
 
@@ -103,8 +103,9 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **源码版本**：`0.13.0`（当前已发布标签为 [GitHub Release `v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0)，
+- **源码版本**：`0.14.0`（当前已发布标签为 [GitHub Release `v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0)，
   提交 `61955bb7f788de7d99537c2cfe86f594da2a9d60`，待发版后固定）。安装前请核对官方发布标签、提交 SHA 与 `SHA256SUMS`。
+- **`0.14.0` 核心更新**：在 `import-device` / `migrate` 导入侧二次剥离 `hooks`/`permissions`/`bypassPermissions` 等非可移植设置键（纵深防御）、新增只读零泄密 `doctor` 体检子命令（`--summary`、`--fail-on-issues` 退出码 `4`）与顶层 `list-profiles`、清理未锁版本 `npx -y` 示例，并修复 116 篇产品文档全部在线坏链（`0` 坏链）。
 - **`0.13.0` 核心更新**：新增只读零泄密 `diff` 子命令（`--summary`、`--fail-on-drift` 退出码 `3`）、扩展至 **55 个内置档案**（新增 `openclaw`、`hermes`、`trae-work`、`jetbrains-ai`、`ona`、`codebuff`、`amazon-q`、`firebase-studio`、`ibm-bob`、`letta-code`）、为 Claude Code / Cursor / Antigravity / Kiro 增加跨 IDE Hooks 事件映射预览（默认仍不激活），并加入每周外链巡检工作流（`docs-freshness.yml` + `scripts/check_doc_links.py`）。
 - **验收边界**：已通过的跨平台 GitHub CI（Ubuntu、macOS-26、Windows + CodeQL）及本地契约、极端边界、
   金丝雀密钥零泄漏、端到端 CLI 与可复现打包结果，以及待执行的真实原生 GUI/IDE 验收队列
