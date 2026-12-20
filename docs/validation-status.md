@@ -152,3 +152,12 @@ Executed in isolated temporary workspaces with synthetic rules/skills/commands a
   - `skills-repo-v0.14.2-bundle.zip`: `sha256:38010c0f2f23ec24416f68d70b11402725c30774011716d1f9424e2041a0a9ad`
   - `SHA256SUMS`: `sha256:61c47e4e7c3c45e783d973437ff76d49c2e61c1e37fde544e14cdc9e1e195d90`
 - **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
+
+### `0.14.3` Release & Full MCP/`.env` Drift Fingerprinting (`2026-12-20`, PR `#67`, tag `v0.14.3`)
+- **Immutable Release Commit**: `4f879cd372767b84b8773a69d9298ac4b0fbcd83` ([Release `v0.14.3`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.3))
+- **Cross-OS GitHub Actions CI + CodeQL (`PR #67`)**: **ALL GREEN** (`226` deterministic offline tests across Ubuntu, macOS-26, Windows, Python 3.11–3.13 + CodeQL).
+- **Drift Audit Fix**: Expanded `diff` MCP and `.env` fingerprinting to hash `command`, `args`, `url`, `cwd`, per-key SHA-256 `env`/`headers` digests, `disabled`, timeouts, `tool_allow`/`tool_deny`, `knob_only`, `stripped_grants`, and `.env` content digests with zero secret exposure.
+- **Verified Deterministic Release Assets**:
+  - `agent-skills-setup-0.14.3.zip`: `sha256:31b5a72f6080a6d092b128face5b0f0bb10bd6378575afd57981e3c393abed54`
+  - `skills-repo-v0.14.3-bundle.zip`: `sha256:edc41784b09d1294e88b96024286a316471dc69957d78594b4f5f245aba58983`
+  - `SHA256SUMS`: `sha256:ba4e2bfd6f44d86ea0b349dde294e5e395627b1a00c6141fecbe7661a46b2a09`
