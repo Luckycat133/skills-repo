@@ -10,7 +10,7 @@ description: >-
   adapting per-IDE rules, Skills, prompts, agents, hooks, and MCP configs.
 license: MIT
 metadata:
-  version: "0.13.0"
+  version: "0.14.0"
 ---
 
 # Migrate AI Coding Context Safely
@@ -49,8 +49,9 @@ so you can migrate between any of 90+ AI coding tools cleanly without searching 
 
 | Task | Command (`--dry-run` previews without writing; `--redact-secrets` replaces keys with env refs) |
 | --- | --- |
-| **List built-in profiles** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" inspect --list-profiles` |
+| **List built-in profiles** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" list-profiles` (also `inspect --list-profiles`) |
 | **Inspect inventory** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" inspect --workspace . --profiles all --summary` |
+| **Doctor diagnostics (read-only)** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" doctor --workspace . --scope all --summary` |
 | **Diff profiles (read-only)** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" diff --source <src> --target <dst> --workspace . --scope all` |
 | **Migrate declarative profiles** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" migrate --source <src> --target <dst> --workspace . --scope all` |
 | **Export computer** (`--output` optional) | `python3 "<SKILL_DIR>/scripts/migrate_context.py" export-device --profiles all --scope all --workspace . --output ~/context-transfer` |

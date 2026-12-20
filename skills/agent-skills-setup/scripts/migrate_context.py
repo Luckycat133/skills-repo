@@ -68,7 +68,7 @@ _ensure_python_311()
 import tomllib
 
 D = chr(36)  # "$" placeholder prefix to keep template syntax intact
-SCHEMA_VERSION = "0.13.0"
+SCHEMA_VERSION = "0.14.0"
 
 PROFILE_ALIASES: dict[str, str] = {
     "claude": "claude-code", "claude-code": "claude-code", "cursor": "cursor",
@@ -1181,7 +1181,7 @@ def serialize_mcp_for_json_style(srv: NormalizedMcp, target_style: str, redact_s
     if target_style in {"zed", "opencode"} and (srv.tool_allow or srv.tool_deny):
         raise UnrepresentableMcpServer(f"{target_style}: cannot preserve MCP tool allow/deny lists")
     if target_style == "antigravity" and srv.url and srv.transport == "sse":
-        raise UnrepresentableMcpServer("antigravity does not support legacy HTTP+SSE transport; use Streamable HTTP or bridge via 'npx -y mcp-remote <url>'")
+        raise UnrepresentableMcpServer("antigravity does not support legacy HTTP+SSE transport; use Streamable HTTP or bridge via a user-approved, version-pinned local SSE-to-stdio bridge (e.g. mcp-remote@<pinned-version>)")
     if target_style == "zed":
         return _serialize_zed_mcp_entry(srv, url, args, env_out, hdr_out), notes
     if target_style == "opencode":
@@ -1936,6 +1936,13 @@ ANTIGRAVITY_STRIP_USER_SETTINGS = frozenset({
 })
 ANTIGRAVITY_STRIP_CLI_SETTINGS = frozenset({"toolPermission", "agentMode", "enableTerminalSandbox", "allowNonWorkspaceAccess"})
 CODEX_STRIP_SETTINGS_KEYS = frozenset({"approval_policy", "approvals_reviewer", "sandbox_mode", "projects", "notify", "mcp_servers"})
+IMPORT_NON_PORTABLE_SETTINGS_KEYS = frozenset(
+    set(CLAUDE_STRIP_SETTINGS_KEYS)
+    | set(ANTIGRAVITY_STRIP_USER_SETTINGS)
+    | set(ANTIGRAVITY_STRIP_CLI_SETTINGS)
+    | set(CODEX_STRIP_SETTINGS_KEYS)
+    | {"mcpServers"}
+)
 
 
 def claude_project_slug(path: Path) -> str:
@@ -2781,22 +2788,68 @@ def _redact_document_text(text: str) -> str:
     )
 
 
-def _load_claude_settings_payload(raw_bytes: bytes, *, redact_secrets: bool) -> tuple[dict[str, Any] | None, bool]:
+def _strip_import_settings_keys(
+    mapping: dict[str, Any],
+    strip_keys: frozenset[str],
+    *,
+    item_name: str,
+    warnings: list[dict[str, Any]],
+) -> tuple[dict[str, Any], list[str]]:
+    stripped = sorted(k for k in mapping if k in strip_keys)
+    cleaned = {k: v for k, v in mapping.items() if k not in strip_keys}
+    if stripped:
+        warnings.append({
+            "code": "stripped_non_portable_settings_on_import",
+            "item": item_name,
+            "keys": stripped,
+        })
+    return cleaned, stripped
+
+
+def _load_claude_settings_payload(
+    raw_bytes: bytes,
+    *,
+    redact_secrets: bool,
+    item_name: str = "settings.json",
+    warnings: list[dict[str, Any]] | None = None,
+) -> tuple[dict[str, Any] | None, bool, bool]:
     parsed = load_jsonc(raw_bytes.decode("utf-8"))
     if not isinstance(parsed, dict):
-        return None, False
-    if redact_secrets and isinstance(parsed.get("env"), dict):
-        parsed = {**parsed, "env": _scan_and_redact_dict_secrets(parsed["env"], prefix="env", redact=True)[0]}
-    _, sec_found = _scan_and_redact_dict_secrets(parsed.get("env", {}), prefix="env", redact=False)
-    return parsed, bool(sec_found) or _document_has_secrets(parsed)
+        return None, False, False
+    warn_list = warnings if warnings is not None else []
+    cleaned, stripped = _strip_import_settings_keys(
+        parsed,
+        CLAUDE_STRIP_SETTINGS_KEYS | IMPORT_NON_PORTABLE_SETTINGS_KEYS,
+        item_name=item_name,
+        warnings=warn_list,
+    )
+    if not cleaned:
+        return None, False, bool(stripped)
+    if redact_secrets and isinstance(cleaned.get("env"), dict):
+        cleaned = {**cleaned, "env": _scan_and_redact_dict_secrets(cleaned["env"], prefix="env", redact=True)[0]}
+    _, sec_found = _scan_and_redact_dict_secrets(cleaned.get("env", {}), prefix="env", redact=False)
+    return cleaned, bool(sec_found) or _document_has_secrets(cleaned), bool(stripped)
 
 
-def _load_codex_settings_payload(raw_bytes: bytes, *, redact_secrets: bool) -> tuple[dict[str, Any], bool]:
+def _load_codex_settings_payload(
+    raw_bytes: bytes,
+    *,
+    redact_secrets: bool,
+    item_name: str = "config.toml",
+    warnings: list[dict[str, Any]] | None = None,
+) -> tuple[dict[str, Any], bool, bool]:
     parsed = tomllib.loads(raw_bytes.decode("utf-8"))
+    warn_list = warnings if warnings is not None else []
+    cleaned, stripped = _strip_import_settings_keys(
+        parsed,
+        CODEX_STRIP_SETTINGS_KEYS | IMPORT_NON_PORTABLE_SETTINGS_KEYS,
+        item_name=item_name,
+        warnings=warn_list,
+    )
     if redact_secrets:
-        parsed, _ = _scan_and_redact_dict_secrets(parsed, redact=True)
-    _, sec_found = _scan_and_redact_dict_secrets(parsed, redact=False)
-    return parsed, bool(sec_found) or _document_has_secrets(parsed)
+        cleaned, _ = _scan_and_redact_dict_secrets(cleaned, redact=True)
+    _, sec_found = _scan_and_redact_dict_secrets(cleaned, redact=False)
+    return cleaned, bool(sec_found) or _document_has_secrets(cleaned), bool(stripped)
 
 
 def _compare_existing_mcp_server(srv: NormalizedMcp, existing_map: dict[str, NormalizedMcp], dst_path: Path, *, redact_secrets: bool) -> dict[str, Any] | None:
@@ -3202,6 +3255,14 @@ def _apply_plugin_or_settings_item(
         if item.subkind == "antigravity_config_settings":
             if not isinstance(us := _load_json_dict(item.content).get("userSettings"), dict):
                 return act("settings", item.name, "deferred", reason="invalid_antigravity_user_settings")
+            us, stripped = _strip_import_settings_keys(
+                us,
+                ANTIGRAVITY_STRIP_USER_SETTINGS | IMPORT_NON_PORTABLE_SETTINGS_KEYS,
+                item_name=item.name,
+                warnings=ctx.warnings,
+            )
+            if not us and stripped:
+                return act("settings", item.name, "deferred", reason="only_non_portable_settings_stripped")
             if redact_secrets:
                 us, _ = _scan_and_redact_dict_secrets(us, prefix="userSettings", redact=True)
             _, sec_found = _scan_and_redact_dict_secrets(us, prefix="userSettings", redact=False)
@@ -3211,6 +3272,14 @@ def _apply_plugin_or_settings_item(
             dst = eff_home / ".gemini/antigravity-cli" / fname
             inc = load_jsonc(item.content.decode("utf-8"))
             if isinstance(inc, dict) and item.subkind == "antigravity_cli_settings":
+                inc, stripped = _strip_import_settings_keys(
+                    inc,
+                    ANTIGRAVITY_STRIP_CLI_SETTINGS | IMPORT_NON_PORTABLE_SETTINGS_KEYS,
+                    item_name=item.name,
+                    warnings=ctx.warnings,
+                )
+                if not inc and stripped:
+                    return act("settings", item.name, "deferred", reason="only_non_portable_settings_stripped")
                 if redact_secrets:
                     inc, _ = _scan_and_redact_dict_secrets(inc, redact=True)
                 _, sec_found = _scan_and_redact_dict_secrets(inc, redact=False)
@@ -3219,13 +3288,20 @@ def _apply_plugin_or_settings_item(
             data, _, has_sec = _prepare_resource_bytes(item.content, redact_secrets)
             return _write_or_compare_target_bytes("settings", item.name, dst, data, auth_root=eff_home, ctx=ctx, has_secrets=has_sec)
         if item.subkind == "claude_settings":
-            inc, has_sec = _load_claude_settings_payload(item.content, redact_secrets=redact_secrets)
+            inc, has_sec, stripped_any = _load_claude_settings_payload(
+                item.content, redact_secrets=redact_secrets, item_name=item.name, warnings=ctx.warnings,
+            )
             if inc is None:
-                return act("settings", item.name, "deferred", reason="invalid_claude_settings")
+                reason = "only_non_portable_settings_stripped" if stripped_any else "invalid_claude_settings"
+                return act("settings", item.name, "deferred", reason=reason)
             dst = (workspace / ".claude" / item.name) if is_p else ((tpp.user_product_root or (eff_home / ".claude")) / item.name)
             return _merge_json_settings_file(dst, inc, container_key=None, cat="settings", item_id=item.name, has_secrets=has_sec, auth_root=target_root(dst), ctx=ctx)
         if item.subkind == "codex_toml_settings":
-            inc, has_sec = _load_codex_settings_payload(item.content, redact_secrets=redact_secrets)
+            inc, has_sec, _ = _load_codex_settings_payload(
+                item.content, redact_secrets=redact_secrets, item_name=item.name, warnings=ctx.warnings,
+            )
+            if not inc:
+                return act("settings", item.name, "deferred", reason="only_non_portable_settings_stripped")
             dst = tpp.proj_mcp if is_p else tpp.user_mcp
             assert dst is not None
             return _merge_toml_settings_file(dst, inc, cat="settings", item_id=item.name, has_secrets=has_sec, auth_root=target_root(dst), ctx=ctx)
@@ -3489,9 +3565,310 @@ def _subcommand_outcome_payload(
     }, (3 if (args.strict_conflicts and unresolved) else 0)
 
 
+def _list_profiles_payload(subcommand: str, search: str | None = None) -> dict[str, Any]:
+    q = (search or "").strip().lower()
+    profiles = [p for p in CANONICAL_PROFILES if not q or q in p.lower()]
+    aliases = {
+        k: v for k, v in PROFILE_ALIASES.items()
+        if not q or q in k.lower() or q in v.lower()
+    }
+    return {
+        "ok": True,
+        "subcommand": subcommand,
+        "command": subcommand,
+        "schema_version": SCHEMA_VERSION,
+        "version": SCHEMA_VERSION,
+        "profile_count": len(profiles),
+        "profiles": profiles,
+        "canonical_profiles": profiles,
+        "aliases": aliases,
+    }
+
+
+def cmd_list_profiles(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    return _list_profiles_payload("list-profiles", getattr(args, "search", None)), 0
+
+
+def _doctor_rel_path(path: Path, workspace: Path, home: Path) -> str:
+    return logical_path_str(path, workspace, home)
+
+
+def _doctor_has_frontmatter_name_desc(skill_md: Path) -> bool:
+    try:
+        text = skill_md.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    if not text.startswith("---"):
+        return False
+    parts = text.split("---", 2)
+    if len(parts) < 3:
+        return False
+    fm = parts[1]
+    has_name = bool(re.search(r"^name\s*:\s*\S+", fm, re.MULTILINE))
+    has_desc = bool(re.search(r"^description\s*:\s*\S+", fm, re.MULTILINE))
+    return has_name and has_desc
+
+
+def _doctor_scan_broken_symlinks(root: Path, workspace: Path, home: Path, findings: list[dict[str, Any]]) -> None:
+    if not root.exists() and not root.is_symlink():
+        return
+    try:
+        entries = list(root.iterdir())
+    except OSError:
+        return
+    candidates: list[Path] = list(entries[:256])
+    for entry in entries[:64]:
+        if entry.name in EXCLUDED_DIR_NAMES or entry.is_symlink():
+            continue
+        if entry.is_dir():
+            try:
+                candidates.extend(list(entry.iterdir())[:64])
+            except OSError:
+                continue
+    for cand in candidates[:512]:
+        if cand.is_symlink() and not cand.exists():
+            findings.append({
+                "code": "broken_symlink",
+                "severity": "error",
+                "path": _doctor_rel_path(cand, workspace, home),
+                "digest_prefix": sha256_prefix(str(cand)),
+            })
+
+
+def _doctor_check_malformed_config(path: Path, workspace: Path, home: Path, findings: list[dict[str, Any]]) -> None:
+    if not path.is_file():
+        return
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        findings.append({
+            "code": "malformed_config",
+            "severity": "error",
+            "path": _doctor_rel_path(path, workspace, home),
+            "error_type": exc.__class__.__name__,
+        })
+        return
+    name = path.name.lower()
+    try:
+        if name.endswith(".toml"):
+            tomllib.loads(raw)
+        elif name.endswith(".json") or name.endswith(".jsonc"):
+            load_jsonc(raw)
+    except (json.JSONDecodeError, tomllib.TOMLDecodeError, ValueError) as exc:
+        finding: dict[str, Any] = {
+            "code": "malformed_config",
+            "severity": "error",
+            "path": _doctor_rel_path(path, workspace, home),
+            "error_type": exc.__class__.__name__,
+        }
+        if hasattr(exc, "lineno"):
+            finding["line"] = getattr(exc, "lineno")
+        if hasattr(exc, "colno"):
+            finding["col"] = getattr(exc, "colno")
+        findings.append(finding)
+
+
+def _doctor_is_secret_bearing_file(path: Path) -> bool:
+    n = path.name.lower()
+    if n in {".env.example", ".env.sample", ".env.template", ".env.dist"}:
+        return False
+    if n == ".env" or n.startswith(".env."):
+        return True
+    if any(tok in n for tok in ("secret", "credential", "credentials", "token", "auth")):
+        return True
+    return False
+
+
+def cmd_doctor(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    _require_nonempty_csv(args.profiles, code="invalid_profiles", message="Specify one or more profile names or 'all' for --profiles.")
+    ws, home = _resolve_ws_home(args)
+    scope = args.scope
+    raw_p = (args.profiles or "all").strip()
+    target_profiles = list(CANONICAL_PROFILES) if raw_p.lower() == "all" else list(dict.fromkeys(resolve_profile(x) for x in raw_p.split(",") if x.strip()))
+    findings: list[dict[str, Any]] = []
+    seen_keys: set[tuple[str, str]] = set()
+
+    def _add(finding: dict[str, Any]) -> None:
+        key = (finding["code"], finding.get("path", ""))
+        if key not in seen_keys:
+            seen_keys.add(key)
+            findings.append(finding)
+
+    # (a) git_tracked_secret
+    tracked_files: list[Path] = []
+    if (ws / ".git").exists():
+        try:
+            proc = subprocess.run(
+                ["git", "ls-files", "-z"],
+                cwd=str(ws),
+                capture_output=True,
+                text=False,
+                timeout=10,
+                check=False,
+            )
+            if proc.returncode == 0:
+                for raw_p in proc.stdout.split(b"\x00"):
+                    if not raw_p:
+                        continue
+                    rel_s = raw_p.decode("utf-8", errors="surrogateescape")
+                    cand = ws / rel_s
+                    if cand.is_file():
+                        tracked_files.append(cand)
+        except OSError:
+            pass
+    for tf in tracked_files[:512]:
+        is_sec = _doctor_is_secret_bearing_file(tf)
+        if not is_sec and tf.suffix.lower() in (".json", ".jsonc", ".toml", ".yaml", ".yml"):
+            try:
+                txt = tf.read_text(encoding="utf-8", errors="ignore")[:4096]
+                is_sec = bool(SECRET_VALUE_RE.search(txt) or INLINE_SECRET_RE.search(txt))
+            except OSError:
+                is_sec = False
+        if is_sec:
+            try:
+                dig = sha256_bytes(tf.read_bytes())[:8]
+            except OSError:
+                dig = sha256_prefix(str(tf))
+            _add({
+                "code": "git_tracked_secret",
+                "severity": "error",
+                "path": _doctor_rel_path(tf, ws, home),
+                "digest_prefix": dig,
+            })
+
+    # (b) broken_symlink, (c) malformed_config, (d) invalid_skill, (e) permissive_secret_file
+    active_profiles: list[str] = []
+    for prof in target_profiles:
+        pp = get_profile_paths(prof, ws, home)
+        dirs_to_scan: list[Path] = []
+        files_to_check: list[Path] = []
+        skill_dirs: list[Path] = []
+        if scope in ("project", "all"):
+            for d in (pp.proj_skills, pp.proj_rules, pp.proj_cmds, pp.proj_agents, pp.proj_hooks):
+                if d is not None:
+                    dirs_to_scan.append(d)
+            if pp.proj_skills is not None:
+                skill_dirs.append(pp.proj_skills)
+            if pp.proj_mcp is not None:
+                files_to_check.append(pp.proj_mcp)
+            if pp.proj_hooks is not None:
+                files_to_check.append(pp.proj_hooks)
+        if scope in ("user", "all"):
+            for d in (pp.user_skills, pp.user_rules, pp.user_cmds, pp.user_agents, pp.user_hooks):
+                if d is not None:
+                    dirs_to_scan.append(d)
+            if pp.user_skills is not None:
+                skill_dirs.append(pp.user_skills)
+            if pp.user_mcp is not None:
+                files_to_check.append(pp.user_mcp)
+            if pp.user_hooks is not None:
+                files_to_check.append(pp.user_hooks)
+        local_findings: list[dict[str, Any]] = []
+        for d in dirs_to_scan:
+            _doctor_scan_broken_symlinks(d, ws, home, local_findings)
+        for f in files_to_check:
+            _doctor_check_malformed_config(f, ws, home, local_findings)
+        for lf in local_findings:
+            _add(lf)
+        for sdir in skill_dirs:
+            if not sdir.is_dir():
+                continue
+            try:
+                subdirs = sorted(sdir.iterdir())
+            except OSError:
+                continue
+            for sub in subdirs[:128]:
+                if sub.name.startswith(".") or not sub.is_dir():
+                    continue
+                skill_md = sub / "SKILL.md"
+                if not skill_md.is_file() or not _doctor_has_frontmatter_name_desc(skill_md):
+                    _add({
+                        "code": "invalid_skill",
+                        "severity": "warning",
+                        "profile": prof,
+                        "path": _doctor_rel_path(sub, ws, home),
+                    })
+        try:
+            inv = discover_profile(prof, ws, home, scope, set(ALL_CATEGORIES))
+        except (json.JSONDecodeError, tomllib.TOMLDecodeError, UnicodeDecodeError, ValueError, SafetyRefusalError):
+            inv = None
+        if inv is not None:
+            if inv.has_any():
+                active_profiles.append(inv.profile)
+            for ef in inv.env_files:
+                if os.name != "nt" and ef.path.is_file() and _doctor_is_secret_bearing_file(ef.path):
+                    try:
+                        mode = stat.S_IMODE(ef.path.stat().st_mode)
+                    except OSError:
+                        continue
+                    if mode & 0o077:
+                        _add({
+                            "code": "permissive_secret_file",
+                            "severity": "warning",
+                            "profile": inv.profile,
+                            "path": _doctor_rel_path(ef.path, ws, home),
+                            "mode": oct(mode),
+                        })
+        elif any(p.exists() for p in files_to_check):
+            active_profiles.append(prof)
+
+    # Also check workspace root .env* for permissive_secret_file
+    if os.name != "nt" and ws.is_dir():
+        try:
+            ws_entries = sorted(ws.iterdir())
+        except OSError:
+            ws_entries = []
+        for entry in ws_entries[:128]:
+            if entry.is_file() and _doctor_is_secret_bearing_file(entry):
+                try:
+                    mode = stat.S_IMODE(entry.stat().st_mode)
+                except OSError:
+                    continue
+                if mode & 0o077:
+                    _add({
+                        "code": "permissive_secret_file",
+                        "severity": "warning",
+                        "path": _doctor_rel_path(entry, ws, home),
+                        "mode": oct(mode),
+                    })
+
+    # (f) multi_ide_drift_hint
+    unique_active = sorted(dict.fromkeys(active_profiles))
+    if len(unique_active) >= 2:
+        p1, p2 = unique_active[0], unique_active[1]
+        _add({
+            "code": "multi_ide_drift_hint",
+            "severity": "info",
+            "profiles": unique_active,
+            "suggestion": f"diff --source {p1} --target {p2}",
+        })
+
+    counts = {
+        "error": sum(1 for f in findings if f.get("severity") == "error"),
+        "warning": sum(1 for f in findings if f.get("severity") == "warning"),
+        "info": sum(1 for f in findings if f.get("severity") == "info"),
+    }
+    payload = {
+        "ok": True,
+        "subcommand": "doctor",
+        "schema_version": SCHEMA_VERSION,
+        "workspace": str(ws),
+        "home": str(home),
+        "scope": scope,
+        "profiles_checked": len(target_profiles),
+        "active_profiles": unique_active,
+        "healthy": counts["error"] == 0,
+        "counts": counts,
+        "findings": ([] if getattr(args, "summary", False) else findings),
+        "findings_total": len(findings),
+    }
+    code = 4 if (getattr(args, "fail_on_issues", False) and counts["error"] > 0) else 0
+    return payload, code
+
+
 def cmd_inspect(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if getattr(args, "list_profiles", False):
-        return {"ok": True, "command": "inspect", "version": SCHEMA_VERSION, "canonical_profiles": list(CANONICAL_PROFILES), "aliases": PROFILE_ALIASES}, 0
+        return _list_profiles_payload("inspect"), 0
     _require_nonempty_csv(args.profiles, code="invalid_profiles", message="Specify one or more profile names or 'all' for --profiles.")
     _require_nonempty_csv(args.categories, code="invalid_categories", message="Specify one or more category names or 'all' for --categories.")
     ws, home = _resolve_ws_home(args)
@@ -4391,6 +4768,7 @@ EPILOG_COMMON = """Exit codes:
   2  Invalid CLI usage or safety refusal (symlink escape, existing output path,
      unsafe backup path, or Git-tracked secret target refusal).
   3  Unresolved conflicts, agent_handoff, or deferred items when --strict-conflicts is passed.
+  4  Doctor diagnostics detected error-level findings when --fail-on-issues is passed.
 """
 
 
@@ -4438,6 +4816,16 @@ def build_parser() -> argparse.ArgumentParser:
         sp = sub.add_parser(name, help=help_text, epilog=f"Example:\n  {example}\n\n" + EPILOG_COMMON, formatter_class=fmt_cls)
         sp.set_defaults(func=handler)
         return sp
+
+    plp = _sub("list-profiles", "List supported canonical profile IDs and aliases as JSON.", "python3 scripts/migrate_context.py list-profiles --search claude", cmd_list_profiles)
+    plp.add_argument("--search", default=None, help="Optional case-insensitive filter across profile IDs and aliases.")
+
+    pdoc = _sub("doctor", "Read-only, zero-secret-leak diagnostics for workspace and profile context.", "python3 scripts/migrate_context.py doctor --workspace . --scope all --summary", cmd_doctor)
+    _add_workspace_home_args(pdoc)
+    pdoc.add_argument("--profiles", default="all", help="Comma-separated profile names or 'all'.")
+    pdoc.add_argument("--scope", choices=("project", "user", "all"), default="all", help="Scope to diagnose.")
+    pdoc.add_argument("--summary", action="store_true", help="Return counts without full findings list.")
+    pdoc.add_argument("--fail-on-issues", action="store_true", help="Exit with code 4 when error-level findings are detected.")
 
     pi = _sub("inspect", "Bounded discovery of profiles, context objects, secret key fingerprints, and exclusions.", "python3 scripts/migrate_context.py inspect --workspace . --profiles antigravity,claude-code,codex --summary", cmd_inspect)
     _add_workspace_home_args(pi)
