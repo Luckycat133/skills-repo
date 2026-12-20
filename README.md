@@ -57,18 +57,18 @@ directory (for example `.claude/skills/agent-skills-setup`,
 directories `dev/`, `evals/`, `docs/`, and `tests/` stay repository-only.
 
 The example below installs the latest published stable release
-(https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.1). Always
+(https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.2). Always
 verify the full commit SHA against the official GitHub Releases record before copying the Skill:
 
 ```bash
-git clone --depth 1 --branch v0.14.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.14.1 &&
-  test "$(git -C /tmp/skills-repo-v0.14.1 rev-parse HEAD)" = "7a6ffafe41ef778d9f740713c4f34ebf6f3d215f" &&
-  cp -R /tmp/skills-repo-v0.14.1/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.14.1
+git clone --depth 1 --branch v0.14.2 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.14.2 &&
+  test "$(git -C /tmp/skills-repo-v0.14.2 rev-parse HEAD)" = "2fabd9988561dc5d74dd93b017717b323ead34ed" &&
+  cp -R /tmp/skills-repo-v0.14.2/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.14.2
 ```
 
-**Windows / Release-ZIP alternative**: Download `agent-skills-setup-0.14.1.zip` and
-`SHA256SUMS` from [GitHub Release `v0.14.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.1),
+**Windows / Release-ZIP alternative**: Download `agent-skills-setup-0.14.2.zip` and
+`SHA256SUMS` from [GitHub Release `v0.14.2`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.2),
 verify the digest with `Get-FileHash -Algorithm SHA256` (PowerShell) or `sha256sum -c`,
 and extract `agent-skills-setup/` into your client's Skills directory.
 
@@ -121,8 +121,8 @@ exit codes `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Source version**: `0.14.2` (published tag remains [GitHub Release `v0.14.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.1),
-  commit `7a6ffafe41ef778d9f740713c4f34ebf6f3d215f`). Verify the tag, commit SHA, and
+- **Source version**: `0.14.2` (published tag remains [GitHub Release `v0.14.2`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.2),
+  commit `2fabd9988561dc5d74dd93b017717b323ead34ed`). Verify the tag, commit SHA, and
   `SHA256SUMS` on GitHub Releases before installing.
 - **What `0.14.2` adds**: Strict project-vs-user scope isolation on import (blocks crafted project-scoped bundles from writing global Antigravity settings/plugin registries, Claude plugin registries, scripts, sidecars, or user memory), filename allowlists on Claude settings/plugin registries, and import-side secret stripping on Antigravity plugin registries.
 - **What `0.14.1` added**: Optimized `SKILL.md` trigger description (`doctor`/`diff` coverage + negative boundaries, validated via 20-query blind trigger eval & 15/15 behavioral benchmark), strict allowlist on Antigravity `manifests` imports, `--activate-hooks` gate on plugin `hooks.json`, and custom `KEY=...` secret detection + private `0700` enforcement on helper scripts.
