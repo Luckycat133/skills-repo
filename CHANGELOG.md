@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.14.0] — 2026-12-20
+
+- **Defense-in-depth import settings stripping**: Re-enforced `CLAUDE_STRIP_SETTINGS_KEYS`, `ANTIGRAVITY_STRIP_USER_SETTINGS`, `ANTIGRAVITY_STRIP_CLI_SETTINGS`, and `CODEX_STRIP_SETTINGS_KEYS` during `import-device` / `migrate` apply paths so hand-edited or untrusted bundles cannot smuggle lifecycle `hooks`, `permissions`, `bypassPermissions`, `apiKeyHelper`, `autoExecutionPolicy`, `toolPermission`, `approval_policy`, `sandbox_mode`, `notify`, or `mcp_servers` into target settings (emitting structured warnings and deferring when no portable keys remain).
+- **Read-only zero-leak `doctor` & top-level `list-profiles` subcommands**: Added `migrate_context.py doctor` (`--summary`, `--fail-on-issues` exit `4`) to audit Git-tracked secrets, broken symlinks, malformed JSON/JSONC/TOML configs, invalid `SKILL.md` directories, permissive POSIX secret file modes, and multi-IDE drift hints without writing files or exposing secret values; added top-level `list-profiles [--search QUERY]` alongside `inspect --list-profiles`.
+- **ClawScan install-mechanism & live official-link fixes**: Replaced unpinned `npx -y` bridge/installer wording in `migrate_context.py`, `references/products/antigravity/mcp.md`, and `references/products/mmx-cli.md` with explicit version-pinned / user-confirmation guidance; hardened `scripts/check_doc_links.py` (skip fenced code blocks and placeholder hosts, fall back to `GET` on `HEAD` `400`/`404`, classify WAF HTTP `567` as `blocked_bot_shield`) and fixed all broken/SSL-mismatched official source links across 7 product references.
+
 ## [0.13.0] — 2026-12-20
 
 - **Migration drift preview (`diff`)**: Added the `diff` subcommand (`--summary`, `--fail-on-drift`, zero-context-leak) to preview configuration drift across profiles without exposing secret values.

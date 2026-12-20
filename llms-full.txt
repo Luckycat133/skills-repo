@@ -4,7 +4,7 @@
 
 - **Repository**: https://github.com/Luckycat133/skills-repo
 - **Author**: Luckycat133
-- **Source version**: 0.13.0 (published tag [`v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0), immutable commit `61955bb7f788de7d99537c2cfe86f594da2a9d60`; native client runtime matrix `not-run`)
+- **Source version**: 0.14.0 (published tag [`v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0), immutable commit `61955bb7f788de7d99537c2cfe86f594da2a9d60`; native client runtime matrix `not-run`)
 - **License**: MIT
 - **Runtime Requirement**: Python 3.11+ standard library only (zero external packages; PEP 723 metadata)
 
@@ -29,6 +29,8 @@ All operations run via `python3 "<SKILL_DIR>/scripts/migrate_context.py" <subcom
 | --- | --- | --- |
 | `inspect` | Bounded discovery of profiles, objects, secret fingerprints, exclusions | `--list-profiles`, `--workspace`, `--profiles`, `--summary` |
 | `diff` | Zero-write, zero-context-leak multi-IDE drift checks | `--source`, `--target`, `--workspace`, `--summary`, `--fail-on-drift` |
+| `doctor` | Zero-write, zero-context-leak security & config health audit | `--workspace`, `--home`, `--profiles`, `--scope`, `--summary`, `--fail-on-issues` |
+| `list-profiles` | List all 55 built-in profiles & aliases without scanning | `--search` |
 | `migrate` | Migrate context & out-of-band secrets between built-in profiles | `--source`, `--target`, `--scope`, `--dry-run`, `--redact-secrets`, `--activate-hooks`, `--backup-dir`, `--strict-conflicts` |
 | `export-device` | Export private plain-folder bundle + SHA-256 manifest + redacted `MIGRATION.md` | `--profiles`, `--scope`, `--output`, `--redact-secrets`, `--dry-run` |
 | `import-device` | Verify SHA-256 checksums and restore or cross-migrate a transfer bundle | `--input`, `--target same\|<profiles>`, `--profiles`, `--categories`, `--activate-hooks`, `--backup-dir`, `--dry-run` |

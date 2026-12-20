@@ -97,6 +97,28 @@ class DocLinksCheckerTests(unittest.TestCase):
             self.assertIn("gone.example", md)
             self.assertIn("Broken (404/410/5xx): **1**", md)
 
+    def test_skips_fenced_code_blocks_placeholders_and_classifies_waf_567(self) -> None:
+        mod = _load_checker()
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            pdir = tdir / "products"
+            pdir.mkdir()
+            (pdir / "sample.md").write_text(
+                "```json\n{\"url\": \"https://mcp.example.com/mcp\", \"alt\": \"https://ignored.test/x\"}\n```\n"
+                "Inline placeholder: https://api.example.com/v1 and https://mcp.mycompany.com/mcp\n"
+                "Official sources: [1](https://waf.example/doc)\n",
+                encoding="utf-8",
+            )
+
+            def fake_req(url: str, method: str, timeout: float):
+                return 567, "WAF Challenge"
+
+            with mock.patch.object(mod, "_http_request", side_effect=fake_req):
+                report = mod.check_links(tdir, pdir, live=True)
+            self.assertEqual(report["total_links"], 1)
+            self.assertEqual(report["counts"]["blocked_bot_shield"], 1)
+            self.assertEqual(report["counts"]["broken"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

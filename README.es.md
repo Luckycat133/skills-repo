@@ -97,7 +97,7 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same --categories skills,mcp --dry-run
 ```
 
-Hay 8 subcomandos CLI (`inspect`, `diff`, `migrate`, `export-device`, `import-device`,
+Hay 10 subcomandos CLI (`inspect`, `list-profiles`, `diff`, `doctor`, `migrate`, `export-device`, `import-device`,
 `patch-mcp`, `sync-skills`, `copy-files`). Para clientes fuera de los 55 perfiles
 integrados, combina las 3 primitivas genéricas: `sync-skills`, `patch-mcp` y
 `copy-files` (ejecuta `migrate_context.py --help` para ver todas las opciones y los
@@ -119,9 +119,10 @@ códigos de salida `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Versión de origen**: `0.13.0` (la etiqueta publicada sigue siendo [GitHub Release `v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0),
+- **Versión de origen**: `0.14.0` (la etiqueta publicada sigue siendo [GitHub Release `v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0),
   commit `61955bb7f788de7d99537c2cfe86f594da2a9d60` hasta el fijado posterior a la etiqueta). Comprueba la etiqueta, el SHA de
   commit y `SHA256SUMS` en GitHub Releases antes de instalar.
+- **Novedades de `0.14.0`**: Defensa en profundidad al importar (elimina claves no portables de `hooks`/`permissions`/`bypassPermissions` durante `import-device` / `migrate`), nuevo subcomando `doctor` de solo lectura y cero fugas (`--summary`, `--fail-on-issues` con salida `4`), `list-profiles` de primer nivel, eliminación de ejemplos `npx -y` sin versión fijada y reparación de todos los enlaces oficiales rotos (`0` rotos en 116 documentos).
 - **Novedades de `0.13.0`**: Nuevo subcomando `diff` de solo lectura y cero fugas (`--summary`, `--fail-on-drift` con salida `3`), **55 perfiles integrados** (`+openclaw`, `hermes`, `trae-work`, `jetbrains-ai`, `ona`, `codebuff`, `amazon-q`, `firebase-studio`, `ibm-bob`, `letta-code`), vista previa de mapeo de eventos Hooks entre Claude Code / Cursor / Antigravity / Kiro (inactivo por defecto) y comprobación semanal de enlaces oficiales (`docs-freshness.yml` + `scripts/check_doc_links.py`).
 - **Límite de evidencia**: Consulta [docs/validation-status.md](docs/validation-status.md)
   para distinguir el CI multiplataforma verificado (Ubuntu, macOS-26, Windows + CodeQL) y
