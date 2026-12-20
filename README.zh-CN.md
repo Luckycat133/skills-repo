@@ -44,18 +44,18 @@
 `.agents/skills/agent-skills-setup`）。仓库中的 `dev/`、`evals/`、`docs/` 与 `tests/`
 仅用于维护，不面向终端用户分发。
 
-以下示例安装最新已发布的稳定版本（[**`v0.14.1`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.1)）。
+以下示例安装最新已发布的稳定版本（[**`v0.14.2`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.2)）。
 复制前请务必核对官方 GitHub Releases 记录中的完整提交 SHA：
 
 ```bash
-git clone --depth 1 --branch v0.14.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.14.1 &&
-  test "$(git -C /tmp/skills-repo-v0.14.1 rev-parse HEAD)" = "7a6ffafe41ef778d9f740713c4f34ebf6f3d215f" &&
-  cp -R /tmp/skills-repo-v0.14.1/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.14.1
+git clone --depth 1 --branch v0.14.2 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.14.2 &&
+  test "$(git -C /tmp/skills-repo-v0.14.2 rev-parse HEAD)" = "2fabd9988561dc5d74dd93b017717b323ead34ed" &&
+  cp -R /tmp/skills-repo-v0.14.2/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.14.2
 ```
 
-**Windows / Release ZIP 方式**：从 [GitHub Release `v0.14.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.1)
-下载 `agent-skills-setup-0.14.1.zip` 与 `SHA256SUMS`，用 PowerShell `Get-FileHash -Algorithm SHA256`
+**Windows / Release ZIP 方式**：从 [GitHub Release `v0.14.2`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.2)
+下载 `agent-skills-setup-0.14.2.zip` 与 `SHA256SUMS`，用 PowerShell `Get-FileHash -Algorithm SHA256`
 或 `sha256sum -c` 校验摘要后，将 `agent-skills-setup/` 解压到对应客户端的 Skills 目录。
 
 按实际工具将 `.agents/skills/agent-skills-setup` 替换为对应目录（如 `~/.claude/skills/agent-skills-setup`
@@ -103,8 +103,8 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **源码版本**：`0.14.2`（当前已发布标签为 [GitHub Release `v0.14.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.1)，
-  提交 `7a6ffafe41ef778d9f740713c4f34ebf6f3d215f`）。安装前请核对官方发布标签、提交 SHA 与 `SHA256SUMS`。
+- **源码版本**：`0.14.2`（当前已发布标签为 [GitHub Release `v0.14.2`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.2)，
+  提交 `2fabd9988561dc5d74dd93b017717b323ead34ed`）。安装前请核对官方发布标签、提交 SHA 与 `SHA256SUMS`。
 - **`0.14.2` 核心更新**：收紧导入侧项目/用户作用域隔离（阻止伪造为 `project` 作用域的导入包越权写入全局 Antigravity 设置/插件注册表、Claude 插件注册表、脚本、sidecars 或用户记忆），为 Claude 设置与插件注册表增加文件名白名单，并在 Antigravity 插件注册表导入侧二次剥离敏感键。
 - **`0.14.1` 核心更新**：基于 `skill-creator` 评测与 20 题盲测优化 `SKILL.md` 触发描述（覆盖 `doctor`/`diff` 与负向边界）、收紧 Antigravity `manifests` 4 文件白名单、为插件内 `hooks.json` 补齐 `--activate-hooks` 门禁，并增强辅助脚本中自定义 `KEY=...` 明文密钥识别与 `0700` 私有权限保护。
 - **`0.14.0` 核心更新**：在 `import-device` / `migrate` 导入侧二次剥离 `hooks`/`permissions`/`bypassPermissions` 等非可移植设置键（纵深防御）、新增只读零泄密 `doctor` 体检子命令（`--summary`、`--fail-on-issues` 退出码 `4`）与顶层 `list-profiles`、清理未锁版本 `npx -y` 示例，并修复 116 篇产品文档全部在线坏链（`0` 坏链）。

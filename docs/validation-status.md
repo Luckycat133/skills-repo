@@ -141,3 +141,14 @@ Executed in isolated temporary workspaces with synthetic rules/skills/commands a
   - `agent-skills-setup-0.14.1.zip`: `sha256:4527b53413d01a3c742cc714a48827081e3a9b53565d65c27d2f819bac27a6e0`
   - `skills-repo-v0.14.1-bundle.zip`: `sha256:a4213382a9475888dd7e6602bbfa312a8ac05f3054752de45ddcfab08a955b30`
   - `SHA256SUMS`: `sha256:2b9ac403772d30ac02d59e46b9428a62e0a46275231df30f5750880f20c1e826`
+- **Multi-Platform Status**: ClawHub `0.14.1` completed moderation with verdict **`CLEAN`** (`Latest`, `3,860+` downloads; `migrate_context.py` at `0` SkillSpector findings).
+
+### `0.14.2` Release & Scope-Isolation Hardening (`2026-12-20`, PR `#65`, tag `v0.14.2`)
+- **Immutable Release Commit**: `2fabd9988561dc5d74dd93b017717b323ead34ed` ([Release `v0.14.2`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.2))
+- **Cross-OS GitHub Actions CI + CodeQL (`PR #65`)**: **ALL GREEN** (`223` deterministic offline tests across Ubuntu, macOS-26, Windows, Python 3.11–3.13 + CodeQL).
+- **Security Hardening**: Refuses tampered project-scoped bundles attempting to write global Antigravity settings/plugin registries, Claude plugin registries, scripts, sidecars, or user memory (`user_scope_entry_marked_project`), enforces Claude settings/plugin-registry filename allowlists, and re-strips sensitive keys on Antigravity plugin registry import.
+- **Verified Deterministic Release Assets**:
+  - `agent-skills-setup-0.14.2.zip`: `sha256:fc6bacb231b3c258259fa29d35a82b5e1e81dbaf2dda04c46390b303e1908931`
+  - `skills-repo-v0.14.2-bundle.zip`: `sha256:38010c0f2f23ec24416f68d70b11402725c30774011716d1f9424e2041a0a9ad`
+  - `SHA256SUMS`: `sha256:61c47e4e7c3c45e783d973437ff76d49c2e61c1e37fde544e14cdc9e1e195d90`
+- **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
