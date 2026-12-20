@@ -278,6 +278,40 @@ def atomic_write_bytes(
         tmp.unlink(missing_ok=True)
 
 _GIT_WORKTREE_ROOT_CACHE: dict[Path, Path] = {}
+_GIT_STATUS_CACHE: dict[tuple[Path, str, tuple[tuple[str, int, int], ...]], str] = {}
+_GIT_STATUS_CACHE_MAX = 4096
+
+
+def _git_state_fingerprint(root: Path) -> tuple[tuple[str, int, int], ...]:
+    """Cheap mtime/size fingerprint for git index and ignore files to invalidate cached statuses."""
+    entries: list[tuple[str, int, int]] = []
+    git_dir = root / ".git"
+    if git_dir.is_file():
+        with contextlib.suppress(OSError):
+            raw = git_dir.read_text(encoding="utf-8").strip()
+            if raw.startswith("gitdir:"):
+                resolved_git_dir = (root / raw.removeprefix("gitdir:").strip()).resolve(strict=False)
+                git_dir = resolved_git_dir
+    candidates = (
+        git_dir / "index",
+        git_dir / "HEAD",
+        git_dir / "info" / "exclude",
+        root / ".gitignore",
+    )
+    for cand in candidates:
+        try:
+            st = cand.stat()
+        except OSError:
+            entries.append((str(cand), 0, 0))
+        else:
+            entries.append((str(cand), st.st_mtime_ns, st.st_size))
+    return tuple(entries)
+
+
+def _record_git_status_cache(key: tuple[Path, str, tuple[tuple[str, int, int], ...]], status: str) -> None:
+    if len(_GIT_STATUS_CACHE) >= _GIT_STATUS_CACHE_MAX:
+        _GIT_STATUS_CACHE.clear()
+    _GIT_STATUS_CACHE[key] = status
 
 
 def _find_git_worktree_root(probe: Path) -> Path | None:
@@ -319,22 +353,104 @@ def _find_git_worktree_root(probe: Path) -> Path | None:
     return root
 
 
-def git_path_status(target: Path) -> str:
+def _resolve_git_target(target: Path) -> tuple[Path, Path | None, str | None]:
     resolved_target = target.resolve(strict=False)
     probe = resolved_target.parent
     while not probe.exists() and probe.parent != probe:
         probe = probe.parent
     root = _find_git_worktree_root(probe)
     if root is None:
-        return "not-git"
+        return resolved_target, None, None
     try:
         rel = resolved_target.relative_to(root).as_posix()
     except ValueError:
         rel = resolved_target.relative_to(probe).as_posix()
+    return resolved_target, root, rel
+
+
+def git_path_status_batch(targets: list[Path] | tuple[Path, ...]) -> dict[Path, str]:
+    """Batch git tracked/ignored status probes per worktree root with fingerprint memoization."""
+    results: dict[Path, str] = {}
+    grouped: dict[tuple[Path, tuple[tuple[str, int, int], ...]], list[tuple[Path, str]]] = {}
+
+    for target in targets:
+        resolved_target, root, rel = _resolve_git_target(target)
+        if root is None or rel is None:
+            results[target] = "not-git"
+            continue
+        fp = _git_state_fingerprint(root)
+        cache_key = (root, rel, fp)
+        cached = _GIT_STATUS_CACHE.get(cache_key)
+        if cached is not None:
+            results[target] = cached
+            continue
+        grouped.setdefault((root, fp), []).append((target, rel))
+
+    for (root, fp), items in grouped.items():
+        rels = list({rel for _, rel in items})
+        tracked_rels: set[str] = set()
+        try:
+            ls_res = subprocess.run(
+                ["git", "-C", str(root), "ls-files", "-z", "--", *rels],
+                capture_output=True,
+                check=False,
+                timeout=5,
+            )
+            if ls_res.returncode == 0 and ls_res.stdout:
+                tracked_rels = {
+                    entry.decode("utf-8", errors="surrogateescape")
+                    for entry in ls_res.stdout.split(b"\x00")
+                    if entry
+                }
+        except (OSError, subprocess.SubprocessError):
+            tracked_rels = set()
+
+        remaining_rels = [r for r in rels if r not in tracked_rels]
+        ignored_rels: set[str] = set()
+        if remaining_rels:
+            try:
+                ig_res = subprocess.run(
+                    ["git", "-C", str(root), "check-ignore", "-z", "--stdin"],
+                    input="\0".join(remaining_rels) + "\0",
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=5,
+                )
+                if ig_res.returncode in (0, 1) and ig_res.stdout:
+                    ignored_rels = {entry for entry in ig_res.stdout.split("\0") if entry}
+            except (OSError, subprocess.SubprocessError):
+                ignored_rels = set()
+
+        for target, rel in items:
+            if rel in tracked_rels:
+                status = "tracked"
+            elif rel in ignored_rels:
+                status = "ignored"
+            else:
+                status = "untracked-unignored"
+            _record_git_status_cache((root, rel, fp), status)
+            results[target] = status
+
+    return results
+
+
+def git_path_status(target: Path) -> str:
+    resolved_target, root, rel = _resolve_git_target(target)
+    if root is None or rel is None:
+        return "not-git"
+    fp = _git_state_fingerprint(root)
+    cache_key = (root, rel, fp)
+    cached = _GIT_STATUS_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
     if subprocess.run(["git", "-C", str(root), "ls-files", "--error-unmatch", "--", rel], capture_output=True, text=True, check=False, timeout=5).returncode == 0:
-        return "tracked"
-    ig = subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "--", rel], capture_output=True, text=True, check=False, timeout=5)
-    return "ignored" if ig.returncode == 0 else "untracked-unignored"
+        status = "tracked"
+    else:
+        ig = subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "--", rel], capture_output=True, text=True, check=False, timeout=5)
+        status = "ignored" if ig.returncode == 0 else "untracked-unignored"
+    _record_git_status_cache(cache_key, status)
+    return status
 
 
 class BackupManager:

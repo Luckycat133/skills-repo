@@ -59,8 +59,44 @@ class MigrateContextDecompositionTests(unittest.TestCase):
         spec.loader.exec_module(pkg)
         self.assertEqual(
             pkg.SIBLING_SCRIPT_REL_PATHS,
-            frozenset({"scripts/mc_fs_safety.py", "scripts/mc_parsers.py", "scripts/mc_discovery.py"}),
+            frozenset({
+                "scripts/mc_fs_safety.py",
+                "scripts/mc_parsers.py",
+                "scripts/mc_discovery.py",
+                "scripts/mc_writers.py",
+            }),
         )
+
+    def test_monkeypatch_propagation_and_reexports(self) -> None:
+        mc = _load("migrate_context")
+        fs_mod = sys.modules.get("mc_fs_safety") or _load("mc_fs_safety")
+        parsers_mod = sys.modules.get("mc_parsers") or _load("mc_parsers")
+        disc_mod = sys.modules.get("mc_discovery") or _load("mc_discovery")
+
+        self.assertIs(mc.SafetyRefusalError, fs_mod.SafetyRefusalError)
+        self.assertIs(mc.normalize_mcp_entry, parsers_mod.normalize_mcp_entry)
+        self.assertIs(mc.ProfilePaths, disc_mod.ProfilePaths)
+
+        original_validate = mc.validate_contained
+        calls = []
+
+        def wrapped_validate(*args, **kwargs):
+            calls.append((args, kwargs))
+            return original_validate(*args, **kwargs)
+
+        mc.validate_contained = wrapped_validate
+        try:
+            self.assertIs(mc.validate_contained, wrapped_validate)
+            with self.assertRaises(mc.SafetyRefusalError):
+                mc.validate_contained(Path("/tmp/outside"), Path("/tmp/inside"))
+            self.assertEqual(len(calls), 1)
+        finally:
+            mc.validate_contained = original_validate
+
+        writers_path = SCRIPTS_DIR / "mc_writers.py"
+        if writers_path.is_file():
+            writers_mod = _load("mc_writers")
+            self.assertTrue(hasattr(writers_mod, "write_managed_file"))
 
 
 if __name__ == "__main__":
