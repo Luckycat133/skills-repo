@@ -121,10 +121,11 @@ exit codes `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Source version**: `0.14.2` (published tag remains [GitHub Release `v0.14.2`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.2),
+- **Source version**: `0.14.3` (published tag remains [GitHub Release `v0.14.2`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.2),
   commit `2fabd9988561dc5d74dd93b017717b323ead34ed`). Verify the tag, commit SHA, and
   `SHA256SUMS` on GitHub Releases before installing.
-- **What `0.14.2` adds**: Strict project-vs-user scope isolation on import (blocks crafted project-scoped bundles from writing global Antigravity settings/plugin registries, Claude plugin registries, scripts, sidecars, or user memory), filename allowlists on Claude settings/plugin registries, and import-side secret stripping on Antigravity plugin registries.
+- **What `0.14.3` adds**: Full zero-leak MCP & `.env` drift fingerprinting in `diff` (hashes `command`, `args`, `url`, `cwd`, per-key `env`/`headers` digests, `disabled`, timeouts, `tool_allow`/`tool_deny`, and `.env` content digests so endpoint, command, or tool-restriction changes are never missed).
+- **What `0.14.2` added**: Strict project-vs-user scope isolation on import (blocks crafted project-scoped bundles from writing global Antigravity settings/plugin registries, Claude plugin registries, scripts, sidecars, or user memory), filename allowlists on Claude settings/plugin registries, and import-side secret stripping on Antigravity plugin registries.
 - **What `0.14.1` added**: Optimized `SKILL.md` trigger description (`doctor`/`diff` coverage + negative boundaries, validated via 20-query blind trigger eval & 15/15 behavioral benchmark), strict allowlist on Antigravity `manifests` imports, `--activate-hooks` gate on plugin `hooks.json`, and custom `KEY=...` secret detection + private `0700` enforcement on helper scripts.
 - **What `0.14.0` adds**: Defense-in-depth import-side stripping of non-portable hook,
   permission, and helper settings keys (`import-device` / `migrate`), read-only zero-leak

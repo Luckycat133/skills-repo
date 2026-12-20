@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.14.3] — 2026-12-20
+
+- **Complete zero-leak MCP & `.env` drift fingerprinting in `diff` (`ClawScan 0.14.2` follow-up)**: Expanded `_inventory_comparable_entries` so `diff` hashes all security- and behavior-relevant MCP fields (`transport`, `command`, `args`, `url`, `cwd`, per-key SHA-256 `env`/`headers` digests, `disabled`, timeouts, `tool_allow`/`tool_deny`, `knob_only`, `stripped_grants`, and secret metadata) plus `.env` content digests without ever printing raw secret values, ensuring changed commands, endpoints, tool restrictions, or rotated credentials always register as `diverged`.
+
 ## [0.14.2] — 2026-12-20
 
 - **Strict project-vs-user scope isolation on import (`ClawScan` follow-up hardening)**: Refused tampered bundle manifests that label user-only artifacts (`antigravity_plugins_registry`, `antigravity_config_settings`, `antigravity_cli_settings`, `antigravity_cli_keybindings`, `claude_plugin_registry`, `scripts`, `sidecars`, and non-project `memory`) under `project` scope (`user_scope_entry_marked_project`), added matching defense-in-depth guards in `apply_doc_item_to_target` / `_apply_plugin_or_settings_item`, routed all Antigravity global settings/registry writes through `target_root(dst)`, re-stripped sensitive keys on `antigravity_plugins_registry` import, and enforced filename allowlists for `claude_plugin_registry` (`installed_plugins.json`, `known_marketplaces.json`) and `claude_settings` (`settings.json`, `settings.local.json`).
