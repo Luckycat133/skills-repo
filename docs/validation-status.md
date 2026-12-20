@@ -132,3 +132,12 @@ Executed in isolated temporary workspaces with synthetic rules/skills/commands a
   - `SHA256SUMS`: `sha256:94cfff9b8242863be8d19165ad5d3c13c07be182a236c78068766e35b2ba0ccc`
 - **Multi-Platform Status**: GitHub Release `v0.14.0` (`Latest`), GitHub Discussion `https://github.com/Luckycat133/skills-repo/discussions/61`, ClawHub `0.14.0` submitted (`https://clawhub.ai/Luckycat133/agent-skills-setup`).
 - **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
+
+### `0.14.1` Release & `skill-creator` Behavioral Benchmark (`2026-12-20`, PR `#63`, tag `v0.14.1`)
+- **Immutable Release Commit**: `7a6ffafe41ef778d9f740713c4f34ebf6f3d215f` ([Release `v0.14.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.1))
+- **Cross-OS GitHub Actions CI + CodeQL (`PR #63`)**: **13/13 GREEN** (`219` offline tests across Ubuntu, macOS-26, Windows, Python 3.11–3.13 + CodeQL).
+- **`skill-creator` Isolated Subagent Behavioral Eval (Iteration 1, 3 scenarios × 15 assertions)**: **`with_skill` 100.0% ± 0% (`15/15`, 0 LLM secret leaks)** vs **`without_skill` 87.8% ± 11% (`13/15`, leaked raw `.env` secret into LLM transcript in Eval 1)**; 20-query blind trigger eval **20/20** precision/recall.
+- **Verified Deterministic Release Assets**:
+  - `agent-skills-setup-0.14.1.zip`: `sha256:4527b53413d01a3c742cc714a48827081e3a9b53565d65c27d2f819bac27a6e0`
+  - `skills-repo-v0.14.1-bundle.zip`: `sha256:a4213382a9475888dd7e6602bbfa312a8ac05f3054752de45ddcfab08a955b30`
+  - `SHA256SUMS`: `sha256:2b9ac403772d30ac02d59e46b9428a62e0a46275231df30f5750880f20c1e826`
