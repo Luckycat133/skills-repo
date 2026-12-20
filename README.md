@@ -121,10 +121,11 @@ exit codes `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Source version**: `0.14.1` (published tag remains [GitHub Release `v0.14.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.1),
+- **Source version**: `0.14.2` (published tag remains [GitHub Release `v0.14.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.1),
   commit `7a6ffafe41ef778d9f740713c4f34ebf6f3d215f`). Verify the tag, commit SHA, and
   `SHA256SUMS` on GitHub Releases before installing.
-- **What `0.14.1` adds**: Optimized `SKILL.md` trigger description (`doctor`/`diff` coverage + negative boundaries, validated via 20-query blind trigger eval & 15/15 behavioral benchmark), strict allowlist on Antigravity `manifests` imports, `--activate-hooks` gate on plugin `hooks.json`, and custom `KEY=...` secret detection + private `0700` enforcement on helper scripts.
+- **What `0.14.2` adds**: Strict project-vs-user scope isolation on import (blocks crafted project-scoped bundles from writing global Antigravity settings/plugin registries, Claude plugin registries, scripts, sidecars, or user memory), filename allowlists on Claude settings/plugin registries, and import-side secret stripping on Antigravity plugin registries.
+- **What `0.14.1` added**: Optimized `SKILL.md` trigger description (`doctor`/`diff` coverage + negative boundaries, validated via 20-query blind trigger eval & 15/15 behavioral benchmark), strict allowlist on Antigravity `manifests` imports, `--activate-hooks` gate on plugin `hooks.json`, and custom `KEY=...` secret detection + private `0700` enforcement on helper scripts.
 - **What `0.14.0` adds**: Defense-in-depth import-side stripping of non-portable hook,
   permission, and helper settings keys (`import-device` / `migrate`), read-only zero-leak
   `doctor` subcommand (`--summary`, `--fail-on-issues` exit `4`), top-level `list-profiles`

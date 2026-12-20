@@ -14,7 +14,7 @@ description: >-
   scratch).
 license: MIT
 metadata:
-  version: "0.14.1"
+  version: "0.14.2"
 ---
 
 # Migrate AI Coding Context Safely

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.14.2] — 2026-12-20
+
+- **Strict project-vs-user scope isolation on import (`ClawScan` follow-up hardening)**: Refused tampered bundle manifests that label user-only artifacts (`antigravity_plugins_registry`, `antigravity_config_settings`, `antigravity_cli_settings`, `antigravity_cli_keybindings`, `claude_plugin_registry`, `scripts`, `sidecars`, and non-project `memory`) under `project` scope (`user_scope_entry_marked_project`), added matching defense-in-depth guards in `apply_doc_item_to_target` / `_apply_plugin_or_settings_item`, routed all Antigravity global settings/registry writes through `target_root(dst)`, re-stripped sensitive keys on `antigravity_plugins_registry` import, and enforced filename allowlists for `claude_plugin_registry` (`installed_plugins.json`, `known_marketplaces.json`) and `claude_settings` (`settings.json`, `settings.local.json`).
+
 ## [0.14.1] — 2026-12-20
 
 - **Skill trigger description & workflow optimization (`skill-creator` Iteration 1 + 20-query blind eval)**: Expanded `SKILL.md` frontmatter `description` to explicitly cover `doctor` audits, `diff` drift checks, and negative boundaries (20/20 precision & recall on blind trigger eval; 15/15 = 100% pass rate vs 87.8% baseline with 0 LLM secret leaks), and documented running `python3 -B` and running `doctor` first on broken workspaces.

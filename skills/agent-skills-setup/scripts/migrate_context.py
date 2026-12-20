@@ -68,7 +68,7 @@ _ensure_python_311()
 import tomllib
 
 D = chr(36)  # "$" placeholder prefix to keep template syntax intact
-SCHEMA_VERSION = "0.14.1"
+SCHEMA_VERSION = "0.14.2"
 
 PROFILE_ALIASES: dict[str, str] = {
     "claude": "claude-code", "claude-code": "claude-code", "cursor": "cursor",
@@ -2763,6 +2763,16 @@ SCRIPT_SECRET_ASSIGN_RE = re.compile(
     r"(?im)^([ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*[\"\x27]?)([^\"\x27\s#;]+)"
 )
 ANTIGRAVITY_MANIFEST_NAMES = frozenset({"skills.json", "rules.json", "agents.json", "plugins.json"})
+CLAUDE_PLUGIN_REGISTRY_NAMES = frozenset({"installed_plugins.json", "known_marketplaces.json"})
+CLAUDE_SETTINGS_NAMES = frozenset({"settings.json", "settings.local.json"})
+USER_ONLY_DOC_SUBKINDS = frozenset({
+    "antigravity_plugins_registry",
+    "antigravity_config_settings",
+    "antigravity_cli_settings",
+    "antigravity_cli_keybindings",
+    "claude_plugin_registry",
+})
+USER_ONLY_DOC_CATEGORIES = frozenset({"scripts", "sidecars"})
 
 
 def _document_text_has_secrets(text: str) -> bool:
@@ -3255,6 +3265,8 @@ def _apply_plugin_or_settings_item(
     item: DiscoveredDocItem, name: str, tpp: ProfilePaths, *, is_p: bool, workspace: Path, eff_home: Path,
     target_root: Callable[[Path], Path], redact_secrets: bool, activate_hooks: bool, ctx: _WriteCtx,
 ) -> dict[str, Any] | None:
+    if item.subkind in USER_ONLY_DOC_SUBKINDS and is_p:
+        return act(item.category, item.name, "deferred", reason="user_scope_item_disallowed_in_project_scope")
     if item.category == "plugins":
         if tpp.profile != item.source_profile:
             return act("plugins", item.name, "deferred", reason=f"cross_profile_plugin_requires_manual_or_unpack ({item.source_profile} -> {tpp.profile})")
@@ -3275,8 +3287,12 @@ def _apply_plugin_or_settings_item(
         if item.subkind == "antigravity_plugins_registry":
             if not isinstance(pmap := _load_json_dict(item.content).get("plugins"), dict):
                 return act("plugins", item.name, "deferred", reason="invalid_antigravity_plugins_registry")
-            return _merge_json_settings_file(eff_home / ".gemini/config/config.json", pmap, container_key="plugins", cat="plugins", item_id=item.name, has_secrets=False, auth_root=eff_home, ctx=ctx)
+            pmap = _strip_secret_keys_from_dict(pmap)
+            dst = eff_home / ".gemini/config/config.json"
+            return _merge_json_settings_file(dst, pmap, container_key="plugins", cat="plugins", item_id=item.name, has_secrets=False, auth_root=target_root(dst), ctx=ctx)
         if item.subkind == "claude_plugin_registry":
+            if item.name not in CLAUDE_PLUGIN_REGISTRY_NAMES:
+                return act("plugins", item.name, "deferred", reason="untrusted_claude_plugin_registry_filename")
             dst = (tpp.user_product_root or (eff_home / ".claude")) / "plugins" / item.name
             return _write_or_compare_target_bytes("plugins", item.name, dst, item.content, auth_root=target_root(dst), ctx=ctx, src_path=item.path)
         return None
@@ -3298,7 +3314,8 @@ def _apply_plugin_or_settings_item(
             if redact_secrets:
                 us, _ = _scan_and_redact_dict_secrets(us, prefix="userSettings", redact=True)
             _, sec_found = _scan_and_redact_dict_secrets(us, prefix="userSettings", redact=False)
-            return _merge_json_settings_file(eff_home / ".gemini/config/config.json", us, container_key="userSettings", cat="settings", item_id=item.name, has_secrets=bool(sec_found) or _document_has_secrets(us), auth_root=eff_home, ctx=ctx)
+            dst = eff_home / ".gemini/config/config.json"
+            return _merge_json_settings_file(dst, us, container_key="userSettings", cat="settings", item_id=item.name, has_secrets=bool(sec_found) or _document_has_secrets(us), auth_root=target_root(dst), ctx=ctx)
         if item.subkind in ("antigravity_cli_settings", "antigravity_cli_keybindings"):
             fname = "settings.json" if item.subkind == "antigravity_cli_settings" else "keybindings.json"
             dst = eff_home / ".gemini/antigravity-cli" / fname
@@ -3315,11 +3332,14 @@ def _apply_plugin_or_settings_item(
                 if redact_secrets:
                     inc, _ = _scan_and_redact_dict_secrets(inc, redact=True)
                 _, sec_found = _scan_and_redact_dict_secrets(inc, redact=False)
-                return _merge_json_settings_file(dst, inc, container_key=None, cat="settings", item_id=item.name, has_secrets=bool(sec_found) or _document_has_secrets(inc), auth_root=eff_home, ctx=ctx)
-            validate_contained(dst, eff_home, f"antigravity_cli:{fname}")
+                return _merge_json_settings_file(dst, inc, container_key=None, cat="settings", item_id=item.name, has_secrets=bool(sec_found) or _document_has_secrets(inc), auth_root=target_root(dst), ctx=ctx)
+            root = target_root(dst)
+            validate_contained(dst, root, f"antigravity_cli:{fname}")
             data, _, has_sec = _prepare_resource_bytes(item.content, redact_secrets)
-            return _write_or_compare_target_bytes("settings", item.name, dst, data, auth_root=eff_home, ctx=ctx, has_secrets=has_sec)
+            return _write_or_compare_target_bytes("settings", item.name, dst, data, auth_root=root, ctx=ctx, has_secrets=has_sec)
         if item.subkind == "claude_settings":
+            if item.name not in CLAUDE_SETTINGS_NAMES:
+                return act("settings", item.name, "deferred", reason="untrusted_claude_settings_filename")
             inc, has_sec, stripped_any = _load_claude_settings_payload(
                 item.content, redact_secrets=redact_secrets, item_name=item.name, warnings=ctx.warnings,
             )
@@ -3462,6 +3482,8 @@ def _apply_portable_doc_category(
                 return _write_or_compare_target_bytes("memory", item.name, dst, doc_content, auth_root=root, ctx=ctx, src_path=item.path, has_secrets=doc_has_secrets)
             if tpp.proj_doc is not None:
                 return _merge_section_into_target_doc("memory", item.name, tpp.proj_doc, mem_section_id, doc_text, auth_root=target_root(tpp.proj_doc), backups=ctx.backups, warnings=ctx.warnings, dry_run=ctx.dry_run, allow_git_tracked_secrets=ctx.allow_git_tracked_secrets)
+        if is_p:
+            return act("memory", item.name, "deferred", reason="user_scope_item_disallowed_in_project_scope")
         dst_dir = tpp.user_memory
         if dst_dir is None and tpp.user_doc is not None:
             return _merge_section_into_target_doc("memory", item.name, tpp.user_doc, mem_section_id, doc_text, auth_root=target_root(tpp.user_doc), backups=ctx.backups, warnings=ctx.warnings, dry_run=ctx.dry_run, allow_git_tracked_secrets=ctx.allow_git_tracked_secrets)
@@ -3513,6 +3535,8 @@ def apply_doc_item_to_target(
     doc_has_secrets = _document_text_has_secrets(doc_text)
 
     if item.category == "scripts":
+        if is_p:
+            return act("scripts", item.name, "deferred", reason="user_scope_item_disallowed_in_project_scope")
         if tp == item.source_profile and tp in ("antigravity", "codex"):
             sbase = (eff_home / ".gemini/config/scripts") if tp == "antigravity" else ((tpp.user_mcp.parent if tpp.user_mcp else eff_home / ".codex") / "scripts")
             dst = sbase / name
@@ -3525,6 +3549,8 @@ def apply_doc_item_to_target(
         )
 
     if item.category == "sidecars":
+        if is_p:
+            return act("sidecars", item.name, "deferred", reason="user_scope_item_disallowed_in_project_scope")
         if activate_hooks and tp == "antigravity" and item.source_profile == "antigravity":
             dst = eff_home / ".gemini/config/sidecars" / name
             return _write_or_compare_target_bytes("sidecars", item.name, dst, doc_content, auth_root=target_root(dst), ctx=ctx, src_path=item.path, has_secrets=doc_has_secrets, executable=item.executable, check_exec_mode=True, note="Activated sidecar via --activate-hooks")
@@ -4575,6 +4601,16 @@ def cmd_import_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         name = checked_doc_name(e.get("id", ""))
         if esc not in ("project", "user"):
             raise SafetyRefusalError("invalid_entry_scope", "Invalid manifest entry scope")
+        entry_subkind = str(e.get("subkind") or "")
+        if esc == "project" and (
+            cat in USER_ONLY_DOC_CATEGORIES
+            or entry_subkind in USER_ONLY_DOC_SUBKINDS
+            or (cat == "memory" and entry_subkind != "claude_project_memory")
+        ):
+            raise SafetyRefusalError(
+                "user_scope_entry_marked_project",
+                f"Manifest entry '{name}' ({cat}/{entry_subkind or 'default'}) is user-scope only and cannot be imported under project scope.",
+            )
         if args.scope != "all" and esc != args.scope:
             continue
         if cat not in wanted_categories:

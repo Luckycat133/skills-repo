@@ -104,8 +104,9 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **ソースバージョン**: `0.14.1`（公開済みタグは [GitHub Release `v0.14.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.1)、
+- **ソースバージョン**: `0.14.2`（公開済みタグは [GitHub Release `v0.14.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.1)、
   コミット `7a6ffafe41ef778d9f740713c4f34ebf6f3d215f`）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
+- **`0.14.2` の主な更新**: インポート時の project / user スコープ分離を厳格化（`project` スコープを装ったバンドルによるグローバル Antigravity 設定・プラグイン登録・Claude プラグイン登録・scripts・sidecars・ユーザー記憶への書き込みを拒否）、Claude 設定・プラグイン登録のファイル名許可リストを追加、Antigravity プラグイン登録インポート時の機密キー除外を強化。
 - **`0.14.1` の主な更新**: `skill-creator` 評価と 20 問トリガー盲検に基づき `SKILL.md` の description を最適化し、Antigravity `manifests` の 4 ファイル許可リスト化、プラグイン内 `hooks.json` への `--activate-hooks` ゲート追加、および補助スクリプト内のカスタム `KEY=...` 機密検出・`0700` 権限保護を強化。
 - **`0.14.0` の主な更新**: `import-device` / `migrate` の適用時にも非ポータブルな `hooks`/`permissions`/`bypassPermissions` 設定キーを多層防御で除外、読み取り専用・ゼロ漏洩の `doctor` サブコマンド（`--summary`、`--fail-on-issues` 終了コード `4`）とトップレベル `list-profiles` を追加、バージョン未固定の `npx -y` 例を整理し、全 116 文書の公式リンク切れを `0` 件に修正。
 - **`0.13.0` の主な更新**: 読み取り専用・ゼロ漏洩の `diff` サブコマンド（`--summary`、`--fail-on-drift` 終了コード `3`）、組み込みプロファイル **55 件**への拡張（`openclaw`、`hermes`、`trae-work`、`jetbrains-ai`、`ona`、`codebuff`、`amazon-q`、`firebase-studio`、`ibm-bob`、`letta-code` 追加）、Claude Code / Cursor / Antigravity / Kiro 向けクロス IDE Hooks イベント変換プレビュー（既定で無効）、および週次公式リンク巡回（`docs-freshness.yml` + `scripts/check_doc_links.py`）を追加。

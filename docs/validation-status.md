@@ -2,7 +2,7 @@
 
 Research date: 2026-11-07 (full 91-product audit & independent review: 2026-12-19). Agent-first baseline:
 `2a65abed5cd0e80aeca2413dd1d183c01deabf42`.
-Current source version: `0.14.1` (55 built-in profiles, 91 standalone product references including `deepseek-harness`, 10 CLI subcommands including `diff`, `doctor`, and `list-profiles`). The checks below are historical evidence snapshots, not a validation run for this version or a native-client certification.
+Current source version: `0.14.2` (55 built-in profiles, 91 standalone product references including `deepseek-harness`, 10 CLI subcommands including `diff`, `doctor`, and `list-profiles`). The checks below are historical evidence snapshots, not a validation run for this version or a native-client certification.
 
 | Level | Status |
 | --- | --- |
