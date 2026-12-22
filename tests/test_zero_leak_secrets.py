@@ -86,8 +86,13 @@ class ZeroLeakSecretTests(WorkspaceTestCase):
         p_ins = run_raw("inspect", "--workspace", str(ws), "--home", str(home), "--profiles", "cursor")
         self.assertEqual(p_ins.returncode, 0, p_ins.stderr)
         assert_zero_canary_leak(self, p_ins.stdout + p_ins.stderr, "inspect stdout/stderr")
-        self.assertIn(fp8(CANARIES["anthropic_env"]), p_ins.stdout)
-        self.assertIn(fp8(CANARIES["dotenv_db"]), p_ins.stdout)
+        ins_data = json.loads(p_ins.stdout)["profiles"][0]
+        mcp_secs = {s["name"]: s["sha256_prefix"] for srv in ins_data["mcp"] for s in srv["secrets"]}
+        env_secs = {s["name"]: s["sha256_prefix"] for ef in ins_data["env_secrets"] for s in ef["secrets"]}
+        self.assertRegex(mcp_secs["ANTHROPIC_API_KEY"], r"^[0-9a-f]{8}$")
+        self.assertNotEqual(mcp_secs["ANTHROPIC_API_KEY"], fp8(CANARIES["anthropic_env"]))
+        self.assertRegex(env_secs["DATABASE_URL"], r"^[0-9a-f]{8}$")
+        self.assertNotEqual(env_secs["DATABASE_URL"], fp8(CANARIES["dotenv_db"]))
 
         p_mig = run_raw("migrate", "--source", "cursor", "--target", "claude-code,codex,vscode,gemini-cli", "--workspace", str(ws), "--home", str(home))
         self.assertEqual(p_mig.returncode, 0, p_mig.stderr)
@@ -120,7 +125,11 @@ class ZeroLeakSecretTests(WorkspaceTestCase):
         mig_md = (bundle / "MIGRATION.md").read_text(encoding="utf-8")
         assert_zero_canary_leak(self, mig_md, "MIGRATION.md")
         self.assertNotIn(str(home), mig_md, "MIGRATION.md leaked raw local home path!")
-        self.assertIn(fp8(CANARIES["anthropic_env"]), mig_md)
+        exp_data = json.loads(p_exp.stdout)
+        exp_secs = {s["name"]: s["sha256_prefix"] for e in exp_data["entries"] for s in e.get("secrets", [])}
+        self.assertRegex(exp_secs["ANTHROPIC_API_KEY"], r"^[0-9a-f]{8}$")
+        self.assertNotEqual(exp_secs["ANTHROPIC_API_KEY"], fp8(CANARIES["anthropic_env"]))
+        self.assertIn(exp_secs["ANTHROPIC_API_KEY"], mig_md)
         if os.name != "nt":
             for f in bundle.rglob("*"):
                 if f.is_file():

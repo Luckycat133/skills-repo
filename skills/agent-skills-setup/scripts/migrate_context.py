@@ -12,11 +12,13 @@ from datetime import date, datetime, time, timezone
 from functools import cache, partial
 import contextlib
 import hashlib
+import hmac
 import tempfile
 import json
 import os
 from pathlib import Path, PureWindowsPath
 import re
+import secrets
 import stat
 import subprocess
 import sys
@@ -68,7 +70,7 @@ _ensure_python_311()
 import tomllib
 
 D = chr(36)  # "$" placeholder prefix to keep template syntax intact
-SCHEMA_VERSION = "0.14.3"
+SCHEMA_VERSION = "0.15.0"
 
 PROFILE_ALIASES: dict[str, str] = {
     "claude": "claude-code", "claude-code": "claude-code", "cursor": "cursor",
@@ -225,6 +227,14 @@ def sha256_bytes(data: bytes) -> str:
 
 def sha256_prefix(val: str) -> str:
     return hashlib.sha256(val.encode("utf-8")).hexdigest()[:8]
+
+
+_SECRET_FINGERPRINT_KEY = secrets.token_bytes(32)
+
+
+def secret_fingerprint(val: str) -> str:
+    """Return an 8-hex ephemeral per-run keyed HMAC-SHA256 fingerprint for secret values."""
+    return hmac.new(_SECRET_FINGERPRINT_KEY, val.encode("utf-8"), hashlib.sha256).hexdigest()[:8]
 
 
 def slugify(name: str) -> str:
@@ -840,7 +850,7 @@ def inspect_url_secrets(url: str) -> tuple[str, list[dict[str, str]]]:
     found: list[dict[str, str]] = []
     redacted = url
     if (m := URL_USERINFO_RE.match(redacted)) and not ENV_PLACEHOLDER_RE.match(m.group(3)):
-        found.append({"name": "url_password", "sha256_prefix": sha256_prefix(m.group(3))})
+        found.append({"name": "url_password", "sha256_prefix": secret_fingerprint(m.group(3))})
         redacted = f"{m.group(1)}{m.group(2)}:${{URL_PASSWORD}}@{m.group(4)}"
 
     def _q_repl(match: re.Match[str]) -> str:
@@ -848,7 +858,7 @@ def inspect_url_secrets(url: str) -> tuple[str, list[dict[str, str]]]:
         if _is_env_or_input_placeholder(val):
             return match.group(0)
         pname = prefix[1:-1]
-        found.append({"name": f"url_query:{pname}", "sha256_prefix": sha256_prefix(val)})
+        found.append({"name": f"url_query:{pname}", "sha256_prefix": secret_fingerprint(val)})
         return f"{prefix}${{{pname.upper()}}}"
 
     return URL_QUERY_SECRET_RE.sub(_q_repl, redacted), found
@@ -867,7 +877,7 @@ def inspect_args_secrets(args: list[str]) -> tuple[list[str], list[dict[str, str
         if pending_flag is not None:
             fk = _env_var_token(pending_flag)
             if not _is_placeholder_arg_value(arg):
-                found.append({"name": f"arg:{fk}", "sha256_prefix": sha256_prefix(arg)})
+                found.append({"name": f"arg:{fk}", "sha256_prefix": secret_fingerprint(arg)})
                 redacted_args.append(f"${{{fk}}}")
             else:
                 redacted_args.append(arg)
@@ -879,12 +889,12 @@ def inspect_args_secrets(args: list[str]) -> tuple[list[str], list[dict[str, str
             continue
         if (hl := HEADER_LITERAL_RE.match(arg)) and hl.group(1).lower() in HEADER_SECRET_KEYS and not _looks_like_placeholder(hl.group(2)):
             fk = _env_var_token(hl.group(1))
-            found.append({"name": f"arg:{fk}", "sha256_prefix": sha256_prefix(hl.group(2))})
+            found.append({"name": f"arg:{fk}", "sha256_prefix": secret_fingerprint(hl.group(2))})
             redacted_args.append(f"{hl.group(1)}:{D}{{{fk}}}")
             continue
         if (m := ARG_SECRET_RE.match(arg)) and not _is_placeholder_arg_value(m.group(2)):
             fk = _env_var_token(m.group(1).rstrip("=").lstrip("-"))
-            found.append({"name": f"arg:{fk}", "sha256_prefix": sha256_prefix(m.group(2))})
+            found.append({"name": f"arg:{fk}", "sha256_prefix": secret_fingerprint(m.group(2))})
             redacted_args.append(f"{m.group(1)}${{{fk}}}")
             continue
         is_url = re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", arg) is not None
@@ -896,7 +906,7 @@ def inspect_args_secrets(args: list[str]) -> tuple[list[str], list[dict[str, str
             elif is_url:
                 redacted_args.append(arg)
             else:
-                found.append({"name": f"arg[{idx}]", "sha256_prefix": sha256_prefix(arg)})
+                found.append({"name": f"arg[{idx}]", "sha256_prefix": secret_fingerprint(arg)})
                 redacted_args.append(f"${{SECRET_ARG_{idx}}}")
             continue
         redacted_args.append(arg)
@@ -963,7 +973,7 @@ def parse_dotenv_secrets(text: str, redact: bool = False) -> tuple[str, list[dic
         has_inline_tok = bool(SECRET_VALUE_RE.search(unq) or INLINE_SECRET_RE.search(unq) or BEARER_LITERAL_RE.search(unq))
         is_dotenv_secret = bool(SENSITIVE_KEY_RE.search(key) or has_inline_tok or key.upper().endswith(("_KEY", "_SECRET", "_TOKEN", "_PASSWORD", "_PWD")))
         if unq and not (_looks_like_placeholder(unq) or PY_ENV_LOOKUP_RE.fullmatch(unq)) and is_dotenv_secret:
-            secrets.append({"name": key, "sha256_prefix": sha256_prefix(unq)})
+            secrets.append({"name": key, "sha256_prefix": secret_fingerprint(unq)})
             if redact:
                 out_lines.append(f"{lhs.rstrip()}=" + ("\n" if span[-1].endswith("\n") else ""))
                 i += 1
@@ -1015,8 +1025,8 @@ class NormalizedMcp:
             items.extend(inspect_url_secrets(self.url)[1])
         if self.args:
             items.extend(inspect_args_secrets(self.args)[1])
-        items.extend({"name": k, "sha256_prefix": sha256_prefix(v)} for k, v in sorted(self.env.items()) if is_secret_kv(k, v))
-        items.extend({"name": f"header:{k}", "sha256_prefix": sha256_prefix(v)} for k, v in sorted(self.headers.items()) if v and not _looks_like_placeholder(v))
+        items.extend({"name": k, "sha256_prefix": secret_fingerprint(v)} for k, v in sorted(self.env.items()) if is_secret_kv(k, v))
+        items.extend({"name": f"header:{k}", "sha256_prefix": secret_fingerprint(v)} for k, v in sorted(self.headers.items()) if v and not _looks_like_placeholder(v))
         return bool(items), items
 
     def resolved_url_and_args(self, redact_secrets: bool) -> tuple[str | None, list[str]]:
@@ -1027,20 +1037,20 @@ class NormalizedMcp:
     def comparison_signature(self, redact_secrets: bool = False) -> dict[str, Any]:
         url_val, args_val = self.resolved_url_and_args(redact_secrets)
         norm_env = {
-            k: (_normalize_placeholder_ref(v) or (f"${{{k}}}" if (redact_secrets and is_secret_kv(k, v)) else f"val:{sha256_prefix(v)}"))
+            k: (_normalize_placeholder_ref(v) or (f"${{{k}}}" if (redact_secrets and is_secret_kv(k, v)) else f"val:{secret_fingerprint(v)}"))
             for k, v in sorted(self.env.items())
         }
         norm_hdr = {
-            k: (_normalize_placeholder_ref(v, allow_bearer=True) or (self.header_binding(k, v) if redact_secrets else f"val:{sha256_prefix(v)}"))
+            k: (_normalize_placeholder_ref(v, allow_bearer=True) or (self.header_binding(k, v) if redact_secrets else f"val:{secret_fingerprint(v)}"))
             for k, v in sorted(self.headers.items())
         }
         norm_url: str | None = None
         if url_val:
             r_url, u_sec = inspect_url_secrets(url_val)
-            norm_url = f"{r_url}#{sha256_prefix(url_val)}" if u_sec else vscode_env(url_val)
+            norm_url = f"{r_url}#{secret_fingerprint(url_val)}" if u_sec else vscode_env(url_val)
         return {
             "transport": self.transport, "command": self.command, "cwd": self.cwd,
-            "args": [vscode_env(f"sec:{sha256_prefix(a)}" if SECRET_VALUE_RE.search(a) else a) for a in args_val],
+            "args": [vscode_env(f"sec:{secret_fingerprint(a)}" if SECRET_VALUE_RE.search(a) else a) for a in args_val],
             "url": norm_url, "env": norm_env, "headers": norm_hdr, "disabled": self.disabled, "knob_only": self.knob_only,
             "tool_allow": sorted(self.tool_allow), "tool_deny": sorted(self.tool_deny),
             "startup_timeout_sec": self.startup_timeout_sec,
@@ -2026,7 +2036,7 @@ def _scan_and_redact_dict_secrets(obj: Any, *, prefix: str = "", redact: bool = 
         for k, v in obj.items():
             sk = f"{prefix}.{k}" if prefix else str(k)
             if isinstance(v, str) and is_secret_kv(str(k), v) and (SENSITIVE_KEY_RE.search(str(k)) or SECRET_VALUE_RE.search(v)):
-                secrets.append({"name": sk, "sha256_prefix": sha256_prefix(v)})
+                secrets.append({"name": sk, "sha256_prefix": secret_fingerprint(v)})
                 out[k] = f"${{{_env_var_token(str(k))}}}" if redact else v
             elif isinstance(v, (dict, list)):
                 out[k], ns = _scan_and_redact_dict_secrets(v, prefix=sk, redact=redact)
@@ -2670,6 +2680,26 @@ def _prepare_resource_bytes(content: bytes, redact_secrets: bool) -> tuple[bytes
     return out, raw_sec, (_resource_contains_secrets(out) if (redact_secrets and raw_sec) else raw_sec)
 
 
+def _prepare_json_or_resource_bytes(content: bytes, redact_secrets: bool) -> tuple[bytes, bool]:
+    """Scan and optionally redact JSON/JSONC dicts or generic text/binary resources."""
+    try:
+        parsed = load_jsonc(content.decode("utf-8"))
+    except Exception:
+        parsed = None
+    if isinstance(parsed, dict):
+        work_doc: Any = parsed
+        if redact_secrets:
+            work_doc, _ = _scan_and_redact_dict_secrets(work_doc, redact=True)
+            out_bytes = _json_utf8_bytes(work_doc)
+            out_bytes, _, text_sec = _prepare_resource_bytes(out_bytes, True)
+            _, sec_after = _scan_and_redact_dict_secrets(work_doc, redact=False)
+            return out_bytes, bool(sec_after) or _document_has_secrets(work_doc) or text_sec
+        _, sec_found = _scan_and_redact_dict_secrets(work_doc, redact=False)
+        return content, bool(sec_found) or _document_has_secrets(work_doc) or _resource_contains_secrets(content)
+    out_bytes, _, has_sec = _prepare_resource_bytes(content, redact_secrets)
+    return out_bytes, has_sec
+
+
 def _synthesize_skill_frontmatter(skill: DiscoveredSkill) -> tuple[bytes | None, list[str]]:
     if skill.meta.get("name") == skill.name and str(skill.meta.get("description") or "").strip():
         return None, []
@@ -2773,6 +2803,19 @@ USER_ONLY_DOC_SUBKINDS = frozenset({
     "claude_plugin_registry",
 })
 USER_ONLY_DOC_CATEGORIES = frozenset({"scripts", "sidecars"})
+SUBKIND_OWNER_PROFILE: dict[str, str] = {
+    "plugin_file": "antigravity",
+    "antigravity_plugins_registry": "antigravity",
+    "antigravity_config_settings": "antigravity",
+    "antigravity_cli_settings": "antigravity",
+    "antigravity_cli_keybindings": "antigravity",
+    "claude_plugin_registry": "claude-code",
+    "claude_settings": "claude-code",
+    "claude_local_hooks_json": "claude-code",
+    "claude_project_memory": "claude-code",
+    "codex_toml_settings": "codex",
+    "codex_policy_rule": "codex",
+}
 
 
 def _document_text_has_secrets(text: str) -> bool:
@@ -3267,6 +3310,8 @@ def _apply_plugin_or_settings_item(
 ) -> dict[str, Any] | None:
     if item.subkind in USER_ONLY_DOC_SUBKINDS and is_p:
         return act(item.category, item.name, "deferred", reason="user_scope_item_disallowed_in_project_scope")
+    if (owner := SUBKIND_OWNER_PROFILE.get(item.subkind)) is not None and (tpp.profile != owner or item.source_profile != owner):
+        return act(item.category, item.name, "deferred", reason=f"subkind_profile_mismatch ({item.subkind} requires {owner})")
     if item.category == "plugins":
         if tpp.profile != item.source_profile:
             return act("plugins", item.name, "deferred", reason=f"cross_profile_plugin_requires_manual_or_unpack ({item.source_profile} -> {tpp.profile})")
@@ -3288,13 +3333,18 @@ def _apply_plugin_or_settings_item(
             if not isinstance(pmap := _load_json_dict(item.content).get("plugins"), dict):
                 return act("plugins", item.name, "deferred", reason="invalid_antigravity_plugins_registry")
             pmap = _strip_secret_keys_from_dict(pmap)
+            if redact_secrets:
+                pmap, _ = _scan_and_redact_dict_secrets(pmap, prefix="plugins", redact=True)
+            _, sec_found = _scan_and_redact_dict_secrets(pmap, prefix="plugins", redact=False)
+            has_sec = bool(sec_found) or _document_has_secrets(pmap)
             dst = eff_home / ".gemini/config/config.json"
-            return _merge_json_settings_file(dst, pmap, container_key="plugins", cat="plugins", item_id=item.name, has_secrets=False, auth_root=target_root(dst), ctx=ctx)
+            return _merge_json_settings_file(dst, pmap, container_key="plugins", cat="plugins", item_id=item.name, has_secrets=has_sec, auth_root=target_root(dst), ctx=ctx)
         if item.subkind == "claude_plugin_registry":
             if item.name not in CLAUDE_PLUGIN_REGISTRY_NAMES:
                 return act("plugins", item.name, "deferred", reason="untrusted_claude_plugin_registry_filename")
+            data, has_sec = _prepare_json_or_resource_bytes(item.content, redact_secrets)
             dst = (tpp.user_product_root or (eff_home / ".claude")) / "plugins" / item.name
-            return _write_or_compare_target_bytes("plugins", item.name, dst, item.content, auth_root=target_root(dst), ctx=ctx, src_path=item.path)
+            return _write_or_compare_target_bytes("plugins", item.name, dst, data, auth_root=target_root(dst), ctx=ctx, src_path=item.path, has_secrets=has_sec, report_has_secrets=True)
         return None
 
     if item.category == "settings":
@@ -3525,8 +3575,9 @@ def apply_doc_item_to_target(
             return act("manifests", item.name, "deferred", reason=f"antigravity_manifest_not_applicable_to_target ({tp})")
         if item.name not in ANTIGRAVITY_MANIFEST_NAMES:
             return act("manifests", item.name, "deferred", reason="untrusted_manifest_filename")
+        data, has_sec = _prepare_json_or_resource_bytes(item.content, redact_secrets)
         dst = (workspace / ".agents" / item.name) if is_p else (eff_home / ".gemini/config" / item.name)
-        return _write_or_compare_target_bytes("manifests", item.name, dst, item.content, auth_root=target_root(dst), ctx=ctx, src_path=item.path)
+        return _write_or_compare_target_bytes("manifests", item.name, dst, data, auth_root=target_root(dst), ctx=ctx, src_path=item.path, has_secrets=has_sec, report_has_secrets=True)
 
     doc_text = item.content.decode("utf-8", errors="surrogateescape")
     if redact_secrets:
@@ -4044,7 +4095,7 @@ def _preview_cross_ide_hook_mapping(
 
 def _fingerprint_value(payload: Any) -> str:
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:8]
+    return hmac.new(_SECRET_FINGERPRINT_KEY, raw, hashlib.sha256).hexdigest()[:8]
 
 
 def _inventory_comparable_entries(
@@ -4082,11 +4133,11 @@ def _inventory_comparable_entries(
                     "url": srv.url,
                     "cwd": srv.cwd,
                     "env_digests": {
-                        k: hashlib.sha256(str(v).encode("utf-8")).hexdigest()[:16]
+                        k: hmac.new(_SECRET_FINGERPRINT_KEY, str(v).encode("utf-8"), hashlib.sha256).hexdigest()[:16]
                         for k, v in sorted(srv.env.items())
                     },
                     "header_digests": {
-                        k: hashlib.sha256(str(v).encode("utf-8")).hexdigest()[:16]
+                        k: hmac.new(_SECRET_FINGERPRINT_KEY, str(v).encode("utf-8"), hashlib.sha256).hexdigest()[:16]
                         for k, v in sorted(srv.headers.items())
                     },
                     "disabled": srv.disabled,
@@ -4107,7 +4158,7 @@ def _inventory_comparable_entries(
             sec_names = sorted(x.get("name", "") for x in env.secrets if isinstance(x, dict))
             key = f"{env.scope}:{env.name}"
             entries["env_secrets"][key] = _fingerprint_value({
-                "digest": hashlib.sha256(env.raw_text.encode("utf-8")).hexdigest()[:16],
+                "digest": hmac.new(_SECRET_FINGERPRINT_KEY, env.raw_text.encode("utf-8"), hashlib.sha256).hexdigest()[:16],
                 "secret_names": sec_names,
                 "has_secrets": bool(env.secrets),
             })
@@ -4191,6 +4242,7 @@ def cmd_diff(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         "ok": True,
         "command": "diff",
         "version": SCHEMA_VERSION,
+        "fingerprint_mode": "ephemeral_hmac_sha256",
         "source": src_prof,
         "scope": args.scope,
         "categories": sorted(wanted_cats),
@@ -4626,6 +4678,11 @@ def cmd_import_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         if esc not in ("project", "user"):
             raise SafetyRefusalError("invalid_entry_scope", "Invalid manifest entry scope")
         entry_subkind = str(e.get("subkind") or "")
+        if (owner_prof := SUBKIND_OWNER_PROFILE.get(entry_subkind)) is not None and prof != owner_prof:
+            raise SafetyRefusalError(
+                "subkind_profile_mismatch",
+                f"Manifest entry '{name}' ({entry_subkind}) belongs to '{owner_prof}', not '{prof}'.",
+            )
         if esc == "project" and (
             cat in USER_ONLY_DOC_CATEGORIES
             or entry_subkind in USER_ONLY_DOC_SUBKINDS

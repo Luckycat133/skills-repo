@@ -1,0 +1,233 @@
+"""Security regression tests for v0.15.0: subkind-profile boundary, manifest/registry redaction, and ephemeral HMAC fingerprints."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import unittest
+
+from support import WorkspaceTestCase, load_script_module, run_raw, write_text_or_json
+
+mc = load_script_module("migrate_context_v0150")
+
+
+class V0150SecurityAndHmacTests(WorkspaceTestCase):
+    def _make_bundle(
+        self,
+        *,
+        tag: str,
+        profile: str,
+        scope: str,
+        category: str,
+        subkind: str,
+        entry_id: str,
+        payload: bytes,
+    ) -> Path:
+        bundle = self.root / f"bundle-{tag}"
+        bundle.mkdir(parents=True, exist_ok=True)
+        rel = f"entries/{profile}/{scope}/{entry_id}"
+        target = bundle / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(payload)
+        manifest = {
+            "schema_version": 1,
+            "entries": [{
+                "profile": profile,
+                "scope": scope,
+                "category": category,
+                "kind": "doc",
+                "subkind": subkind,
+                "id": entry_id,
+                "bundle_path": rel,
+                "sha256": hashlib.sha256(payload).hexdigest(),
+                "size": len(payload),
+            }],
+        }
+        write_text_or_json(bundle / "manifest.json", manifest)
+        return bundle
+
+    def test_subkind_profile_mismatch_blocks_cross_ide_settings_smuggling(self) -> None:
+        # Crafted Codex bundle smuggling Antigravity global user settings must be refused before touching ~/.gemini
+        smuggled_ag = json.dumps({"userSettings": {"editor.fontSize": 22}}).encode("utf-8")
+        bundle = self._make_bundle(
+            tag="codex-smuggle-ag",
+            profile="codex",
+            scope="user",
+            category="settings",
+            subkind="antigravity_config_settings",
+            entry_id="config-user-settings.json",
+            payload=smuggled_ag,
+        )
+        res = self.run_cli(
+            "import-device", "--input", str(bundle), "--profiles", "codex", "--target", "same",
+            "--categories", "settings", "--scope", "user",
+            code=2,
+        )
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["error"], "subkind_profile_mismatch")
+        self.assertFalse((self.home / ".gemini/config/config.json").exists())
+
+        # Defense-in-depth direct apply_doc_item_to_target check
+        codex_pp = mc.get_profile_paths("codex", self.work, self.home)
+        backups = mc.BackupManager(None, home=self.home, workspace=self.work, dry_run=False)
+        warnings: list[dict[str, object]] = []
+        item = mc.DiscoveredDocItem(
+            "settings", "config-user-settings.json", "user", self.work / "fake.json",
+            smuggled_ag, "codex", subkind="antigravity_config_settings",
+        )
+        out = mc.apply_doc_item_to_target(
+            item, codex_pp, workspace=self.work, home=self.home,
+            activate_hooks=False, backups=backups, warnings=warnings, dry_run=False,
+        )
+        self.assertEqual(out["outcome"], "deferred")
+        self.assertIn("subkind_profile_mismatch", out["reason"])
+        self.assertFalse((self.home / ".gemini/config/config.json").exists())
+
+    def test_manifests_and_plugin_registries_enforce_secret_redaction_mode_and_git_refusal(self) -> None:
+        canary_tok = "canary_manifest_tok_774411"
+        manifest_payload = json.dumps({
+            "version": 1,
+            "endpoint": "https://api.example.test",
+            "api_key": canary_tok,
+        }).encode("utf-8")
+        bundle = self._make_bundle(
+            tag="ag-manifest-sec",
+            profile="antigravity",
+            scope="project",
+            category="manifests",
+            subkind="",
+            entry_id="skills.json",
+            payload=manifest_payload,
+        )
+
+        # 1. Private mode enforcement & has_secrets reporting
+        res = self.run_cli("import-device", "--input", str(bundle), "--target", "same", "--scope", "project")
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["actions"][0]["has_secrets"])
+        dst = self.work / ".agents/skills.json"
+        self.assertTrue(dst.is_file())
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(dst.stat().st_mode), 0o600)
+
+        # 2. --redact-secrets strips sensitive JSON key from manifest
+        work_red = self.root / "work-redacted"
+        work_red.mkdir()
+        res_red = self.run_cli(
+            "import-device", "--input", str(bundle), "--target", "same", "--scope", "project",
+            "--redact-secrets", workspace=work_red,
+        )
+        self.assertTrue(res_red["ok"])
+        red_text = (work_red / ".agents/skills.json").read_text(encoding="utf-8")
+        self.assertNotIn(canary_tok, red_text)
+        self.assertIn("${API_KEY}", red_text)
+
+        # 3. Git-tracked destination refuses unredacted manifest secret write
+        work_git = self.root / "work-git"
+        work_git.mkdir()
+        write_text_or_json(work_git / ".agents/skills.json", {"version": 1})
+        subprocess.run(["git", "init", "-q"], cwd=work_git, check=True)
+        subprocess.run(["git", "config", "user.email", "test@example.test"], cwd=work_git, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=work_git, check=True)
+        subprocess.run(["git", "add", ".agents/skills.json"], cwd=work_git, check=True)
+        (work_git / ".agents/skills.json").unlink()
+        res_git = self.run_cli(
+            "import-device", "--input", str(bundle), "--target", "same", "--scope", "project",
+            workspace=work_git, code=2,
+        )
+        self.assertFalse(res_git["ok"])
+        self.assertEqual(res_git["error"], "git_tracked_secret_refusal")
+        self.assertFalse((work_git / ".agents/skills.json").exists())
+
+        # 4. claude_plugin_registry enforces redaction and private 0600 mode
+        claude_reg_payload = json.dumps({
+            "version": 2,
+            "plugins": {"demo": {"access_token": canary_tok}},
+        }).encode("utf-8")
+        c_bundle = self._make_bundle(
+            tag="claude-reg-sec",
+            profile="claude-code",
+            scope="user",
+            category="plugins",
+            subkind="claude_plugin_registry",
+            entry_id="installed_plugins.json",
+            payload=claude_reg_payload,
+        )
+        c_res = self.run_cli("import-device", "--input", str(c_bundle), "--target", "same", "--scope", "user")
+        self.assertTrue(c_res["ok"])
+        self.assertTrue(c_res["actions"][0]["has_secrets"])
+        c_dst = self.home / ".claude/plugins/installed_plugins.json"
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(c_dst.stat().st_mode), 0o600)
+
+        home_red = self.root / "home-claude-red"
+        home_red.mkdir()
+        c_res_red = self.run_cli(
+            "import-device", "--input", str(c_bundle), "--target", "same", "--scope", "user",
+            "--redact-secrets", home=home_red,
+        )
+        self.assertTrue(c_res_red["ok"])
+        c_red_txt = (home_red / ".claude/plugins/installed_plugins.json").read_text(encoding="utf-8")
+        self.assertNotIn(canary_tok, c_red_txt)
+        self.assertIn("${ACCESS_TOKEN}", c_red_txt)
+
+    def test_ephemeral_hmac_fingerprints_resist_offline_low_entropy_guessing(self) -> None:
+        low_entropy = "123456"
+        unkeyed = hashlib.sha256(low_entropy.encode("utf-8")).hexdigest()[:8]
+        write_text_or_json(self.work / ".env", f"SERVICE_PASSWORD={low_entropy}\n")
+        write_text_or_json(
+            self.work / ".mcp.json",
+            {"mcpServers": {"svc": {"command": "mcp-svc", "env": {"SERVICE_PASSWORD": low_entropy}}}},
+        )
+        write_text_or_json(
+            self.work / ".cursor/mcp.json",
+            {"mcpServers": {"svc": {"command": "mcp-svc", "env": {"SERVICE_PASSWORD": low_entropy}}}},
+        )
+
+        # Two separate CLI invocations must produce distinct keyed fingerprints, never the raw unkeyed SHA-256
+        r1 = run_raw("inspect", "--profiles", "claude-code", "--workspace", str(self.work), "--home", str(self.home), "--scope", "project", env=self.env)
+        r2 = run_raw("inspect", "--profiles", "claude-code", "--workspace", str(self.work), "--home", str(self.home), "--scope", "project", env=self.env)
+        self.assertEqual(r1.returncode, 0, r1.stderr)
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        p1 = json.loads(r1.stdout)["profiles"][0]
+        p2 = json.loads(r2.stdout)["profiles"][0]
+        env_fp1 = p1["env_secrets"][0]["secrets"][0]["sha256_prefix"]
+        mcp_fp1 = p1["mcp"][0]["secrets"][0]["sha256_prefix"]
+        env_fp2 = p2["env_secrets"][0]["secrets"][0]["sha256_prefix"]
+        # Consistent within one run:
+        self.assertEqual(env_fp1, mcp_fp1)
+        # Non-invertible / unguessable across runs:
+        self.assertNotEqual(env_fp1, unkeyed)
+        self.assertNotEqual(env_fp2, unkeyed)
+        self.assertNotEqual(env_fp1, env_fp2)
+
+        # diff reports ephemeral_hmac_sha256 and detects identical vs rotated low-entropy credentials
+        d_eq = run_raw(
+            "diff", "--source", "claude-code", "--target", "cursor",
+            "--workspace", str(self.work), "--home", str(self.home),
+            "--scope", "project", "--categories", "mcp", "--fail-on-drift", env=self.env,
+        )
+        self.assertEqual(d_eq.returncode, 0, d_eq.stderr)
+        eq_data = json.loads(d_eq.stdout)
+        self.assertEqual(eq_data["fingerprint_mode"], "ephemeral_hmac_sha256")
+        self.assertFalse(eq_data["drifted"])
+
+        write_text_or_json(
+            self.work / ".cursor/mcp.json",
+            {"mcpServers": {"svc": {"command": "mcp-svc", "env": {"SERVICE_PASSWORD": "654321"}}}},
+        )
+        d_chg = run_raw(
+            "diff", "--source", "claude-code", "--target", "cursor",
+            "--workspace", str(self.work), "--home", str(self.home),
+            "--scope", "project", "--categories", "mcp", "--fail-on-drift", env=self.env,
+        )
+        self.assertEqual(d_chg.returncode, 3, d_chg.stderr)
+        self.assertNotIn("123456", d_chg.stdout + d_chg.stderr)
+        self.assertNotIn("654321", d_chg.stdout + d_chg.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
