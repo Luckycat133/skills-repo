@@ -131,7 +131,10 @@ def _windows_user_sid() -> str:
 
 def _require_private_windows_path(path: Path) -> None:
     """Accept only an owner, SYSTEM and administrators DACL. Never rewrite shared ACLs."""
-    import ctypes
+    try:
+        import ctypes
+    except ImportError as error:
+        raise SafetyRefusalError("unsafe_windows_acl", f"Cannot verify private access to {path.name}") from error
 
     descriptor = ctypes.c_void_p()
     sddl = ctypes.c_wchar_p()
@@ -155,7 +158,7 @@ def _require_private_windows_path(path: Path) -> None:
                     break
             else:
                 return
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+    except (ImportError, OSError, ValueError, subprocess.SubprocessError) as error:
         raise SafetyRefusalError("unsafe_windows_acl", f"Cannot verify private access to {path.name}") from error
     finally:
         if sddl:
@@ -597,8 +600,14 @@ class BackupManager:
         else:
             rel = Path("external") / f"{sha256_prefix(str(resolved))}-{resolved.name}"
         bpath = self.root / rel
-        validate_fn = _HOST_GLOBALS.get("validate_contained", validate_contained) if _HOST_GLOBALS is not None else validate_contained
+        validate_fn = (
+            _HOST_GLOBALS.get("validate_contained")
+            if _HOST_GLOBALS is not None and _HOST_GLOBALS.get("validate_contained") is not None
+            else validate_contained
+        )
         validate_fn(bpath, self.root, "backup_file")
+        if not self.dry_run:
+            ensure_dir(self.root, private=True, dry_run=False)
         for part in (*bpath.parents, bpath):
             if part.is_relative_to(self.root) and part.is_symlink():
                 raise SafetyRefusalError("unsafe_backup_path", "Backup paths cannot contain symlinks")
@@ -612,8 +621,11 @@ class BackupManager:
         if bpath.exists():
             raise SafetyRefusalError("backup_already_exists", conflict, {"path": str(bpath)})
         if not self.dry_run:
-            ensure_dir(self.root, private=True, dry_run=False)
-            write_fn = _HOST_GLOBALS.get("atomic_write_bytes", atomic_write_bytes) if _HOST_GLOBALS is not None else atomic_write_bytes
+            write_fn = (
+                _HOST_GLOBALS.get("atomic_write_bytes", atomic_write_bytes)
+                if _HOST_GLOBALS is not None and "atomic_write_bytes" in _HOST_GLOBALS
+                else atomic_write_bytes
+            )
             try:
                 write_fn(bpath, target.read_bytes(), mode=0o600, private_parent=True, dry_run=False, no_replace=True)
             except FileExistsError as exc:
