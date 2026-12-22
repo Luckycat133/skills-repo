@@ -299,7 +299,8 @@ def _preview_cross_ide_hook_mapping(
     try:
         text = raw_bytes.decode("utf-8", errors="strict")
         parsed = load_jsonc(text)
-    except Exception:
+    except Exception as exc:
+        print(f"warning: failed to parse hook config as JSONC: {exc}", file=sys.stderr)
         return {}
     if not isinstance(parsed, dict):
         return {}
