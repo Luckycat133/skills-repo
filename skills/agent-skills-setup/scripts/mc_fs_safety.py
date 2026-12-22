@@ -603,7 +603,7 @@ class BackupManager:
         validate_fn = validate_contained
         if _HOST_GLOBALS is not None:
             bound_validate = _HOST_GLOBALS.get("validate_contained")
-            if callable(bound_validate) and bound_validate is not validate_contained:
+            if callable(bound_validate):
                 validate_fn = bound_validate
         validate_fn(bpath, self.root, "backup_file")
         if not self.dry_run:
