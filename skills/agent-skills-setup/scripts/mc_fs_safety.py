@@ -600,11 +600,11 @@ class BackupManager:
         else:
             rel = Path("external") / f"{sha256_prefix(str(resolved))}-{resolved.name}"
         bpath = self.root / rel
-        validate_fn = (
-            _HOST_GLOBALS.get("validate_contained")
-            if _HOST_GLOBALS is not None and _HOST_GLOBALS.get("validate_contained") is not None
-            else validate_contained
-        )
+        validate_fn = validate_contained
+        if _HOST_GLOBALS is not None:
+            bound_validate = _HOST_GLOBALS.get("validate_contained")
+            if callable(bound_validate) and bound_validate is not validate_contained:
+                validate_fn = bound_validate
         validate_fn(bpath, self.root, "backup_file")
         if not self.dry_run:
             ensure_dir(self.root, private=True, dry_run=False)
