@@ -316,14 +316,27 @@ class MigrationReviewSafety(WorkspaceTestCase):
         self.assertIn("# Kilo fixture", existing.read_text(encoding="utf-8"))
 
     def test_backup_destination_is_validated_before_any_write(self):
+        from contextlib import nullcontext
         from unittest.mock import patch
         target = self.write(self.work / "AGENTS.md", "# Existing\n")
         manager = migrate.BackupManager(self.root / "backups", self.home, self.work, False)
-        with patch.object(migrate, "validate_contained", side_effect=migrate.SafetyRefusalError(
-                "test_refusal", "synthetic refusal")) as validate, patch.object(
+        refusal = migrate.SafetyRefusalError("test_refusal", "synthetic refusal")
+        with patch.object(migrate, "validate_contained", side_effect=refusal) as validate, patch.object(
                 migrate, "atomic_write_bytes") as write:
-            with self.assertRaises(migrate.SafetyRefusalError):
-                manager.backup_if_exists(target)
+            fs_mod = sys.modules.get("mc_fs_safety") or getattr(migrate, "mc_fs_safety", None)
+            host_globals = getattr(migrate.BackupManager.backup_if_exists.__globals__, "get", None)
+            hg = host_globals("_HOST_GLOBALS") if callable(host_globals) else None
+            if isinstance(hg, dict) and "validate_contained" in hg:
+                with patch.dict(hg, {"validate_contained": validate}), (
+                    patch.object(fs_mod, "validate_contained", side_effect=refusal)
+                    if fs_mod is not None and hasattr(fs_mod, "validate_contained")
+                    else nullcontext()
+                ):
+                    with self.assertRaises(migrate.SafetyRefusalError):
+                        manager.backup_if_exists(target)
+            else:
+                with self.assertRaises(migrate.SafetyRefusalError):
+                    manager.backup_if_exists(target)
             validate.assert_called_once_with(manager.root / "workspace/AGENTS.md", manager.root, "backup_file")
             write.assert_not_called()
         self.assertFalse(manager.root.exists())
