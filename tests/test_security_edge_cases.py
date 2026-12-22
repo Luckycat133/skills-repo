@@ -273,8 +273,13 @@ class SecurityAndCliEdgeCaseTests(WorkspaceTestCase):
         dst = self.ws / "secret.env"
         mod.atomic_write_bytes(dst, b"API_KEY=tok\n", mode=0o600, private_parent=True)
         self.assertTrue(dst.is_file())
-        self.assertEqual(stat.S_IMODE(dst.stat().st_mode), 0o600)
-        self.assertEqual(stat.S_IMODE(self.ws.stat().st_mode), 0o700)
+        # POSIX file mode bits (0o600 / 0o700) are not enforceable on Windows:
+        # stat.S_IMODE reports 0o666 there regardless of the requested mode.
+        # atomic_write_bytes already applies the Windows ACL-based private path
+        # check instead (see _require_private_windows_path).
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(dst.stat().st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(self.ws.stat().st_mode), 0o700)
 
         outside = self.root / "outside_secret.env"
         outside.write_text("ORIGINAL", encoding="utf-8")
