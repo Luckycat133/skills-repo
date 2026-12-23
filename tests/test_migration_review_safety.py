@@ -332,7 +332,7 @@ class MigrationReviewSafety(WorkspaceTestCase):
                 patch.object(migrate, "atomic_write_bytes") as write:
             patches = []
             if fs_mod is not None and hasattr(fs_mod, "validate_contained"):
-                patches.append(patch.object(fs_mod, "validate_contained", side_effect=_raise_refusal))
+                patches.append(patch.object(fs_mod, "validate_contained", side_effect=validate))
             if isinstance(hg, dict) and "validate_contained" in hg:
                 patches.append(patch.dict(hg, {"validate_contained": validate}))
             with ExitStack() as stack:
