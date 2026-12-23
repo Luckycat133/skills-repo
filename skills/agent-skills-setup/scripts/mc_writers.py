@@ -569,12 +569,32 @@ def _load_claude_settings_payload(raw_bytes: bytes, *, redact_secrets: bool) -> 
     _, sec_found = _scan_and_redact_dict_secrets(parsed.get("env", {}), prefix="env", redact=False)
     return parsed, bool(sec_found) or _document_has_secrets(parsed)
 
+
 def _load_codex_settings_payload(raw_bytes: bytes, *, redact_secrets: bool) -> tuple[dict[str, Any], bool]:
     parsed = tomllib.loads(raw_bytes.decode("utf-8"))
     if redact_secrets:
         parsed, _ = _scan_and_redact_dict_secrets(parsed, redact=True)
     _, sec_found = _scan_and_redact_dict_secrets(parsed, redact=False)
     return parsed, bool(sec_found) or _document_has_secrets(parsed)
+
+
+def _json_utf8_bytes(payload: Any) -> bytes:
+    return (json.dumps(payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def _redact_json_container_payload(
+    raw_bytes: bytes, *, container_key: str | None = None, prefix: str | None = None,
+) -> bytes:
+    parsed = _load_json_dict(raw_bytes)
+    if container_key is None:
+        redacted, _ = _scan_and_redact_dict_secrets(parsed, redact=True)
+        return _json_utf8_bytes(redacted)
+    if isinstance(parsed.get(container_key), dict):
+        parsed = dict(parsed)
+        parsed[container_key] = _scan_and_redact_dict_secrets(
+            parsed[container_key], prefix=(prefix or container_key), redact=True,
+        )[0]
+    return _json_utf8_bytes(parsed)
 
 def _compare_existing_mcp_server(srv: NormalizedMcp, existing_map: dict[str, NormalizedMcp], dst_path: Path, *, redact_secrets: bool) -> dict[str, Any] | None:
     if srv.name not in existing_map:

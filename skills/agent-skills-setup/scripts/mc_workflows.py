@@ -704,13 +704,9 @@ def _stage_inventory_for_export(
             elif d.subkind == "codex_toml_settings":
                 doc_data = render_toml_document(_load_codex_settings_payload(d.content, redact_secrets=True)[0]).encode("utf-8")
             elif d.subkind == "antigravity_config_settings":
-                parsed_ag = _load_json_dict(d.content)
-                if isinstance(parsed_ag.get("userSettings"), dict):
-                    parsed_ag["userSettings"] = _scan_and_redact_dict_secrets(parsed_ag["userSettings"], prefix="userSettings", redact=True)[0]
-                doc_data = _json_utf8_bytes(parsed_ag)
+                doc_data = _WRITERS._redact_json_container_payload(d.content, container_key="userSettings")
             elif d.subkind == "antigravity_cli_settings":
-                parsed_cli = _load_json_dict(d.content)
-                doc_data = _json_utf8_bytes(_scan_and_redact_dict_secrets(parsed_cli, redact=True)[0])
+                doc_data = _WRITERS._redact_json_container_payload(d.content)
             elif doc_has_secrets:
                 doc_data = _redact_resource(d.content)
             doc_has_secrets = _resource_contains_secrets(doc_data)

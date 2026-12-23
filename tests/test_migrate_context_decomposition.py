@@ -277,6 +277,53 @@ class MigrateContextDecompositionTests(unittest.TestCase):
             finally:
                 wf._MAX_MANIFEST_JSON_BYTES = orig_max
 
+    def test_load_and_verify_bundle_rejects_symlink_escape_and_accepts_contained_bundle(self) -> None:
+        wf = _load("mc_workflows")
+        fs_mod = _load("mc_fs_safety")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            outside = root / "outside.txt"
+            outside.write_text("secret\n", encoding="utf-8")
+
+            bundle = root / "bundle"
+            (bundle / "files/cursor/project/instructions").mkdir(parents=True)
+            payload = b"rule body\n"
+            import hashlib
+            digest = hashlib.sha256(payload).hexdigest()
+            rel = "files/cursor/project/instructions/00-r-r.md"
+            manifest = {
+                "schema_version": 1,
+                "entries": [{
+                    "bundle_path": rel,
+                    "profile": "cursor",
+                    "category": "instructions",
+                    "scope": "project",
+                    "id": "r",
+                    "sha256": digest,
+                }],
+            }
+            import json
+            (bundle / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+            # Symlinked payload escaping bundle is rejected.
+            (bundle / rel).symlink_to(outside)
+            with self.assertRaises(wf.SafetyRefusalError) as ctx:
+                wf._load_and_verify_bundle(str(bundle))
+            self.assertEqual(ctx.exception.code, "symlink_escape")
+
+            # Replacing with an ordinary contained file succeeds.
+            (bundle / rel).unlink()
+            (bundle / rel).write_bytes(payload)
+            _, _, entries, verified = wf._load_and_verify_bundle(str(bundle))
+            self.assertEqual(len(entries), 1)
+            self.assertEqual(verified[rel], payload)
+
+            # Real containment check on fs_safety.
+            inside_file = bundle / "manifest.json"
+            fs_mod.validate_contained(inside_file, bundle, "manifest")
+            with self.assertRaises(fs_mod.SafetyRefusalError):
+                fs_mod.validate_contained(outside, bundle, "outside")
+
 
 if __name__ == "__main__":
     unittest.main()
