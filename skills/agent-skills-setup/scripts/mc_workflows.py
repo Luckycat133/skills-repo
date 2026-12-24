@@ -3,8 +3,8 @@ from __future__ import annotations
 import argparse
 import contextlib
 from datetime import datetime, timezone
-import hashlib
 import errno
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -38,6 +38,7 @@ SafetyRefusalError = _FS.SafetyRefusalError
 _lexical_abs = _FS._lexical_abs
 _resolve_cli_endpoint = _FS._resolve_cli_endpoint
 ensure_dir = _FS.ensure_dir
+hmac_sha256_hex = _FS.hmac_sha256_hex
 is_inside_autoload_dir = _FS.is_inside_autoload_dir
 sha256_bytes = _FS.sha256_bytes
 validate_contained = _FS.validate_contained
@@ -52,6 +53,9 @@ render_toml_document = getattr(_PARSERS, "render_toml_document", None) or _WRITE
 serialize_mcp_for_json_style = _PARSERS.serialize_mcp_for_json_style
 split_key_path = _PARSERS.split_key_path
 
+SUBKIND_OWNER_PROFILE = _WRITERS.SUBKIND_OWNER_PROFILE
+USER_ONLY_DOC_CATEGORIES = _WRITERS.USER_ONLY_DOC_CATEGORIES
+USER_ONLY_DOC_SUBKINDS = _WRITERS.USER_ONLY_DOC_SUBKINDS
 _WriteCtx = _WRITERS._WriteCtx
 _load_claude_settings_payload = _WRITERS._load_claude_settings_payload
 _load_codex_settings_payload = _WRITERS._load_codex_settings_payload
@@ -163,13 +167,16 @@ SCHEMA_VERSION = _mc_attr("SCHEMA_VERSION", "0.13.0")
 PROFILE_ALIASES = _mc_attr("PROFILE_ALIASES", _DISCOVERY.PROFILE_ALIASES)
 _RULE_LEAF_BYTES = _mc_attr("_RULE_LEAF_BYTES", 224)
 
+
 def _resolve_ws_home(args: argparse.Namespace) -> tuple[Path, Path]:
     return Path(args.workspace).expanduser().resolve(), Path(args.home).expanduser().resolve()
+
 
 def _require_nonempty_csv(raw: str, *, code: str, message: str) -> str:
     if not any(part.strip() for part in raw.split(",")):
         raise SafetyRefusalError(code, message)
     return raw
+
 
 def select_profiles(raw: str, workspace: Path, home: Path, scope: str, categories: set[str]) -> list[ProfileInventory]:
     if raw.strip().lower() == "all":
@@ -178,6 +185,7 @@ def select_profiles(raw: str, workspace: Path, home: Path, scope: str, categorie
     if not tokens:
         raise SafetyRefusalError("invalid_profiles", "Specify one or more profile names or 'all'.")
     return [discover_profile(p, workspace, home, scope, categories) for p in dict.fromkeys(resolve_profile(p) for p in tokens)]
+
 
 def _build_action_totals(actions: list[dict[str, Any]]) -> dict[str, Any]:
     counts = dict.fromkeys(("migrated", "noop", "conflict", "agent_handoff", "deferred"), 0)
@@ -190,6 +198,7 @@ def _build_action_totals(actions: list[dict[str, Any]]) -> dict[str, Any]:
             counts[outcome] += 1
     return {"total_actions": len(actions), "by_outcome": counts, "by_category": by_cat}
 
+
 def _migration_action_report(actions: list[dict[str, Any]]) -> dict[str, Any]:
     totals = _build_action_totals(actions)
     return {
@@ -198,6 +207,7 @@ def _migration_action_report(actions: list[dict[str, Any]]) -> dict[str, Any]:
         "agent_handoff": [a for a in actions if a["outcome"] == "agent_handoff"],
         "parked_or_deferred": [a for a in actions if a["outcome"] in ("agent_handoff", "deferred")],
     }
+
 
 def _subcommand_outcome_payload(
     command: str, args: argparse.Namespace, actions: list[dict[str, Any]], backups: BackupManager,
@@ -210,6 +220,7 @@ def _subcommand_outcome_payload(
         "actions": actions, "conflicts": [a for a in actions if a["outcome"] == "conflict"],
         **extra, "backups": [str(p) for p in backups.backed_up.values()], "warnings": warnings,
     }, (3 if (args.strict_conflicts and unresolved) else 0)
+
 
 def cmd_inspect(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if getattr(args, "list_profiles", False):
@@ -258,6 +269,7 @@ def cmd_inspect(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         })
     return {"ok": True, "command": "inspect", "version": SCHEMA_VERSION, "scope": args.scope, "totals": {"profiles": len(profiles_out), "by_category": totals_by_cat}, "profiles": profiles_out}, 0
 
+
 _CANONICAL_HOOK_EVENT_MAP: dict[str, list[str]] = {
     "PreToolUse": ["beforeShellExecution", "beforeMCPExecution", "PreToolUse"],
     "PostToolUse": ["afterFileEdit", "afterShellExecution", "PostToolUse"],
@@ -266,6 +278,7 @@ _CANONICAL_HOOK_EVENT_MAP: dict[str, list[str]] = {
     "UserPromptSubmit": ["beforeSubmitPrompt", "UserPromptSubmit"],
 }
 _HOOK_PROFILES_WITH_PREVIEW = frozenset({"claude-code", "cursor", "antigravity", "kiro"})
+
 
 def _extract_hook_event_keys(obj: Any) -> list[str]:
     events: list[str] = []
@@ -288,6 +301,7 @@ def _extract_hook_event_keys(obj: Any) -> list[str]:
 
     _walk(obj)
     return events
+
 
 def _preview_cross_ide_hook_mapping(
     raw_bytes: bytes, src_profile: str | None, dst_profile: str | None,
@@ -323,9 +337,11 @@ def _preview_cross_ide_hook_mapping(
         mapped[ev] = chosen
     return {"source_profile": src, "target_profile": dst, "events": mapped}
 
+
 def _fingerprint_value(payload: Any) -> str:
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:8]
+    return hmac_sha256_hex(raw, 8)
+
 
 def _inventory_comparable_entries(
     inv: ProfileInventory, scope: str, wanted_cats: set[str],
@@ -356,7 +372,28 @@ def _inventory_comparable_entries(
                 sec_names = sorted(x.get("name", "") for x in sec_list if isinstance(x, dict))
                 key = f"{sc}:{srv.name}"
                 entries["mcp"][key] = _fingerprint_value({
-                    "transport": srv.transport, "secret_names": sec_names, "has_secrets": has_sec,
+                    "transport": srv.transport,
+                    "command": srv.command,
+                    "args": list(srv.args),
+                    "url": srv.url,
+                    "cwd": srv.cwd,
+                    "env_digests": {
+                        k: hmac_sha256_hex(str(v).encode("utf-8"), 16)
+                        for k, v in sorted(srv.env.items())
+                    },
+                    "header_digests": {
+                        k: hmac_sha256_hex(str(v).encode("utf-8"), 16)
+                        for k, v in sorted(srv.headers.items())
+                    },
+                    "disabled": srv.disabled,
+                    "startup_timeout_sec": srv.startup_timeout_sec,
+                    "tool_timeout_sec": getattr(srv, "tool_timeout_sec", None),
+                    "tool_allow": sorted(srv.tool_allow),
+                    "tool_deny": sorted(srv.tool_deny),
+                    "knob_only": srv.knob_only,
+                    "stripped_grants": sorted(srv.stripped_grants),
+                    "secret_names": sec_names,
+                    "has_secrets": has_sec,
                 })
     if "env_secrets" in wanted_cats:
         for env in inv.env_files:
@@ -365,7 +402,9 @@ def _inventory_comparable_entries(
             sec_names = sorted(x.get("name", "") for x in env.secrets if isinstance(x, dict))
             key = f"{env.scope}:{env.name}"
             entries["env_secrets"][key] = _fingerprint_value({
-                "secret_names": sec_names, "has_secrets": bool(env.secrets),
+                "digest": hmac_sha256_hex(env.raw_text.encode("utf-8"), 16),
+                "secret_names": sec_names,
+                "has_secrets": bool(env.secrets),
             })
     for doc in inv.doc_items:
         if doc.category not in wanted_cats:
@@ -380,6 +419,7 @@ def _inventory_comparable_entries(
             "secret_names": sec_names, "has_secrets": bool(doc.secrets),
         })
     return entries
+
 
 def cmd_diff(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     src_raw = _require_nonempty_csv(args.source, code="invalid_source", message="Specify a source profile for --source.")
@@ -446,6 +486,7 @@ def cmd_diff(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         "ok": True,
         "command": "diff",
         "version": SCHEMA_VERSION,
+        "fingerprint_mode": "ephemeral_hmac_sha256",
         "source": src_prof,
         "scope": args.scope,
         "categories": sorted(wanted_cats),
@@ -454,6 +495,7 @@ def cmd_diff(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     }
     code = 3 if (getattr(args, "fail_on_drift", False) and any_drift) else 0
     return payload, code
+
 
 def _collect_unique_exclusions(invs: Iterable[ProfileInventory]) -> list[dict[str, str]]:
     excluded_all: list[dict[str, str]] = []
@@ -464,6 +506,7 @@ def _collect_unique_exclusions(invs: Iterable[ProfileInventory]) -> list[dict[st
                 seen_ex.add(ex["path"])
                 excluded_all.append(ex)
     return excluded_all
+
 
 def _apply_grouped_candidates(
     items: Iterable[Any], *, key_fn: Callable[[Any], Any], eq_fn: Callable[[Any, Any], bool],
@@ -478,6 +521,7 @@ def _apply_grouped_candidates(
         res = conflict_fn(first) if any(not eq_fn(first, other) for other in cands[1:]) else apply_fn(first)
         res["target_profile"] = target_profile
         out_actions.append(res)
+
 
 def execute_inventories_to_targets(
     invs: list[ProfileInventory], target_profiles: list[str], *, workspace: Path, home: Path, scope: str,
@@ -579,6 +623,7 @@ def execute_inventories_to_targets(
         "verification": {"level": "structural_and_syntax_only", "native_ide_runtime": "not-run"},
     }, (3 if (strict_conflicts and unresolved) else 0)
 
+
 def cmd_migrate(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     ws, home = _resolve_ws_home(args)
     targets = list(dict.fromkeys(resolve_profile(t) for t in args.target.split(",") if t.strip()))
@@ -595,6 +640,7 @@ def cmd_migrate(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     )
     payload["command"], payload["version"] = "migrate", SCHEMA_VERSION
     return payload, code
+
 
 def _render_transfer_markdown(
     out_dir: Path, invs: list[ProfileInventory], entries: list[dict[str, Any]],
@@ -633,8 +679,8 @@ def _render_transfer_markdown(
     ]
     return "\n".join(md).encode("utf-8")
 
+
 def _rule_transfer_leaf(index: int, rule: DiscoveredRule) -> str:
-    # Keep the logical source and rule ID in the manifest. Only alias the payload filename.
     leaf = f"{index:02d}-{rule.slug}-{rule.source_path.name}"
     encoded = leaf.encode("utf-8")
     if len(encoded) <= _RULE_LEAF_BYTES:
@@ -645,6 +691,7 @@ def _rule_transfer_leaf(index: int, rule: DiscoveredRule) -> str:
                 raise
     extension = ".mdc" if rule.source_path.suffix == ".mdc" else ".md"
     return f"{index:02d}-rule-{sha256_bytes(encoded)[:16]}{extension}"
+
 
 def _stage_inventory_for_export(
     inv: ProfileInventory, *, ws: Path, home: Path, redact_secrets: bool,
@@ -699,7 +746,7 @@ def _stage_inventory_for_export(
         doc_data, doc_has_secrets = d.content, bool(d.secrets) or _resource_contains_secrets(d.content)
         if redact_secrets:
             if d.subkind == "claude_settings":
-                doc_data = _json_utf8_bytes(_load_claude_settings_payload(d.content, redact_secrets=True)[0])
+                doc_data = _json_utf8_bytes(_load_claude_settings_payload(d.content, redact_secrets=True)[0] or {})
             elif d.subkind == "codex_toml_settings":
                 doc_data = render_toml_document(_load_codex_settings_payload(d.content, redact_secrets=True)[0]).encode("utf-8")
             elif d.subkind == "antigravity_config_settings":
@@ -728,6 +775,7 @@ def _stage_inventory_for_export(
                 "logical_source": f"$WORKSPACE/{ef.name}", "has_secrets": bool(sl) and not redact_secrets, "secrets": sl,
             })
 
+
 _MAX_MANIFEST_JSON_BYTES = 16 * 1024 * 1024
 _MAX_MANIFEST_ENTRIES = 10_000
 
@@ -746,7 +794,6 @@ def _move_pending_transfer(pending: Path, out_dir: Path) -> None:
     except OSError as exc:
         if exc.errno != errno.EXDEV:
             raise
-    # Cross-filesystem fallback: stage in a sibling temp dir on out_dir.parent, then rename.
     stage_parent = out_dir.parent
     stage_dir = Path(tempfile.mkdtemp(prefix=".transfer-exdev-", dir=stage_parent))
     staged_target = stage_dir / "bundle"
@@ -776,6 +823,7 @@ def _pending_transfer(out_dir: Path, *, dry_run: bool):
         yield pending
         _require_new_transfer_path(out_dir)
         _move_pending_transfer(pending, out_dir)
+
 
 def cmd_export_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     ws, home = _resolve_ws_home(args)
@@ -827,6 +875,7 @@ def cmd_export_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         "entries": [{"bundle_path": m["bundle_path"], "profile": m["profile"], "category": m["category"], "scope": m["scope"], "has_secrets": m["has_secrets"], "secrets": m["secrets"], "sha256_prefix": m["sha256"][:8]} for m in entries],
         "excluded": excluded_all,
     }, 0
+
 
 def _load_and_verify_bundle(raw_input: str) -> tuple[Path, dict[str, Any], list[dict[str, Any]], dict[str, bytes]]:
     in_lex = _lexical_abs(raw_input)
@@ -887,6 +936,7 @@ def _load_and_verify_bundle(raw_input: str) -> tuple[Path, dict[str, Any], list[
         verified[brel] = data
     return in_dir, manifest, entries, verified
 
+
 def cmd_import_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     for option, default in (("profiles", "all"), ("target", "same")):
         raw = getattr(args, option, None)
@@ -917,6 +967,21 @@ def cmd_import_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         name = checked_doc_name(e.get("id", ""))
         if esc not in ("project", "user"):
             raise SafetyRefusalError("invalid_entry_scope", "Invalid manifest entry scope")
+        entry_subkind = str(e.get("subkind") or "")
+        if (owner_prof := SUBKIND_OWNER_PROFILE.get(entry_subkind)) is not None and prof != owner_prof:
+            raise SafetyRefusalError(
+                "subkind_profile_mismatch",
+                f"Manifest entry '{name}' ({entry_subkind}) belongs to '{owner_prof}', not '{prof}'.",
+            )
+        if esc == "project" and (
+            cat in USER_ONLY_DOC_CATEGORIES
+            or entry_subkind in USER_ONLY_DOC_SUBKINDS
+            or (cat == "memory" and entry_subkind != "claude_project_memory")
+        ):
+            raise SafetyRefusalError(
+                "user_scope_entry_marked_project",
+                f"Manifest entry '{name}' ({cat}/{entry_subkind or 'default'}) is user-scope only and cannot be imported under project scope.",
+            )
         if args.scope != "all" and esc != args.scope:
             continue
         if cat not in wanted_categories:
@@ -985,6 +1050,7 @@ def cmd_import_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     payload["command"], payload["version"] = "import-device", SCHEMA_VERSION
     return payload, code
 
+
 def infer_mcp_style_from_key(key_path: str, fmt: str, path: Path) -> str:
     if fmt == "toml" or path.suffix.lower() == ".toml":
         return "codex_toml"
@@ -1001,6 +1067,7 @@ def infer_mcp_style_from_key(key_path: str, fmt: str, path: Path) -> str:
     if "windsurf" in path.parts:
         return "windsurf"
     return "antigravity" if "antigravity" in path.parts else "mcpServers"
+
 
 def cmd_patch_mcp(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     ws_lex, home_lex = _lexical_abs(args.workspace), _lexical_abs(args.home)
@@ -1032,6 +1099,7 @@ def cmd_patch_mcp(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     )
     all_actions = [*missing_servers, *res]
     return _subcommand_outcome_payload("patch-mcp", args, all_actions, backups, warnings, deferred=[a for a in all_actions if a["outcome"] == "deferred"])
+
 
 def cmd_sync_skills(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     """Copy verified SKILL.md folders from any profile or directory to any tool's skills dir."""
@@ -1087,6 +1155,7 @@ def cmd_sync_skills(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             warnings=warnings, dry_run=args.dry_run, redact_secrets=args.redact_secrets,
         ))
     return _subcommand_outcome_payload("sync-skills", args, actions, backups, warnings, deferred=[a for a in actions if a["outcome"] == "deferred"], excluded=excluded)
+
 
 def cmd_copy_files(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     """Generic out-of-band full-copy primitive (never symlinks) for any file or directory."""

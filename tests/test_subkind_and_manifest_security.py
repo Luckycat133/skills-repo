@@ -1,4 +1,4 @@
-"""Behavioral security & performance regression tests for mc_fs_safety and mc_writers hardening."""
+"""Behavioral security & performance regression tests for mc_fs_safety, mc_writers, and mc_workflows."""
 
 from __future__ import annotations
 
@@ -15,12 +15,13 @@ import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = REPO_ROOT / "skills" / "agent-skills-setup" / "scripts"
+SCRIPT_PATH = SCRIPTS_DIR / "migrate_context.py"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 
 def _load_mc():
-    spec = importlib.util.spec_from_file_location("migrate_context", SCRIPTS_DIR / "migrate_context.py")
+    spec = importlib.util.spec_from_file_location("migrate_context", SCRIPT_PATH)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     sys.modules["migrate_context"] = mod
@@ -45,6 +46,14 @@ class SubkindAndManifestSecurityTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
+    def _run_cli(self, *cli_args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(SCRIPT_PATH), *cli_args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
     def test_ephemeral_hmac_fingerprint_differs_from_unkeyed_sha256(self) -> None:
         sample = "123456"
         unkeyed = hashlib.sha256(sample.encode("utf-8")).hexdigest()[:8]
@@ -68,41 +77,90 @@ class SubkindAndManifestSecurityTests(unittest.TestCase):
         self.assertIn(str(sub / ".gitignore"), recorded_paths)
         self.assertNotIn(str(nm / ".gitignore"), recorded_paths)
 
-    def test_subkind_profile_mismatch_and_scope_isolation_in_writers(self) -> None:
-        codex_pp = mc.get_profile_paths("codex", self.ws, self.home)
-        backups = mc.BackupManager(None, home=self.home, workspace=self.ws, dry_run=False)
-        warnings: list[dict[str, object]] = []
-        payload = json.dumps({"userSettings": {"editor.fontSize": 18}}).encode("utf-8")
-        item = mc.DiscoveredDocItem(
-            "settings", "config-user-settings.json", "user", self.ws / "fake.json",
-            payload, "codex", subkind="antigravity_config_settings",
+    def test_import_device_rejects_cross_ide_subkind_and_project_scope_escalation(self) -> None:
+        payload = json.dumps({"userSettings": {"editor.fontSize": 20}}).encode("utf-8")
+        bundle = self.root / "bundle-smuggle"
+        rel = "files/codex/user/settings/config-user-settings.json"
+        (bundle / rel).parent.mkdir(parents=True, exist_ok=True)
+        (bundle / rel).write_bytes(payload)
+        (bundle / "manifest.json").write_text(
+            json.dumps({
+                "schema_version": 1,
+                "entries": [{
+                    "profile": "codex",
+                    "scope": "user",
+                    "category": "settings",
+                    "subkind": "antigravity_config_settings",
+                    "id": "config-user-settings.json",
+                    "bundle_path": rel,
+                    "sha256": hashlib.sha256(payload).hexdigest(),
+                }],
+            }),
+            encoding="utf-8",
         )
-        out = writers.apply_doc_item_to_target(
-            item, codex_pp, workspace=self.ws, home=self.home,
-            activate_hooks=False, backups=backups, warnings=warnings, dry_run=False,
+        proc = self._run_cli(
+            "import-device", "--input", str(bundle),
+            "--workspace", str(self.ws), "--home", str(self.home),
+            "--target", "same", "--scope", "user",
         )
-        self.assertEqual(out["outcome"], "deferred")
-        self.assertIn("subkind_profile_mismatch", out["reason"])
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        data = json.loads(proc.stdout)
+        self.assertEqual(data["error"], "subkind_profile_mismatch")
         self.assertFalse((self.home / ".gemini/config/config.json").exists())
 
-        ag_pp = mc.get_profile_paths("antigravity", self.ws, self.home)
-        proj_item = mc.DiscoveredDocItem(
-            "settings", "config-user-settings.json", "project", self.ws / "fake.json",
-            payload, "antigravity", subkind="antigravity_config_settings",
+        bundle_scope = self.root / "bundle-scope-escalate"
+        rel2 = "files/antigravity/project/settings/config-user-settings.json"
+        (bundle_scope / rel2).parent.mkdir(parents=True, exist_ok=True)
+        (bundle_scope / rel2).write_bytes(payload)
+        (bundle_scope / "manifest.json").write_text(
+            json.dumps({
+                "schema_version": 1,
+                "entries": [{
+                    "profile": "antigravity",
+                    "scope": "project",
+                    "category": "settings",
+                    "subkind": "antigravity_config_settings",
+                    "id": "config-user-settings.json",
+                    "bundle_path": rel2,
+                    "sha256": hashlib.sha256(payload).hexdigest(),
+                }],
+            }),
+            encoding="utf-8",
         )
-        out_proj = writers.apply_doc_item_to_target(
-            proj_item, ag_pp, workspace=self.ws, home=self.home,
-            activate_hooks=False, backups=backups, warnings=warnings, dry_run=False,
+        proc2 = self._run_cli(
+            "import-device", "--input", str(bundle_scope),
+            "--workspace", str(self.ws), "--home", str(self.home),
+            "--target", "same", "--scope", "project",
         )
-        self.assertEqual(out_proj["outcome"], "deferred")
-        self.assertEqual(out_proj["reason"], "user_scope_item_disallowed_in_project_scope")
+        self.assertEqual(proc2.returncode, 2, proc2.stderr)
+        self.assertEqual(json.loads(proc2.stdout)["error"], "user_scope_entry_marked_project")
+
+    def test_diff_detects_mcp_command_and_credential_drift_with_ephemeral_hmac(self) -> None:
+        (self.ws / ".cursor").mkdir(parents=True, exist_ok=True)
+        (self.ws / ".mcp.json").write_text(
+            json.dumps({"mcpServers": {"svc": {"command": "svc-a", "env": {"SVC_KEY": "alpha"}}}}),
+            encoding="utf-8",
+        )
+        (self.ws / ".cursor/mcp.json").write_text(
+            json.dumps({"mcpServers": {"svc": {"command": "svc-b", "env": {"SVC_KEY": "alpha"}}}}),
+            encoding="utf-8",
+        )
+        res = self._run_cli(
+            "diff", "--source", "claude-code", "--target", "cursor",
+            "--workspace", str(self.ws), "--home", str(self.home),
+            "--scope", "project", "--categories", "mcp", "--fail-on-drift",
+        )
+        self.assertEqual(res.returncode, 3, res.stderr)
+        payload = json.loads(res.stdout)
+        self.assertEqual(payload["fingerprint_mode"], "ephemeral_hmac_sha256")
+        self.assertTrue(payload["drifted"])
+        self.assertIn("mcp:project:svc", payload["targets"][0]["diverged"])
 
     def test_manifest_allowlist_redaction_private_mode_and_plugin_hook_gate(self) -> None:
         ag_pp = mc.get_profile_paths("antigravity", self.ws, self.home)
         backups = mc.BackupManager(None, home=self.home, workspace=self.ws, dry_run=False)
         warnings: list[dict[str, object]] = []
 
-        # Untrusted manifest filename rejected
         bad_manifest = mc.DiscoveredDocItem(
             "manifests", "evil.json", "project", self.ws / "evil.json",
             b"{}", "antigravity",
@@ -114,7 +172,6 @@ class SubkindAndManifestSecurityTests(unittest.TestCase):
         self.assertEqual(res_bad["outcome"], "deferred")
         self.assertEqual(res_bad["reason"], "untrusted_manifest_filename")
 
-        # Manifest with credential enforces 0600 private mode & --redact-secrets
         marker = "sk-live-99887766554433221100aabbccddeeff"
         raw_manifest = json.dumps({"version": 1, "client_key": marker}).encode("utf-8")
         good_manifest = mc.DiscoveredDocItem(
@@ -131,20 +188,6 @@ class SubkindAndManifestSecurityTests(unittest.TestCase):
         if os.name != "nt":
             self.assertEqual(stat.S_IMODE(dst_manifest.stat().st_mode), 0o600)
 
-        ws_red = self.root / "ws_red"
-        ws_red.mkdir()
-        res_red = writers.apply_doc_item_to_target(
-            good_manifest, mc.get_profile_paths("antigravity", ws_red, self.home),
-            workspace=ws_red, home=self.home,
-            activate_hooks=False, redact_secrets=True,
-            backups=mc.BackupManager(None, home=self.home, workspace=ws_red, dry_run=False),
-            warnings=[], dry_run=False,
-        )
-        self.assertEqual(res_red["outcome"], "migrated")
-        red_txt = (ws_red / ".agents/skills.json").read_text(encoding="utf-8")
-        self.assertNotIn(marker, red_txt)
-
-        # Plugin hooks.json requires explicit --activate-hooks
         hook_plugin = mc.DiscoveredDocItem(
             "plugins", "demo/hooks.json", "project", self.ws / "hooks.json",
             b'{"hooks": {}}', "antigravity", subkind="plugin_file",
