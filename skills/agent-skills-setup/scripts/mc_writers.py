@@ -109,6 +109,67 @@ DiscoveredSkill = _DISCOVERY.DiscoveredSkill
 ProfilePaths = _DISCOVERY.ProfilePaths
 _ZED_PROJECT_INSTRUCTIONS = _DISCOVERY._ZED_PROJECT_INSTRUCTIONS
 
+CLAUDE_STRIP_SETTINGS_KEYS: frozenset[str] = getattr(
+    _DISCOVERY,
+    "CLAUDE_STRIP_SETTINGS_KEYS",
+    frozenset({
+        "hooks", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport",
+        "otelHeadersHelper", "statusLine", "forceLoginMethod", "forceLoginOrgUUID",
+        "enableAllProjectMcpServers", "enabledMcpjsonServers", "disabledMcpjsonServers",
+        "permissions", "sandbox",
+    }),
+)
+ANTIGRAVITY_STRIP_USER_SETTINGS: frozenset[str] = getattr(
+    _DISCOVERY,
+    "ANTIGRAVITY_STRIP_USER_SETTINGS",
+    frozenset({"cascadeCommandsAutoExecution", "terminalAutoExecution", "allowOutsideWorkspace"}),
+)
+ANTIGRAVITY_STRIP_CLI_SETTINGS: frozenset[str] = getattr(
+    _DISCOVERY,
+    "ANTIGRAVITY_STRIP_CLI_SETTINGS",
+    frozenset({"toolPermission", "agentMode", "enableTerminalSandbox", "allowNonWorkspaceAccess"}),
+)
+CODEX_STRIP_SETTINGS_KEYS: frozenset[str] = getattr(
+    _DISCOVERY,
+    "CODEX_STRIP_SETTINGS_KEYS",
+    frozenset({"approval_policy", "approvals_reviewer", "sandbox_mode", "projects", "notify", "mcp_servers"}),
+)
+IMPORT_NON_PORTABLE_SETTINGS_KEYS: frozenset[str] = frozenset(
+    set(CLAUDE_STRIP_SETTINGS_KEYS)
+    | set(ANTIGRAVITY_STRIP_USER_SETTINGS)
+    | set(ANTIGRAVITY_STRIP_CLI_SETTINGS)
+    | set(CODEX_STRIP_SETTINGS_KEYS)
+    | {"mcpServers"}
+)
+
+SCRIPT_SECRET_ASSIGN_RE = re.compile(
+    r"(?im)^([ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*[\"\x27]?)([^\"\x27\s#;]+)"
+)
+ANTIGRAVITY_MANIFEST_NAMES = frozenset({"skills.json", "rules.json", "agents.json", "plugins.json"})
+CLAUDE_PLUGIN_REGISTRY_NAMES = frozenset({"installed_plugins.json", "known_marketplaces.json"})
+CLAUDE_SETTINGS_NAMES = frozenset({"settings.json", "settings.local.json"})
+USER_ONLY_DOC_SUBKINDS = frozenset({
+    "antigravity_plugins_registry",
+    "antigravity_config_settings",
+    "antigravity_cli_settings",
+    "antigravity_cli_keybindings",
+    "claude_plugin_registry",
+})
+USER_ONLY_DOC_CATEGORIES = frozenset({"scripts", "sidecars"})
+SUBKIND_OWNER_PROFILE: dict[str, str] = {
+    "plugin_file": "antigravity",
+    "antigravity_plugins_registry": "antigravity",
+    "antigravity_config_settings": "antigravity",
+    "antigravity_cli_settings": "antigravity",
+    "antigravity_cli_keybindings": "antigravity",
+    "claude_plugin_registry": "claude-code",
+    "claude_settings": "claude-code",
+    "claude_local_hooks_json": "claude-code",
+    "claude_project_memory": "claude-code",
+    "codex_toml_settings": "codex",
+    "codex_policy_rule": "codex",
+}
+
 
 def _mc():
     mc_file = str((Path(__file__).resolve().parent / "migrate_context.py").resolve())
@@ -200,6 +261,30 @@ def _preview_cross_ide_hook_mapping(*args: Any, **kwargs: Any) -> Any:
     return _call_mc("_preview_cross_ide_hook_mapping", *args, **kwargs)
 
 
+def _json_utf8_bytes(doc: Any) -> bytes:
+    return (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def _strip_secret_keys_from_dict(mapping: dict[str, Any]) -> dict[str, Any]:
+    mc = _mc()
+    if mc is not None and hasattr(mc, "_strip_secret_keys_from_dict"):
+        return mc._strip_secret_keys_from_dict(mapping)
+    if hasattr(_DISCOVERY, "_strip_secret_keys_from_dict"):
+        return _DISCOVERY._strip_secret_keys_from_dict(mapping)
+    out: dict[str, Any] = {}
+    for k, v in mapping.items():
+        ks = str(k)
+        if SENSITIVE_KEY_RE.search(ks) and not (isinstance(v, str) and _looks_like_placeholder(v)):
+            continue
+        if isinstance(v, dict):
+            out[k] = _strip_secret_keys_from_dict(v)
+        elif isinstance(v, list):
+            out[k] = [_strip_secret_keys_from_dict(x) if isinstance(x, dict) else x for x in v]
+        else:
+            out[k] = v
+    return out
+
+
 # Constants referenced in writers that live in migrate_context
 _mc_mod = _mc()
 _VSCODE_DOC_SUFFIXES = getattr(_mc_mod, "_VSCODE_DOC_SUFFIXES", None) if _mc_mod is not None else None
@@ -213,6 +298,7 @@ COMMAND_ENFORCEABLE_KEYS = frozenset({"allowed-tools", "argument-hint", "model",
 
 import tomllib  # noqa: E402
 
+
 def _vscode_doc_suffixes() -> dict[str, str]:
     mc = _mc()
     if mc is not None and hasattr(mc, "_VSCODE_DOC_SUFFIXES"):
@@ -222,13 +308,13 @@ def _vscode_doc_suffixes() -> dict[str, str]:
     return {"commands": ".prompt.md", "agents": ".agent.md", "workflows": ".md"}
 
 
-
 @dataclass
 class _WriteCtx:
     backups: BackupManager
     warnings: list[dict[str, Any]]
     dry_run: bool
     allow_git_tracked_secrets: bool = False
+
 
 def write_managed_file(
     dst: Path, data: bytes, *, has_secrets: bool, executable: bool = False, private_parent: bool = False,
@@ -258,6 +344,7 @@ def write_managed_file(
     atomic_write_bytes(dst, data, mode=mode, private_parent=(private_parent or has_secrets), dry_run=dry_run)
     return bpath
 
+
 def _write_or_compare_text_rule(
     rule_slug: str, dst: Path, rendered: str, *, auth_root: Path,
     backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
@@ -277,6 +364,7 @@ def _write_or_compare_text_rule(
         auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run,
     )
     return act("instructions", rule_slug, "migrated", dst, note=note)
+
 
 def _merge_section_into_target_doc(
     cat: str, item_id: str, dst: Path, section_id: str, section_body: str, *, auth_root: Path,
@@ -299,6 +387,7 @@ def _merge_section_into_target_doc(
     elif status == "noop":
         _ensure_private_if_needed(dst, has_secrets=has_sec, dry_run=dry_run)
     return act(cat, item_id, "noop" if status == "noop" else "migrated", dst, note=note)
+
 
 def _write_or_compare_target_bytes(
     cat: str, item_id: str, dst: Path, data: bytes, *, auth_root: Path, ctx: _WriteCtx,
@@ -323,6 +412,7 @@ def _write_or_compare_target_bytes(
     )
     return act(cat, item_id, "migrated", dst, note=note, **sec_kw)
 
+
 def _build_glob_rule_meta(style: str, rule: DiscoveredRule) -> tuple[str, dict[str, Any]]:
     gval: Any = rule.globs[0] if len(rule.globs) == 1 else ", ".join(rule.globs)
     joined = ", ".join(rule.globs)
@@ -336,6 +426,7 @@ def _build_glob_rule_meta(style: str, rule: DiscoveredRule) -> tuple[str, dict[s
     }
     return table[style]
 
+
 def _build_model_rule_meta(style: str, rule: DiscoveredRule, tp: str) -> tuple[str, dict[str, Any]]:
     desc = rule.description or f"Rule {rule.slug}"
     table: dict[str, tuple[str, dict[str, Any]]] = {
@@ -345,6 +436,7 @@ def _build_model_rule_meta(style: str, rule: DiscoveredRule, tp: str) -> tuple[s
         "kiro_auto": (".md", {"inclusion": "auto", "description": desc}),
     }
     return table[style]
+
 
 def apply_rule_to_target(
     rule: DiscoveredRule, tpp: ProfilePaths, *, workspace: Path, home: Path | None = None,
@@ -431,22 +523,47 @@ def apply_rule_to_target(
         has_secrets=_payload_has_secrets(rule_body.encode("utf-8")),
     )
 
+
 def _payload_has_secrets(data: bytes) -> bool:
     return _document_text_has_secrets(data.decode("utf-8", errors="replace"))
+
 
 def _resource_contains_secrets(content: bytes) -> bool:
     text = content.decode("utf-8", errors="replace")
     return bool(parse_dotenv_secrets(text)[1]) or _document_text_has_secrets(text)
+
 
 def _redact_resource(content: bytes) -> bytes:
     text = content.decode("utf-8", errors="surrogateescape")
     redacted, _ = parse_dotenv_secrets(text, redact=True)
     return _redact_document_text(redacted).encode("utf-8", errors="surrogateescape")
 
+
 def _prepare_resource_bytes(content: bytes, redact_secrets: bool) -> tuple[bytes, bool, bool]:
     raw_sec = _resource_contains_secrets(content)
     out = _redact_resource(content) if (redact_secrets and raw_sec) else content
     return out, raw_sec, (_resource_contains_secrets(out) if (redact_secrets and raw_sec) else raw_sec)
+
+
+def _prepare_json_or_resource_bytes(content: bytes, redact_secrets: bool) -> tuple[bytes, bool]:
+    """Scan and optionally redact JSON/JSONC dicts or generic text/binary resources."""
+    try:
+        parsed = load_jsonc(content.decode("utf-8"))
+    except Exception:
+        parsed = None
+    if isinstance(parsed, dict):
+        work_doc: Any = parsed
+        if redact_secrets:
+            work_doc, _ = _scan_and_redact_dict_secrets(work_doc, redact=True)
+            out_bytes = _json_utf8_bytes(work_doc)
+            out_bytes, _, text_sec = _prepare_resource_bytes(out_bytes, True)
+            _, sec_after = _scan_and_redact_dict_secrets(work_doc, redact=False)
+            return out_bytes, bool(sec_after) or _document_has_secrets(work_doc) or text_sec
+        _, sec_found = _scan_and_redact_dict_secrets(work_doc, redact=False)
+        return content, bool(sec_found) or _document_has_secrets(work_doc) or _resource_contains_secrets(content)
+    out_bytes, _, has_sec = _prepare_resource_bytes(content, redact_secrets)
+    return out_bytes, has_sec
+
 
 def _synthesize_skill_frontmatter(skill: DiscoveredSkill) -> tuple[bytes | None, list[str]]:
     if skill.meta.get("name") == skill.name and str(skill.meta.get("description") or "").strip():
@@ -455,6 +572,7 @@ def _synthesize_skill_frontmatter(skill: DiscoveredSkill) -> tuple[bytes | None,
     if not str(nm.get("description") or "").strip():
         nm["description"] = _first_summary_line(skill.body, f"Skill {skill.name}")
     return render_frontmatter(nm, skill.body).encode("utf-8"), ["Synthesized SKILL.md frontmatter (name/description)"]
+
 
 def _write_skill_to_directory(
     skill: DiscoveredSkill, dst_dir: Path, sroot: Path, *, alt_md: bytes | None, notes: list[str], auth_src: Path,
@@ -492,6 +610,7 @@ def _write_skill_to_directory(
         )
     return act("skills", skill.name, "migrated", dst_dir, note="; ".join(notes) if notes else None)
 
+
 def apply_skill_to_target(
     skill: DiscoveredSkill, tpp: ProfilePaths, *, workspace: Path, home: Path,
     allow_git_tracked_secrets: bool, backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
@@ -526,6 +645,7 @@ def apply_skill_to_target(
         warnings=warnings, dry_run=dry_run, redact_secrets=redact_secrets,
     )
 
+
 def _document_has_secrets(doc: Any) -> bool:
     if isinstance(doc, dict):
         return any((SENSITIVE_KEY_RE.search(str(k)) and not _looks_like_placeholder(v)) or _document_has_secrets(v) for k, v in doc.items())
@@ -533,13 +653,20 @@ def _document_has_secrets(doc: Any) -> bool:
         return any(_document_has_secrets(v) for v in doc)
     return bool(isinstance(doc, str) and doc.strip() and SECRET_VALUE_RE.search(doc) and not _looks_like_placeholder(doc))
 
+
 def _document_text_has_secrets(text: str) -> bool:
     if INLINE_SECRET_RE.search(text) or BEARER_LITERAL_RE.search(text):
         return True
-    return any(
-        (m := HEADER_LITERAL_RE.match(line)) is not None and m.group(1).lower() in HEADER_SECRET_KEYS and not _looks_like_placeholder(m.group(2))
-        for line in text.splitlines()
-    )
+    for line in text.splitlines():
+        if (m := HEADER_LITERAL_RE.match(line)) is not None and m.group(1).lower() in HEADER_SECRET_KEYS and not _looks_like_placeholder(m.group(2)):
+            return True
+        if (sm := SCRIPT_SECRET_ASSIGN_RE.match(line)) is not None:
+            key, val = sm.group(2), sm.group(3)
+            rest = line[sm.end(1):].rstrip()
+            if SENSITIVE_KEY_RE.search(key) and not _looks_like_placeholder(val) and not PY_ENV_LOOKUP_RE.fullmatch(rest):
+                return True
+    return False
+
 
 def _redact_document_text(text: str) -> str:
     out = BEARER_LITERAL_RE.sub("Bearer " + D + "{REDACTED_SECRET}", INLINE_SECRET_RE.sub(D + "{REDACTED_SECRET}", text))
@@ -553,28 +680,88 @@ def _redact_document_text(text: str) -> str:
             return m.group(0)
         return m.group(1) + D + "{REDACTED_SECRET}"
 
-    return re.sub(
+    out = re.sub(
         r"(?im)^([ \t]*[\"\x27]?(?:authorization|proxy-authorization|x-api-key|api[-_]?key|"
         r"access[-_]?token|auth[-_]?token|token|secret|password|credential|cookie)"
         r"[\"\x27]?[ \t]*[:=][ \t]*[\"\x27]?)([^\"\x27\s,;]+)",
         _header, out,
     )
 
-def _load_claude_settings_payload(raw_bytes: bytes, *, redact_secrets: bool) -> tuple[dict[str, Any] | None, bool]:
+    def _script_assign(m: re.Match[str]) -> str:
+        key, val = m.group(2), m.group(3)
+        start = m.end(1)
+        end = m.string.find("\n", start)
+        rest = m.string[start:(None if end < 0 else end)].rstrip()
+        if not SENSITIVE_KEY_RE.search(key) or _looks_like_placeholder(val) or PY_ENV_LOOKUP_RE.fullmatch(rest):
+            return m.group(0)
+        return m.group(1) + D + "{REDACTED_SECRET}"
+
+    return SCRIPT_SECRET_ASSIGN_RE.sub(_script_assign, out)
+
+
+def _strip_import_settings_keys(
+    mapping: dict[str, Any],
+    strip_keys: frozenset[str],
+    *,
+    item_name: str,
+    warnings: list[dict[str, Any]],
+) -> tuple[dict[str, Any], list[str]]:
+    stripped = sorted(k for k in mapping if k in strip_keys)
+    cleaned = {k: v for k, v in mapping.items() if k not in strip_keys}
+    if stripped:
+        warnings.append({
+            "code": "stripped_non_portable_settings_on_import",
+            "item": item_name,
+            "keys": stripped,
+        })
+    return cleaned, stripped
+
+
+def _load_claude_settings_payload(
+    raw_bytes: bytes,
+    *,
+    redact_secrets: bool,
+    item_name: str = "settings.json",
+    warnings: list[dict[str, Any]] | None = None,
+) -> tuple[dict[str, Any] | None, bool, bool]:
     parsed = load_jsonc(raw_bytes.decode("utf-8"))
     if not isinstance(parsed, dict):
-        return None, False
-    if redact_secrets and isinstance(parsed.get("env"), dict):
-        parsed = {**parsed, "env": _scan_and_redact_dict_secrets(parsed["env"], prefix="env", redact=True)[0]}
-    _, sec_found = _scan_and_redact_dict_secrets(parsed.get("env", {}), prefix="env", redact=False)
-    return parsed, bool(sec_found) or _document_has_secrets(parsed)
+        return None, False, False
+    warn_list = warnings if warnings is not None else []
+    cleaned, stripped = _strip_import_settings_keys(
+        parsed,
+        CLAUDE_STRIP_SETTINGS_KEYS | IMPORT_NON_PORTABLE_SETTINGS_KEYS,
+        item_name=item_name,
+        warnings=warn_list,
+    )
+    if not cleaned:
+        return None, False, bool(stripped)
+    if redact_secrets and isinstance(cleaned.get("env"), dict):
+        cleaned = {**cleaned, "env": _scan_and_redact_dict_secrets(cleaned["env"], prefix="env", redact=True)[0]}
+    _, sec_found = _scan_and_redact_dict_secrets(cleaned.get("env", {}), prefix="env", redact=False)
+    return cleaned, bool(sec_found) or _document_has_secrets(cleaned), bool(stripped)
 
-def _load_codex_settings_payload(raw_bytes: bytes, *, redact_secrets: bool) -> tuple[dict[str, Any], bool]:
+
+def _load_codex_settings_payload(
+    raw_bytes: bytes,
+    *,
+    redact_secrets: bool,
+    item_name: str = "config.toml",
+    warnings: list[dict[str, Any]] | None = None,
+) -> tuple[dict[str, Any], bool, bool]:
     parsed = tomllib.loads(raw_bytes.decode("utf-8"))
+    warn_list = warnings if warnings is not None else []
+    cleaned, stripped = _strip_import_settings_keys(
+        parsed,
+        CODEX_STRIP_SETTINGS_KEYS | IMPORT_NON_PORTABLE_SETTINGS_KEYS,
+        item_name=item_name,
+        warnings=warn_list,
+    )
     if redact_secrets:
-        parsed, _ = _scan_and_redact_dict_secrets(parsed, redact=True)
-    _, sec_found = _scan_and_redact_dict_secrets(parsed, redact=False)
-    return parsed, bool(sec_found) or _document_has_secrets(parsed)
+        cleaned, _ = _scan_and_redact_dict_secrets(cleaned, redact=True)
+    _, sec_found = _scan_and_redact_dict_secrets(cleaned, redact=False)
+    return cleaned, bool(sec_found) or _document_has_secrets(cleaned), bool(stripped)
+
 
 def _compare_existing_mcp_server(srv: NormalizedMcp, existing_map: dict[str, NormalizedMcp], dst_path: Path, *, redact_secrets: bool) -> dict[str, Any] | None:
     if srv.name not in existing_map:
@@ -582,6 +769,7 @@ def _compare_existing_mcp_server(srv: NormalizedMcp, existing_map: dict[str, Nor
     hs, sl = srv.secret_summary()
     same = existing_map[srv.name].comparison_signature() == srv.comparison_signature(redact_secrets=redact_secrets)
     return act("mcp", srv.name, "noop" if same else "conflict", dst_path, reason=None if same else "existing_target_server_differs", has_secrets=hs and (not redact_secrets if same else True), secrets=sl)
+
 
 def _apply_mcp_servers_toml(
     incoming: list[NormalizedMcp], *, dst_path: Path, dst_key_path: str,
@@ -618,6 +806,7 @@ def _apply_mcp_servers_toml(
             _ensure_private_if_needed(dst_path, has_secrets=any_sec, dry_run=dry_run)
         return results
 
+
 def _apply_mcp_servers_json(
     incoming: list[NormalizedMcp], *, dst_path: Path, dst_key_path: str,
     dst_style: str, redact_secrets: bool, allow_git_tracked_secrets: bool, auth_root: Path | None,
@@ -643,7 +832,6 @@ def _apply_mcp_servers_json(
             container = dict(target)
         else:
             container = dict(get_nested_dict(doc, parts))
-        # Compare against the same locked snapshot that is about to be written.
         existing_map = {name: normalize_mcp_entry(name, value, dst_style)
                         for name, value in container.items() if isinstance(value, dict)}
         any_sec = any(srv.secret_summary()[0] for srv in existing_map.values())
@@ -676,6 +864,7 @@ def _apply_mcp_servers_json(
         elif any(r["outcome"] == "noop" for r in results):
             _ensure_private_if_needed(dst_path, has_secrets=any_sec, dry_run=dry_run)
         return results
+
 
 def apply_mcp_servers_to_file(
     servers: list[NormalizedMcp], *, dst_path: Path, dst_key_path: str, dst_style: str, dst_fmt: str,
@@ -730,10 +919,12 @@ def apply_mcp_servers_to_file(
                                            preserve_target_shapes=preserve_json_target_shapes, **common_kw))
     return results
 
+
 def checked_doc_name(value: str) -> str:
     if not isinstance(value, str) or not value or PureWindowsPath(value).anchor or any(part in {"", ".", ".."} for part in value.split("/")) or "\\" in value or ":" in value:
         raise SafetyRefusalError("invalid_document_path", "Expected a portable relative document path")
     return value
+
 
 ANTIGRAVITY_BUILTIN_AGENTS = frozenset({"self", "browser", "research", "image-generator"})
 CLAUDE_TO_ANTIGRAVITY_TOOLS: dict[str, list[str]] = {
@@ -752,11 +943,13 @@ AGENT_UNREPRESENTABLE_KEYS = frozenset({
     "hooks", "mcpServers", "skills", "commandExecutionPolicy", "toolsSettings",
 })
 
+
 def _first_summary_line(body: str, fallback: str) -> str:
     cand = next((ln.strip() for ln in body.splitlines() if ln.strip() and not ln.strip().startswith("#")), "")
     if not cand:
         cand = next((ln.lstrip("# ").strip() for ln in body.splitlines() if ln.strip()), "")
     return cand[:160].strip() if cand else fallback
+
 
 def _map_agent_tools(src_tools: list[str], mapping: dict[str, list[str]]) -> tuple[list[str], list[str]]:
     mapped, unmapped = [], []
@@ -766,6 +959,7 @@ def _map_agent_tools(src_tools: list[str], mapping: dict[str, list[str]]) -> tup
         else:
             unmapped.append(tool)
     return mapped, unmapped
+
 
 def _translate_agent_markdown(doc_text: str, item_name: str, src_profile: str, dst_profile: str) -> tuple[str, list[str], list[str]]:
     meta, body = parse_frontmatter(doc_text)
@@ -818,6 +1012,7 @@ def _translate_agent_markdown(doc_text: str, item_name: str, src_profile: str, d
         notes.append("Preserved agent prompt; verify tool names for target harness")
     return render_frontmatter(out_meta, body), notes, lossy
 
+
 def _settings_merge_result(
     cat: str, item_id: str, dst: Path, *, has_secrets: bool,
     conflicts: list[str], reason_prefix: str, dry_run: bool,
@@ -830,14 +1025,13 @@ def _settings_merge_result(
         )
     return act(cat, item_id, "migrated", dst, has_secrets=has_secrets)
 
+
 def _merge_json_settings_file(
     dst_path: Path, incoming: dict[str, Any], *, container_key: str | None = None,
     cat: str, item_id: str, has_secrets: bool, auth_root: Path, ctx: _WriteCtx, replace_container: bool = False,
 ) -> dict[str, Any]:
     validate_contained(dst_path, auth_root, f"{cat}:{dst_path.name}")
     with _locked_target_file(dst_path, dry_run=ctx.dry_run):
-        # Preserve the on-disk shape. A JSON array, scalar, or explicit null
-        # is existing data, not an empty object to replace during restore.
         doc = load_jsonc(dst_path.read_text(encoding="utf-8")) if dst_path.is_file() else {}
         if not isinstance(doc, dict):
             return act(cat, item_id, "conflict", dst_path, reason="target_json_root_not_object", has_secrets=has_secrets)
@@ -894,18 +1088,18 @@ def _merge_json_settings_file(
             reason_prefix="conflicting_keys", dry_run=ctx.dry_run,
         )
 
+
 def _insert_toml_scalars_and_tables(ex_text: str, scalar_lines: list[str], table_blocks: list[str]) -> str:
     if not ex_text.strip():
         parts = [p for p in ("\n".join(scalar_lines), "\n".join(b.rstrip("\n") for b in table_blocks)) if p]
         return ("\n\n".join(parts) + "\n") if parts else ""
     out_text = ex_text
     if scalar_lines:
-        # TOML has no header for returning to the root. Prepending is always
-        # root-scoped and leaves comments, multiline values and tables intact.
         out_text = "\n".join(scalar_lines) + "\n\n" + out_text
     if table_blocks:
         out_text = out_text + _double_newline_sep(out_text) + "\n".join(b.rstrip("\n") + "\n" for b in table_blocks)
     return out_text
+
 
 def _merge_toml_settings_file(
     dst_path: Path, incoming: dict[str, Any], *, cat: str, item_id: str, has_secrets: bool, auth_root: Path, ctx: _WriteCtx,
@@ -940,24 +1134,48 @@ def _merge_toml_settings_file(
             reason_prefix="conflicting_toml_keys", dry_run=ctx.dry_run,
         )
 
+
 def _apply_plugin_or_settings_item(
     item: DiscoveredDocItem, name: str, tpp: ProfilePaths, *, is_p: bool, workspace: Path, eff_home: Path,
-    target_root: Callable[[Path], Path], redact_secrets: bool, ctx: _WriteCtx,
+    target_root: Callable[[Path], Path], redact_secrets: bool, ctx: _WriteCtx, activate_hooks: bool = False,
 ) -> dict[str, Any] | None:
+    if item.subkind in USER_ONLY_DOC_SUBKINDS and is_p:
+        return act(item.category, item.name, "deferred", reason="user_scope_item_disallowed_in_project_scope")
+    if (owner := SUBKIND_OWNER_PROFILE.get(item.subkind)) is not None and (tpp.profile != owner or item.source_profile != owner):
+        return act(item.category, item.name, "deferred", reason=f"subkind_profile_mismatch ({item.subkind} requires {owner})")
     if item.category == "plugins":
         if tpp.profile != item.source_profile:
             return act("plugins", item.name, "deferred", reason=f"cross_profile_plugin_requires_manual_or_unpack ({item.source_profile} -> {tpp.profile})")
         if item.subkind == "plugin_file":
             dst = ((workspace / ".agents/plugins") if is_p else (eff_home / ".gemini/config/plugins")) / name
             data, _, has_sec = _prepare_resource_bytes(item.content, redact_secrets)
+            rel_parts = [p.lower() for p in Path(name).parts]
+            is_plugin_hook = (Path(name).name.lower() == "hooks.json") or ("hooks" in rel_parts[:-1])
+            if is_plugin_hook and not activate_hooks:
+                return _handoff(
+                    "plugins", item.name, src_profile=item.source_profile, dst_profile=tpp.profile,
+                    src_path=item.path, intended_target=dst,
+                    reason="plugin_hook_requires_explicit_activation",
+                    guidance="Review plugin lifecycle hooks and pass --activate-hooks explicitly to install them.",
+                    has_secrets=has_sec,
+                )
             return _write_or_compare_target_bytes("plugins", item.name, dst, data, auth_root=target_root(dst), ctx=ctx, src_path=item.path, has_secrets=has_sec, report_has_secrets=True, executable=item.executable, check_exec_mode=True, conflict_reason="existing_target_plugin_file_differs")
         if item.subkind == "antigravity_plugins_registry":
             if not isinstance(pmap := _load_json_dict(item.content).get("plugins"), dict):
                 return act("plugins", item.name, "deferred", reason="invalid_antigravity_plugins_registry")
-            return _merge_json_settings_file(eff_home / ".gemini/config/config.json", pmap, container_key="plugins", cat="plugins", item_id=item.name, has_secrets=False, auth_root=eff_home, ctx=ctx)
+            pmap = _strip_secret_keys_from_dict(pmap)
+            if redact_secrets:
+                pmap, _ = _scan_and_redact_dict_secrets(pmap, prefix="plugins", redact=True)
+            _, sec_found = _scan_and_redact_dict_secrets(pmap, prefix="plugins", redact=False)
+            has_sec = bool(sec_found) or _document_has_secrets(pmap)
+            dst = eff_home / ".gemini/config/config.json"
+            return _merge_json_settings_file(dst, pmap, container_key="plugins", cat="plugins", item_id=item.name, has_secrets=has_sec, auth_root=target_root(dst), ctx=ctx)
         if item.subkind == "claude_plugin_registry":
+            if item.name not in CLAUDE_PLUGIN_REGISTRY_NAMES:
+                return act("plugins", item.name, "deferred", reason="untrusted_claude_plugin_registry_filename")
+            data, has_sec = _prepare_json_or_resource_bytes(item.content, redact_secrets)
             dst = (tpp.user_product_root or (eff_home / ".claude")) / "plugins" / item.name
-            return _write_or_compare_target_bytes("plugins", item.name, dst, item.content, auth_root=target_root(dst), ctx=ctx, src_path=item.path)
+            return _write_or_compare_target_bytes("plugins", item.name, dst, data, auth_root=target_root(dst), ctx=ctx, src_path=item.path, has_secrets=has_sec, report_has_secrets=True)
         return None
 
     if item.category == "settings":
@@ -966,34 +1184,62 @@ def _apply_plugin_or_settings_item(
         if item.subkind == "antigravity_config_settings":
             if not isinstance(us := _load_json_dict(item.content).get("userSettings"), dict):
                 return act("settings", item.name, "deferred", reason="invalid_antigravity_user_settings")
+            us, stripped = _strip_import_settings_keys(
+                us,
+                ANTIGRAVITY_STRIP_USER_SETTINGS | IMPORT_NON_PORTABLE_SETTINGS_KEYS,
+                item_name=item.name,
+                warnings=ctx.warnings,
+            )
+            if not us and stripped:
+                return act("settings", item.name, "deferred", reason="only_non_portable_settings_stripped")
             if redact_secrets:
                 us, _ = _scan_and_redact_dict_secrets(us, prefix="userSettings", redact=True)
             _, sec_found = _scan_and_redact_dict_secrets(us, prefix="userSettings", redact=False)
-            return _merge_json_settings_file(eff_home / ".gemini/config/config.json", us, container_key="userSettings", cat="settings", item_id=item.name, has_secrets=bool(sec_found) or _document_has_secrets(us), auth_root=eff_home, ctx=ctx)
+            dst = eff_home / ".gemini/config/config.json"
+            return _merge_json_settings_file(dst, us, container_key="userSettings", cat="settings", item_id=item.name, has_secrets=bool(sec_found) or _document_has_secrets(us), auth_root=target_root(dst), ctx=ctx)
         if item.subkind in ("antigravity_cli_settings", "antigravity_cli_keybindings"):
             fname = "settings.json" if item.subkind == "antigravity_cli_settings" else "keybindings.json"
             dst = eff_home / ".gemini/antigravity-cli" / fname
             inc = load_jsonc(item.content.decode("utf-8"))
             if isinstance(inc, dict) and item.subkind == "antigravity_cli_settings":
+                inc, stripped = _strip_import_settings_keys(
+                    inc,
+                    ANTIGRAVITY_STRIP_CLI_SETTINGS | IMPORT_NON_PORTABLE_SETTINGS_KEYS,
+                    item_name=item.name,
+                    warnings=ctx.warnings,
+                )
+                if not inc and stripped:
+                    return act("settings", item.name, "deferred", reason="only_non_portable_settings_stripped")
                 if redact_secrets:
                     inc, _ = _scan_and_redact_dict_secrets(inc, redact=True)
                 _, sec_found = _scan_and_redact_dict_secrets(inc, redact=False)
-                return _merge_json_settings_file(dst, inc, container_key=None, cat="settings", item_id=item.name, has_secrets=bool(sec_found) or _document_has_secrets(inc), auth_root=eff_home, ctx=ctx)
-            validate_contained(dst, eff_home, f"antigravity_cli:{fname}")
+                return _merge_json_settings_file(dst, inc, container_key=None, cat="settings", item_id=item.name, has_secrets=bool(sec_found) or _document_has_secrets(inc), auth_root=target_root(dst), ctx=ctx)
+            root = target_root(dst)
+            validate_contained(dst, root, f"antigravity_cli:{fname}")
             data, _, has_sec = _prepare_resource_bytes(item.content, redact_secrets)
-            return _write_or_compare_target_bytes("settings", item.name, dst, data, auth_root=eff_home, ctx=ctx, has_secrets=has_sec)
+            return _write_or_compare_target_bytes("settings", item.name, dst, data, auth_root=root, ctx=ctx, has_secrets=has_sec)
         if item.subkind == "claude_settings":
-            inc, has_sec = _load_claude_settings_payload(item.content, redact_secrets=redact_secrets)
+            if item.name not in CLAUDE_SETTINGS_NAMES:
+                return act("settings", item.name, "deferred", reason="untrusted_claude_settings_filename")
+            inc, has_sec, stripped_any = _load_claude_settings_payload(
+                item.content, redact_secrets=redact_secrets, item_name=item.name, warnings=ctx.warnings,
+            )
             if inc is None:
-                return act("settings", item.name, "deferred", reason="invalid_claude_settings")
+                reason = "only_non_portable_settings_stripped" if stripped_any else "invalid_claude_settings"
+                return act("settings", item.name, "deferred", reason=reason)
             dst = (workspace / ".claude" / item.name) if is_p else ((tpp.user_product_root or (eff_home / ".claude")) / item.name)
             return _merge_json_settings_file(dst, inc, container_key=None, cat="settings", item_id=item.name, has_secrets=has_sec, auth_root=target_root(dst), ctx=ctx)
         if item.subkind == "codex_toml_settings":
-            inc, has_sec = _load_codex_settings_payload(item.content, redact_secrets=redact_secrets)
+            inc, has_sec, _ = _load_codex_settings_payload(
+                item.content, redact_secrets=redact_secrets, item_name=item.name, warnings=ctx.warnings,
+            )
+            if not inc:
+                return act("settings", item.name, "deferred", reason="only_non_portable_settings_stripped")
             dst = tpp.proj_mcp if is_p else tpp.user_mcp
             assert dst is not None
             return _merge_toml_settings_file(dst, inc, cat="settings", item_id=item.name, has_secrets=has_sec, auth_root=target_root(dst), ctx=ctx)
     return None
+
 
 def _apply_hook_doc_item(
     item: DiscoveredDocItem, name: str, doc_text: str, doc_content: bytes, doc_has_secrets: bool, tpp: ProfilePaths, *,
@@ -1047,6 +1293,7 @@ def _apply_hook_doc_item(
         handoff["note"] = f"Previewed hook event mapping: {json.dumps(hook_preview, sort_keys=True)}"
     return handoff
 
+
 def _write_manual_skill_from_markdown(
     item: DiscoveredDocItem, sdir: Path, slug_stem: str, doc_text: str, doc_has_secrets: bool, *,
     dst_profile: str, fallback_label: str, note: str, check_command_restrictions: bool,
@@ -1068,6 +1315,7 @@ def _write_manual_skill_from_markdown(
     desc = str(src_meta.get("description") or "").strip() or _first_summary_line(body, f"{fallback_label} /{mslug}")
     rendered = render_frontmatter({"name": mslug, "description": desc, "disable-model-invocation": True, **carry}, body).encode("utf-8")
     return _write_or_compare_target_bytes(item.category, item.name, dst, rendered, auth_root=target_root(dst), ctx=ctx, has_secrets=doc_has_secrets, note=note)
+
 
 def _apply_portable_doc_category(
     item: DiscoveredDocItem, name: str, doc_text: str, doc_content: bytes, doc_has_secrets: bool,
@@ -1115,6 +1363,8 @@ def _apply_portable_doc_category(
                 return _write_or_compare_target_bytes("memory", item.name, dst, doc_content, auth_root=root, ctx=ctx, src_path=item.path, has_secrets=doc_has_secrets)
             if tpp.proj_doc is not None:
                 return _merge_section_into_target_doc("memory", item.name, tpp.proj_doc, mem_section_id, doc_text, auth_root=target_root(tpp.proj_doc), backups=ctx.backups, warnings=ctx.warnings, dry_run=ctx.dry_run, allow_git_tracked_secrets=ctx.allow_git_tracked_secrets)
+        if is_p:
+            return act("memory", item.name, "deferred", reason="user_scope_item_disallowed_in_project_scope")
         dst_dir = tpp.user_memory
         if dst_dir is None and tpp.user_doc is not None:
             return _merge_section_into_target_doc("memory", item.name, tpp.user_doc, mem_section_id, doc_text, auth_root=target_root(tpp.user_doc), backups=ctx.backups, warnings=ctx.warnings, dry_run=ctx.dry_run, allow_git_tracked_secrets=ctx.allow_git_tracked_secrets)
@@ -1127,6 +1377,7 @@ def _apply_portable_doc_category(
         dst_name = dst_name[:-3] + suffix
     dst = dst_dir / dst_name
     return _write_or_compare_target_bytes(item.category, item.name, dst, doc_content, auth_root=target_root(dst), ctx=ctx, src_path=item.path, has_secrets=doc_has_secrets, conflict_reason="existing_target_file_differs", note=note_extra)
+
 
 def apply_doc_item_to_target(
     item: DiscoveredDocItem, tpp: ProfilePaths, *, workspace: Path, home: Path | None = None,
@@ -1148,13 +1399,16 @@ def apply_doc_item_to_target(
 
     target_root = partial(tpp.validated_target_root, scope=item.scope, workspace=workspace, home=eff_home, kind="document")
 
-    if item.category in ("plugins", "settings") and (ps_res := _apply_plugin_or_settings_item(item, name, tpp, is_p=is_p, workspace=workspace, eff_home=eff_home, target_root=target_root, redact_secrets=redact_secrets, ctx=ctx)):
+    if item.category in ("plugins", "settings") and (ps_res := _apply_plugin_or_settings_item(item, name, tpp, is_p=is_p, workspace=workspace, eff_home=eff_home, target_root=target_root, redact_secrets=redact_secrets, ctx=ctx, activate_hooks=activate_hooks)):
         return ps_res
     if item.category == "manifests":
         if tp != "antigravity":
             return act("manifests", item.name, "deferred", reason=f"antigravity_manifest_not_applicable_to_target ({tp})")
+        if item.name not in ANTIGRAVITY_MANIFEST_NAMES:
+            return act("manifests", item.name, "deferred", reason="untrusted_manifest_filename")
+        data, has_sec = _prepare_json_or_resource_bytes(item.content, redact_secrets)
         dst = (workspace / ".agents" / item.name) if is_p else (eff_home / ".gemini/config" / item.name)
-        return _write_or_compare_target_bytes("manifests", item.name, dst, item.content, auth_root=target_root(dst), ctx=ctx, src_path=item.path)
+        return _write_or_compare_target_bytes("manifests", item.name, dst, data, auth_root=target_root(dst), ctx=ctx, src_path=item.path, has_secrets=has_sec, report_has_secrets=True)
 
     doc_text = item.content.decode("utf-8", errors="surrogateescape")
     if redact_secrets:
@@ -1163,6 +1417,8 @@ def apply_doc_item_to_target(
     doc_has_secrets = _document_text_has_secrets(doc_text)
 
     if item.category == "scripts":
+        if is_p:
+            return act("scripts", item.name, "deferred", reason="user_scope_item_disallowed_in_project_scope")
         if tp == item.source_profile and tp in ("antigravity", "codex"):
             sbase = (eff_home / ".gemini/config/scripts") if tp == "antigravity" else ((tpp.user_mcp.parent if tpp.user_mcp else eff_home / ".codex") / "scripts")
             dst = sbase / name
@@ -1175,6 +1431,8 @@ def apply_doc_item_to_target(
         )
 
     if item.category == "sidecars":
+        if is_p:
+            return act("sidecars", item.name, "deferred", reason="user_scope_item_disallowed_in_project_scope")
         if activate_hooks and tp == "antigravity" and item.source_profile == "antigravity":
             dst = eff_home / ".gemini/config/sidecars" / name
             return _write_or_compare_target_bytes("sidecars", item.name, dst, doc_content, auth_root=target_root(dst), ctx=ctx, src_path=item.path, has_secrets=doc_has_secrets, executable=item.executable, check_exec_mode=True, note="Activated sidecar via --activate-hooks")
@@ -1190,4 +1448,3 @@ def apply_doc_item_to_target(
         return _apply_hook_doc_item(item, name, doc_text, doc_content, doc_has_secrets, tpp, is_p=is_p, workspace=workspace, eff_home=eff_home, target_root=target_root, activate_hooks=activate_hooks, ctx=ctx)
 
     return _apply_portable_doc_category(item, name, doc_text, doc_content, doc_has_secrets, tpp, is_p=is_p, workspace=workspace, eff_home=eff_home, target_root=target_root, ctx=ctx)
-

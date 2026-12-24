@@ -2,8 +2,10 @@ from __future__ import annotations
 from collections import OrderedDict
 import contextlib
 import hashlib
+import hmac
 import os
 import re
+import secrets
 import subprocess
 import tempfile
 from functools import cache
@@ -40,11 +42,30 @@ AUTOLOAD_PARTS = (
     (".zcode", "rules"), (".zcode", "skills"),
 )
 
+_HEAVY_NON_CONTEXT_DIRS = frozenset({
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".tox",
+    ".nox",
+    "target",
+    "dist",
+    "build",
+    "_site",
+})
+
+
 class SafetyRefusalError(Exception):
     def __init__(self, code: str, message: str, details: dict[str, Any] | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.details = details or {}
+
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -54,8 +75,22 @@ def sha256_prefix(val: str) -> str:
     return hashlib.sha256(val.encode("utf-8")).hexdigest()[:8]
 
 
+_SECRET_FINGERPRINT_KEY = secrets.token_bytes(32)
+
+
+def hmac_sha256_hex(raw: bytes, length: int = 8) -> str:
+    """Return a truncated ephemeral per-run CSPRNG-keyed HMAC-SHA256 digest."""
+    return hmac.new(_SECRET_FINGERPRINT_KEY, raw, hashlib.sha256).hexdigest()[:length]
+
+
+def secret_fingerprint(val: str) -> str:
+    """Return an 8-hex ephemeral per-run keyed HMAC-SHA256 fingerprint for secret values."""
+    return hmac_sha256_hex(val.encode("utf-8"), 8)
+
+
 def slugify(name: str) -> str:
     return re.sub(r"[^a-zA-Z0-9_-]+", "-", name.strip()).strip("-").lower() or "item"
+
 
 def _lexical_abs(raw: str | Path) -> Path:
     return Path(os.path.abspath(Path(raw).expanduser()))
@@ -355,7 +390,7 @@ def _git_state_fingerprint(root: Path) -> tuple[tuple[str, int, int], ...]:
             with os.scandir(cur) as it:
                 for entry in it:
                     name = entry.name
-                    if name == ".git":
+                    if name in _HEAVY_NON_CONTEXT_DIRS:
                         continue
                     try:
                         is_symlink = entry.is_symlink()
