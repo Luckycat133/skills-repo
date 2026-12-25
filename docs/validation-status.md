@@ -2,7 +2,7 @@
 
 Research date: 2026-11-07 (full 91-product audit & independent review: 2026-12-19). Agent-first baseline:
 `2a65abed5cd0e80aeca2413dd1d183c01deabf42`.
-Current source version: `0.15.0` (55 built-in profiles, 91 standalone product references including `deepseek-harness`, 10 CLI subcommands including `diff`, `doctor`, and `list-profiles`). The checks below are historical evidence snapshots, not a validation run for this version or a native-client certification.
+Current source version: `0.17.0` (55 built-in profiles, 91 standalone product references including `deepseek-harness`, 10 CLI subcommands including `diff`, `doctor`, and `list-profiles`, plus `pyproject.toml` `uvx` CLI packaging and `.pre-commit-hooks.yaml`). The checks below are historical evidence snapshots, not a validation run for this version or a native-client certification.
 
 | Level | Status |
 | --- | --- |
@@ -192,4 +192,8 @@ Executed in isolated temporary workspaces with synthetic rules/skills/commands a
   - `skills-repo-v0.16.0-bundle.zip`: `sha256:4fc18443a501aeaea80d4a083da1608439c7eec8845a08cf7a07dce0148bcb5b`
   - `SHA256SUMS`: `sha256:1b6bbb3e13843b1b54aaa9794088e8f91e0aa5f2fd45d7e0d731430d52419a19`
 - **Local Verification (`./validate-all.sh`)**: **238/238 tests OK** (zero `__pycache__`), covering `--format pretty|markdown|sarif`, `hidden_unicode_text`, `unpinned_package_exec`, and `action.yml` CodeQL-safe input binding.
+- **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
+
+### `0.17.0` Candidate — Zero-Clone `uvx` CLI, Pre-Commit Hook, `remote_shell_pipe`, Baselines & Secret-File Precision (`2026-12-26`)
+- **New Features**: PEP 621 zero-dependency `pyproject.toml` (`agent-skills-setup` console entry point), native `.pre-commit-hooks.yaml` (`agent-skills-setup-doctor`), `remote_shell_pipe` detection across IDE hooks/MCP/`.vscode/tasks.json`, `doctor` `--fail-on {error,warning}` / `--ignore-code` / zero-secret `--write-baseline` & `--baseline` (plus `action.yml` inputs), and tightened `_doctor_is_secret_bearing_file` preventing false positives on source/doc files named `auth`/`token`/`secret`.
 - **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).

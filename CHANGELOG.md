@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0] — 2026-12-26
+
+- **Zero-clone 1-command CLI (`pyproject.toml`) & native `pre-commit` hook (`.pre-commit-hooks.yaml`)**: Added zero-dependency PEP 621 packaging (`agent-skills-setup` console script mapped directly to `skills/agent-skills-setup/scripts/migrate_context.py` with zero duplicated code or runtime deps) so teams can run `uvx --from git+https://github.com/Luckycat133/skills-repo@<tag> agent-skills-setup doctor --workspace . --format pretty` or drop `agent-skills-setup-doctor` straight into `.pre-commit-config.yaml`.
+- **Remote download-and-execute shell pipe detection (`remote_shell_pipe`)**: Added read-only, zero-secret-echo detection of `curl|sh`, `wget|bash`, PowerShell `iwr|iex`, and `sh -c "$(curl ...)"` / `bash <(curl ...)` patterns across Claude Code/Codex/Antigravity/generic IDE hooks, stdio MCP server commands/args, and workspace `.vscode/tasks.json`.
+- **Production CI & incremental adoption controls in `doctor` and `action.yml`**: Added `--fail-on {error,warning}`, repeatable/CSV `--ignore-code`, and deterministic zero-secret SHA-256 baseline workflows (`--write-baseline` / `--baseline`, refusing symlink escapes and path traversal) so existing repos can baseline legacy findings and fail CI only on new regressions; exposed `fail-on`, `ignore-code`, and `baseline` as CodeQL-safe `env:`-bound inputs in `action.yml`.
+- **Eliminated `git_tracked_secret` false positives on source/doc files**: Tightened `_doctor_is_secret_bearing_file` so `.py`/`.ts`/`.go`/`.md` source and test files containing words like `auth`, `token`, or `secret` (e.g. `src/auth.ts`, `tests/test_secrets.py`) are no longer misflagged as tracked secret files while `.env*`, private keys (`.pem`/`.key`), and secret-named config/data files remain strictly caught.
+
 ## [0.16.0] — 2026-12-26
 
 - **Human-friendly terminal, Markdown & SARIF 2.1.0 output (`--format pretty|markdown|sarif`)**: Kept JSON as the default for agent callers while adding `--format pretty` (aligned ANSI terminal output with real millisecond timing and `--color`/`--no-color`/`NO_COLOR` support), `--format markdown` (ready for PR comments), and `--format sarif` (SARIF 2.1.0 for `doctor` so GitHub Code Scanning ingests findings natively; exits `2` on non-`doctor` subcommands).

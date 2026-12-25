@@ -116,6 +116,7 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
+- **`0.17.0` 候補の主な更新**: ゼロ依存 `pyproject.toml`（`uvx` による 1 コマンド実行）とネイティブ [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml) フックを追加。`doctor` に `remote_shell_pipe` 検出（`curl|sh`、`wget|bash`、`iwr|iex`）、`--fail-on {error,warning}`、`--ignore-code`、ゼロ機密ベースライン（`--write-baseline`/`--baseline`、`action.yml` 入力対応）を追加し、`src/auth.ts` 等のソースファイル誤検出を解消。
 - **公開済みバージョン**: `0.16.0`（[GitHub Release `v0.16.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.16.0)、
   コミット `fba103fdfa7a41474f60d560318b373fa3839349`）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
 - **`0.15.1` の主な更新**:`doctor` 監査対象の設定・フックファイルにおける重複排除済み `malformed_config` 検出を追加、`plugin_file` / `claude_plugin_registry` の `--redact-secrets` 時に JSON 対応の URL/ヘッダ伏字と `0600`/`0700` 権限維持を徹底し、`SKILL.md` のトリガー記述を最適化（20 問ブラインド評価 100%）。

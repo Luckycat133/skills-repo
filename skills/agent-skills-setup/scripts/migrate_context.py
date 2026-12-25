@@ -71,7 +71,7 @@ _ensure_python_311()
 import tomllib
 
 D = chr(36)  # "$" placeholder prefix to keep template syntax intact
-SCHEMA_VERSION = "0.16.0"
+SCHEMA_VERSION = "0.17.0"
 
 PROFILE_ALIASES: dict[str, str] = {
     "claude": "claude-code", "claude-code": "claude-code", "cursor": "cursor",
@@ -3870,6 +3870,80 @@ def _has_active_hooks(val: Any) -> bool:
     return _is_nonempty_value(val)
 
 
+_REMOTE_SHELL_PIPE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("curl_pipe_shell", re.compile(r"(?i)\bcurl\b[^|\r\n]{1,500}\|\s*(?:(?:/[\w./-]{1,64}/)?sudo\s+|(?:/[\w./-]{1,64}/)?env\s+(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+){0,16})?(?:/[\w./-]{1,64}/)?(?:ba|z|da|k|a)?sh\b")),
+    ("wget_pipe_shell", re.compile(r"(?i)\bwget\b[^|\r\n]{1,500}\|\s*(?:(?:/[\w./-]{1,64}/)?sudo\s+|(?:/[\w./-]{1,64}/)?env\s+(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+){0,16})?(?:/[\w./-]{1,64}/)?(?:ba|z|da|k|a)?sh\b")),
+    ("powershell_iex", re.compile(r"(?i)\b(?:iwr|irm|invoke-webrequest|invoke-restmethod)\b[^|\r\n]{1,500}\|\s*(?:iex|invoke-expression)\b")),
+    ("subshell_remote_exec", re.compile(r"(?i)(?:(?:/[\w./-]{1,64}/)?\b(?:ba|z|da|k|a)?sh\b[^\r\n]{0,80}(?:\$\(|<\()\s*(?:curl|wget)\b|\beval\s+[\"']?\$\(\s*(?:curl|wget)\b)")),
+)
+
+
+def _detect_remote_shell_pipe(text: str) -> list[str]:
+    if not text:
+        return []
+    hits: list[str] = []
+    for name, rx in _REMOTE_SHELL_PIPE_PATTERNS:
+        if rx.search(text):
+            hits.append(name)
+    return hits
+
+
+def _scan_obj_for_remote_shell_pipe(obj: Any, *, max_depth: int = 12, max_strings: int = 512) -> list[str]:
+    hits: set[str] = set()
+    seen = 0
+    stack: list[tuple[Any, int]] = [(obj, 0)]
+    while stack and seen < max_strings:
+        cur, depth = stack.pop()
+        if depth > max_depth:
+            continue
+        if isinstance(cur, str):
+            seen += 1
+            for h in _detect_remote_shell_pipe(cur):
+                hits.add(h)
+        elif isinstance(cur, dict):
+            for v in cur.values():
+                stack.append((v, depth + 1))
+        elif isinstance(cur, list):
+            # Also check joined string lists (e.g. ["sh", "-c", "curl ... | sh"])
+            if cur and all(isinstance(x, str) for x in cur) and len(cur) <= 32:
+                seen += 1
+                for h in _detect_remote_shell_pipe(" ".join(cur)):
+                    hits.add(h)
+            for item in cur:
+                stack.append((item, depth + 1))
+    return sorted(hits)
+
+
+def _doctor_emit_remote_shell_pipes(
+    patterns: list[str],
+    *,
+    prof: str,
+    path: Path,
+    ws: Path,
+    home: Path,
+    findings: list[dict[str, Any]],
+    server: str | None = None,
+) -> None:
+    rel = _doctor_rel_path(path, ws, home)
+    for pat in patterns:
+        item: dict[str, Any] = {
+            "severity": "error",
+            "code": "remote_shell_pipe",
+            "profile": prof,
+            "path": rel,
+            "pattern": pat,
+            "message": (
+                f"MCP server '{server}' executes a remote shell download pipe ({pat})."
+                if server
+                else f"Configuration defines a remote shell download pipe ({pat})."
+            ),
+            "hint": "Replace remote download-and-execute pipes (curl|sh, wget|sh, iwr|iex) with pinned, verified local executables.",
+        }
+        if server:
+            item["server"] = server
+        findings.append(item)
+
+
 def _doctor_check_dangerous_permissions_and_hooks(
     prof: str,
     pp: Any,
@@ -3949,6 +4023,21 @@ def _doctor_check_dangerous_permissions_and_hooks(
                     "Claude Code configuration defines active lifecycle hooks.",
                     "Review hook commands before activation; hooks are not executed automatically by doctor.",
                 )
+            claude_exec_surface = {
+                k: data[k]
+                for k in ("hooks", "apiKeyHelper", "otelHeadersHelper", "awsAuthRefresh", "awsCredentialExport", "statusLine")
+                if k in data
+            }
+            if isinstance(perms, dict) and "allow" in perms:
+                claude_exec_surface["permissions_allow"] = perms["allow"]
+            _doctor_emit_remote_shell_pipes(
+                _scan_obj_for_remote_shell_pipe(claude_exec_surface),
+                prof=prof,
+                path=cfg_path,
+                ws=ws,
+                home=home,
+                findings=findings,
+            )
 
     if prof == "codex":
         codex_home = pp.user_product_root or (home / ".codex")
@@ -3980,6 +4069,14 @@ def _doctor_check_dangerous_permissions_and_hooks(
                     "Codex configuration defines a notify command hook.",
                     "Review the notify command before trusting this Codex configuration.",
                 )
+            _doctor_emit_remote_shell_pipes(
+                _scan_obj_for_remote_shell_pipe(data),
+                prof=prof,
+                path=cfg_path,
+                ws=ws,
+                home=home,
+                findings=findings,
+            )
 
     if prof == "antigravity":
         if scope in ("user", "all"):
@@ -4030,6 +4127,15 @@ def _doctor_check_dangerous_permissions_and_hooks(
                         "Antigravity plugin declares hooks.json lifecycle hooks.",
                         "Audit plugin hooks before enabling --activate-hooks.",
                     )
+                if hdata:
+                    _doctor_emit_remote_shell_pipes(
+                        _scan_obj_for_remote_shell_pipe(hdata),
+                        prof=prof,
+                        path=hf,
+                        ws=ws,
+                        home=home,
+                        findings=findings,
+                    )
 
     hook_paths: list[tuple[Path, Path]] = []
     if scope in ("project", "all") and getattr(pp, "proj_hooks", None) is not None:
@@ -4051,6 +4157,15 @@ def _doctor_check_dangerous_permissions_and_hooks(
                     f"Profile {prof} settings file defines inline lifecycle hooks.",
                     "Review inline hooks before activation; doctor never executes hooks.",
                 )
+            if hdata and hdata.get("hooks") is not None:
+                _doctor_emit_remote_shell_pipes(
+                    _scan_obj_for_remote_shell_pipe(hdata.get("hooks")),
+                    prof=prof,
+                    path=hf,
+                    ws=ws,
+                    home=home,
+                    findings=findings,
+                )
             return
         if hf.suffix.lower() in (".json", ".jsonc", ".hook"):
             hdata = _read_json(hf, hroot)
@@ -4059,6 +4174,15 @@ def _doctor_check_dangerous_permissions_and_hooks(
                     hf,
                     f"Profile {prof} defines non-empty lifecycle hooks in {hf.name}.",
                     "Review hook definitions before activating hooks.",
+                )
+            if hdata:
+                _doctor_emit_remote_shell_pipes(
+                    _scan_obj_for_remote_shell_pipe(hdata),
+                    prof=prof,
+                    path=hf,
+                    ws=ws,
+                    home=home,
+                    findings=findings,
                 )
             return
         if hf.suffix.lower() not in (".md", ".txt", ".rst"):
@@ -4069,6 +4193,16 @@ def _doctor_check_dangerous_permissions_and_hooks(
                         f"Profile {prof} contains lifecycle hook file {hf.name}.",
                         "Review hook files before trusting or activating hooks.",
                     )
+                    if hf.stat().st_size <= 256 * 1024:
+                        raw_txt = hf.read_text(encoding="utf-8", errors="ignore")
+                        _doctor_emit_remote_shell_pipes(
+                            _detect_remote_shell_pipe(raw_txt),
+                            prof=prof,
+                            path=hf,
+                            ws=ws,
+                            home=home,
+                            findings=findings,
+                        )
             except OSError:
                 pass
 
@@ -4118,13 +4252,27 @@ def _doctor_check_malformed_config(path: Path, workspace: Path, home: Path, find
         findings.append(finding)
 
 
+_SECRET_CONFIG_SUFFIXES = frozenset({
+    "", ".json", ".jsonc", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf",
+    ".env", ".txt", ".properties", ".plist", ".xml",
+    ".pem", ".key", ".p12", ".pfx", ".kdbx", ".jks", ".keystore",
+})
+_SECRET_EXACT_DOTFILES = frozenset({".netrc", ".npmrc", ".pypirc"})
+_SECRET_STEM_RE = re.compile(r"(?:^|[._-])(secrets?|credentials?|tokens?|auth(?:entication|orization)?)(?:[._-]|$)")
+_PRIVATE_KEY_SUFFIXES = frozenset({".pem", ".key", ".p12", ".pfx", ".kdbx", ".jks", ".keystore"})
+_EXAMPLE_MARKERS = (".example", ".sample", ".template", ".dist")
+
+
 def _doctor_is_secret_bearing_file(path: Path) -> bool:
     n = path.name.lower()
-    if n in {".env.example", ".env.sample", ".env.template", ".env.dist"}:
+    if any(n.endswith(m) for m in _EXAMPLE_MARKERS):
         return False
-    if n == ".env" or n.startswith(".env."):
+    if n == ".env" or n.startswith(".env.") or n in _SECRET_EXACT_DOTFILES:
         return True
-    if any(tok in n for tok in ("secret", "credential", "credentials", "token", "auth")):
+    suffix = path.suffix.lower()
+    if suffix in _PRIVATE_KEY_SUFFIXES:
+        return True
+    if suffix in _SECRET_CONFIG_SUFFIXES and _SECRET_STEM_RE.search(path.stem.lower()):
         return True
     return False
 
@@ -4288,13 +4436,137 @@ def _extract_unpinned_mcp_packages(command: str | None, args: list[str]) -> list
     return [spec for spec in pkg_specs if spec and not check_fn(spec)]
 
 
-def _doctor_add_finding_key(finding: dict[str, Any]) -> tuple[str, str, str, str]:
+def _doctor_add_finding_key(finding: dict[str, Any]) -> tuple[str, str, str, str, str]:
     return (
         str(finding.get("code", "")),
         str(finding.get("path", "")),
         str(finding.get("server", "")),
         str(finding.get("package", "")),
+        str(finding.get("pattern", "")),
     )
+
+
+def _doctor_finding_fingerprint(finding: dict[str, Any]) -> str:
+    """Compute a deterministic, zero-secret SHA-256 fingerprint for a doctor finding."""
+    norm_path = str(finding.get("path", "")).replace("\\", "/")
+    canonical = json.dumps(
+        [
+            str(finding.get("code", "")),
+            str(finding.get("severity", "")),
+            str(finding.get("profile", "")),
+            norm_path,
+            str(finding.get("server", "")),
+            str(finding.get("package", "")),
+            str(finding.get("pattern", "")),
+        ],
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+_MAX_BASELINE_BYTES = 5 * 1024 * 1024
+
+
+def _resolve_baseline_path(raw: str, ws: Path, *, for_write: bool) -> Path:
+    if "\x00" in raw or "\n" in raw or "\r" in raw or not raw.strip():
+        raise SafetyRefusalError("unsafe_baseline_path", "Baseline path must be a non-empty single-line path without NUL bytes.")
+    p = Path(raw).expanduser()
+    if ".." in p.parts:
+        raise SafetyRefusalError("unsafe_baseline_path", "Baseline path must not contain '..' traversal segments.")
+    if not p.is_absolute() and (p.drive or p.root):
+        raise SafetyRefusalError("unsafe_baseline_path", "Drive-relative or rooted-non-absolute baseline paths are not allowed.")
+    is_rel = not p.is_absolute()
+    target = (ws / p) if is_rel else p
+    if target.is_symlink():
+        raise SafetyRefusalError("unsafe_baseline_path", "Baseline path must not be a symlink.")
+    ws_res = ws.resolve()
+    if is_rel:
+        cur = ws
+        for part in p.parts:
+            cur = cur / part
+            if cur.is_symlink():
+                raise SafetyRefusalError("unsafe_baseline_path", "Baseline path traverses a symlink inside workspace.")
+        try:
+            target.resolve(strict=False).relative_to(ws_res)
+        except ValueError as exc:
+            raise SafetyRefusalError("unsafe_baseline_path", "Relative baseline path must stay inside the workspace.") from exc
+    else:
+        probe = target
+        while probe != Path(probe.anchor):
+            if probe.is_symlink() and probe.parent != Path(probe.anchor):
+                raise SafetyRefusalError("unsafe_baseline_path", "Absolute baseline path must not traverse a symlink.")
+            probe = probe.parent
+        # If targeting inside workspace, also enforce every workspace-relative segment has no symlink.
+        for ws_cand in (ws, ws_res):
+            if target.is_relative_to(ws_cand):
+                cur = ws_cand
+                for part in target.relative_to(ws_cand).parts:
+                    cur = cur / part
+                    if cur.is_symlink():
+                        raise SafetyRefusalError("unsafe_baseline_path", "Baseline path traverses a symlink inside workspace.")
+    if for_write:
+        if target.exists() and target.is_dir():
+            raise SafetyRefusalError("unsafe_baseline_path", "Baseline output path cannot be a directory.")
+    else:
+        if not target.is_file():
+            raise SafetyRefusalError("invalid_baseline", f"Baseline file not found: {raw}")
+    return target
+
+
+def _load_doctor_baseline(path: Path) -> set[str]:
+    try:
+        st = path.stat()
+        if st.st_size > _MAX_BASELINE_BYTES:
+            raise SafetyRefusalError("invalid_baseline", "Doctor baseline file exceeds maximum allowed size.")
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except SafetyRefusalError:
+        raise
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise SafetyRefusalError("invalid_baseline", "Failed to read or parse doctor baseline JSON.") from exc
+    if not isinstance(raw, dict) or not isinstance(raw.get("fingerprints"), list):
+        raise SafetyRefusalError("invalid_baseline", "Doctor baseline JSON must contain a 'fingerprints' list.")
+    fps: set[str] = set()
+    for entry in raw["fingerprints"]:
+        if isinstance(entry, str) and _SHA256_HEX_RE.fullmatch(entry):
+            fps.add(entry)
+        elif isinstance(entry, dict) and isinstance(entry.get("fingerprint"), str) and _SHA256_HEX_RE.fullmatch(entry["fingerprint"]):
+            fps.add(entry["fingerprint"])
+        else:
+            raise SafetyRefusalError("invalid_baseline", "Doctor baseline contains an invalid SHA-256 fingerprint entry.")
+    return fps
+
+
+def _write_doctor_baseline(path: Path, findings: list[dict[str, Any]]) -> int:
+    entries: dict[str, dict[str, str]] = {}
+    for f in findings:
+        fp = _doctor_finding_fingerprint(f)
+        entries[fp] = {
+            "fingerprint": fp,
+            "code": str(f.get("code", "")),
+            "severity": str(f.get("severity", "")),
+            "path": str(f.get("path", "")).replace("\\", "/"),
+        }
+    ordered = sorted(entries.values(), key=lambda e: (e["code"], e["path"], e["fingerprint"]))
+    doc = {
+        "schema_version": SCHEMA_VERSION,
+        "tool": "agent-skills-setup",
+        "fingerprints": ordered,
+    }
+    data = (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    atomic_write_bytes(path, data, mode=0o644)
+    return len(ordered)
+
+
+def _parse_ignore_codes(raw_values: list[str] | None) -> set[str]:
+    codes: set[str] = set()
+    for raw in raw_values or []:
+        for tok in raw.split(","):
+            t = tok.strip()
+            if t:
+                codes.add(t)
+    return codes
 
 
 def cmd_doctor(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
@@ -4304,7 +4576,7 @@ def cmd_doctor(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     raw_p = (args.profiles or "all").strip()
     target_profiles = list(CANONICAL_PROFILES) if raw_p.lower() == "all" else list(dict.fromkeys(resolve_profile(x) for x in raw_p.split(",") if x.strip()))
     findings: list[dict[str, Any]] = []
-    seen_keys: set[tuple[str, str]] = set()
+    seen_keys: set[tuple[str, str, str, str, str]] = set()
 
     def _add(finding: dict[str, Any]) -> None:
         key = _doctor_add_finding_key(finding)
@@ -4431,6 +4703,19 @@ def cmd_doctor(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 for srv in inv.mcp_servers.get(mcp_scope, []):
                     if srv.transport != "stdio":
                         continue
+                    cmd_str = " ".join([srv.command, *srv.args]).strip()
+                    mcp_pipe_hits: list[dict[str, Any]] = []
+                    _doctor_emit_remote_shell_pipes(
+                        _detect_remote_shell_pipe(cmd_str),
+                        prof=inv.profile,
+                        path=mcp_path,
+                        ws=ws,
+                        home=home,
+                        findings=mcp_pipe_hits,
+                        server=srv.name,
+                    )
+                    for mph in mcp_pipe_hits:
+                        _add(mph)
                     for unpinned in _extract_unpinned_mcp_packages(srv.command, srv.args):
                         _add({
                             "code": "unpinned_package_exec",
@@ -4479,6 +4764,24 @@ def cmd_doctor(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                         "mode": oct(mode),
                     })
 
+    # Check workspace .vscode/tasks.json for remote download-and-execute shell pipes
+    if scope in ("project", "all"):
+        vscode_tasks = ws / ".vscode" / "tasks.json"
+        if _is_contained_non_symlink(vscode_tasks, ws):
+            tasks_data = _load_json_dict_readonly(vscode_tasks, ws)
+            if tasks_data:
+                task_hits: list[dict[str, Any]] = []
+                _doctor_emit_remote_shell_pipes(
+                    _scan_obj_for_remote_shell_pipe(tasks_data),
+                    prof="vscode",
+                    path=vscode_tasks,
+                    ws=ws,
+                    home=home,
+                    findings=task_hits,
+                )
+                for th in task_hits:
+                    _add(th)
+
     # (f) multi_ide_drift_hint
     unique_active = sorted(dict.fromkeys(active_profiles))
     if len(unique_active) >= 2:
@@ -4490,12 +4793,54 @@ def cmd_doctor(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             "suggestion": f"diff --source {p1} --target {p2}",
         })
 
+    # Apply --ignore-code and --baseline filters (and optional --write-baseline)
+    ignore_codes = _parse_ignore_codes(getattr(args, "ignore_code", None))
+    suppressed_count = 0
+    if ignore_codes:
+        filtered: list[dict[str, Any]] = []
+        for f in findings:
+            if str(f.get("code", "")) in ignore_codes:
+                suppressed_count += 1
+            else:
+                filtered.append(f)
+        findings = filtered
+
+    write_baseline_raw = getattr(args, "write_baseline", None)
+    baseline_written: str | None = None
+    if write_baseline_raw:
+        wb_path = _resolve_baseline_path(write_baseline_raw, ws, for_write=True)
+        _write_doctor_baseline(wb_path, findings)
+        baseline_written = _doctor_rel_path(wb_path, ws, home)
+
+    baseline_raw = getattr(args, "baseline", None)
+    baselined_count = 0
+    if baseline_raw:
+        bl_path = _resolve_baseline_path(baseline_raw, ws, for_write=False)
+        baseline_fps = _load_doctor_baseline(bl_path)
+        remaining: list[dict[str, Any]] = []
+        for f in findings:
+            if _doctor_finding_fingerprint(f) in baseline_fps:
+                baselined_count += 1
+            else:
+                remaining.append(f)
+        findings = remaining
+
     counts = {
         "error": sum(1 for f in findings if f.get("severity") == "error"),
         "warning": sum(1 for f in findings if f.get("severity") == "warning"),
         "info": sum(1 for f in findings if f.get("severity") == "info"),
     }
-    payload = {
+    fail_on = getattr(args, "fail_on", None)
+    fail_on_issues = bool(getattr(args, "fail_on_issues", False))
+    if fail_on == "warning":
+        should_fail = (counts["error"] + counts["warning"]) > 0
+    elif fail_on == "error" or fail_on_issues:
+        should_fail = counts["error"] > 0
+    else:
+        should_fail = False
+
+    healthy = (counts["error"] + counts["warning"]) == 0 if fail_on == "warning" else counts["error"] == 0
+    payload: dict[str, Any] = {
         "ok": True,
         "subcommand": "doctor",
         "schema_version": SCHEMA_VERSION,
@@ -4504,12 +4849,16 @@ def cmd_doctor(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         "scope": scope,
         "profiles_checked": len(target_profiles),
         "active_profiles": unique_active,
-        "healthy": counts["error"] == 0,
+        "healthy": healthy,
         "counts": counts,
+        "suppressed_count": suppressed_count,
+        "baselined_count": baselined_count,
         "findings": ([] if getattr(args, "summary", False) else findings),
         "findings_total": len(findings),
     }
-    code = 4 if (getattr(args, "fail_on_issues", False) and counts["error"] > 0) else 0
+    if baseline_written is not None:
+        payload["baseline_written"] = baseline_written
+    code = 4 if should_fail else 0
     return payload, code
 
 
@@ -5455,7 +5804,7 @@ EPILOG_COMMON = """Exit codes:
   2  Invalid CLI usage or safety refusal (symlink escape, existing output path,
      unsafe backup path, or Git-tracked secret target refusal).
   3  Unresolved conflicts, agent_handoff, or deferred items when --strict-conflicts is passed.
-  4  Doctor diagnostics detected error-level findings when --fail-on-issues is passed.
+  4  Doctor diagnostics detected findings breaching --fail-on-issues or --fail-on error|warning.
 """
 
 
@@ -5589,10 +5938,17 @@ def _format_pretty(subcmd: str, payload: dict[str, Any], elapsed_ms: float, *, c
     if subcmd == "doctor":
         c = payload.get("counts", {})
         status = green("HEALTHY") if payload.get("healthy") else red("ISSUES FOUND")
+        sup = int(payload.get("suppressed_count") or 0)
+        bsl = int(payload.get("baselined_count") or 0)
+        extra_meta = ""
+        if sup:
+            extra_meta += f" | suppressed={sup}"
+        if bsl:
+            extra_meta += f" | baselined={bsl}"
         lines.append(
             f"  Status: {status} | errors={red(str(c.get('error', 0)))} "
             f"warnings={yellow(str(c.get('warning', 0)))} info={cyan(str(c.get('info', 0)))} "
-            f"| profiles={payload.get('profiles_checked', 0)}"
+            f"| profiles={payload.get('profiles_checked', 0)}{extra_meta}"
         )
         for f in payload.get("findings") or []:
             sev = str(f.get("severity", "info"))
@@ -5600,6 +5956,8 @@ def _format_pretty(subcmd: str, payload: dict[str, Any], elapsed_ms: float, *, c
             code_id = str(f.get("code", ""))
             loc = str(f.get("path") or f.get("suggestion") or "")
             extra = f" [{f['server']}: {f['package']}]" if f.get("server") and f.get("package") else ""
+            if f.get("pattern"):
+                extra += f" [{f['server']}: {f['pattern']}]" if f.get("server") else f" [{f['pattern']}]"
             if f.get("codepoints"):
                 extra += f" ({', '.join(f['codepoints'][:4])})"
             lines.append(f"  {badge}  {bold(code_id):<34}  {loc}{extra}")
@@ -5683,7 +6041,14 @@ def _format_markdown(subcmd: str, payload: dict[str, Any], elapsed_ms: float) ->
 
     if subcmd == "doctor":
         c = payload.get("counts", {})
-        lines.append(f"- **Healthy**: `{payload.get('healthy')}` | **Errors**: `{c.get('error', 0)}` | **Warnings**: `{c.get('warning', 0)}` | **Info**: `{c.get('info', 0)}`")
+        sup = int(payload.get("suppressed_count") or 0)
+        bsl = int(payload.get("baselined_count") or 0)
+        extra_md = ""
+        if sup:
+            extra_md += f" | **Suppressed**: `{sup}`"
+        if bsl:
+            extra_md += f" | **Baselined**: `{bsl}`"
+        lines.append(f"- **Healthy**: `{payload.get('healthy')}` | **Errors**: `{c.get('error', 0)}` | **Warnings**: `{c.get('warning', 0)}` | **Info**: `{c.get('info', 0)}`{extra_md}")
         fnds = payload.get("findings") or []
         if fnds:
             lines.extend(["", "| Severity | Code | Path / Target | Details |", "| --- | --- | --- | --- |"])
@@ -5765,6 +6130,10 @@ def build_parser() -> argparse.ArgumentParser:
     pdoc.add_argument("--scope", choices=("project", "user", "all"), default="all", help="Scope to diagnose.")
     pdoc.add_argument("--summary", action="store_true", help="Return counts without full findings list.")
     pdoc.add_argument("--fail-on-issues", action="store_true", help="Exit with code 4 when error-level findings are detected.")
+    pdoc.add_argument("--fail-on", choices=("error", "warning"), default=None, help="Fail with exit code 4 on 'error' or 'warning' (and higher) findings.")
+    pdoc.add_argument("--ignore-code", action="append", default=None, help="Comma-separated (or repeatable) finding code(s) to suppress.")
+    pdoc.add_argument("--baseline", default=None, help="Zero-secret JSON baseline file of accepted finding fingerprints to exclude.")
+    pdoc.add_argument("--write-baseline", default=None, help="Write current non-suppressed finding fingerprints to a zero-secret JSON baseline file.")
 
     pi = _sub("inspect", "Bounded discovery of profiles, context objects, secret key fingerprints, and exclusions.", "python3 scripts/migrate_context.py inspect --workspace . --profiles antigravity,claude-code,codex --summary", cmd_inspect)
     _add_workspace_home_args(pi)
