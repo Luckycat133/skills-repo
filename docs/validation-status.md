@@ -2,7 +2,7 @@
 
 Research date: 2026-11-07 (full 91-product audit & independent review: 2026-12-19). Agent-first baseline:
 `2a65abed5cd0e80aeca2413dd1d183c01deabf42`.
-Current source version: `0.13.0` (55 built-in profiles, 91 standalone product references including `deepseek-harness`, 8 CLI subcommands including `diff`). The checks below are historical evidence snapshots, not a validation run for this version or a native-client certification.
+Current source version: `0.15.0` (55 built-in profiles, 91 standalone product references including `deepseek-harness`, 10 CLI subcommands including `diff`, `doctor`, and `list-profiles`). The checks below are historical evidence snapshots, not a validation run for this version or a native-client certification.
 
 | Level | Status |
 | --- | --- |
@@ -120,4 +120,65 @@ Executed in isolated temporary workspaces with synthetic rules/skills/commands a
   - `skills-repo-v0.13.0-bundle.zip`: `sha256:25fadc34707db48324c0876010c323bc571337ea02dd5bb99064b9cf0e827448`
   - `SHA256SUMS`: `sha256:c46bb95d3b458874b4e1ab1a51c6bc4bddb87b1eb2b78cfba7038d5f4ffbab4c`
 - **Multi-Platform Status**: GitHub Release `v0.13.0` (`Latest`), GitHub Discussion `https://github.com/Luckycat133/skills-repo/discussions/58`, ClawHub `0.13.0` submitted (`https://clawhub.ai/Luckycat133/agent-skills-setup`).
+- **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
+
+### `0.14.0` Release Verification (`2026-12-20`, PR `#60`, tag `v0.14.0`)
+- **Immutable Release Commit**: `cb8035d4dd3752c7e409fbd5a1bcf711dbf04e52` ([Release `v0.14.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.0))
+- **Cross-OS GitHub Actions CI + CodeQL (`PR #60`)**: **13/13 GREEN** (`Validate (ubuntu-latest)`, `Validate (macos-26)`, `Validate (windows-latest)`, `py3.11`, `py3.13` + `CodeQL`; `216` offline tests).
+- **Live Official-Link Freshness Audit (`scripts/check_doc_links.py --live --fail-on-broken`)**: **PASS** (`116` docs, `375` links, `0` malformed, `0` broken, `367` OK, `6` WAF/bot-shield).
+- **Verified Deterministic Release Assets** (`scripts/build_release_bundle.py`, `130` Skill files):
+  - `agent-skills-setup-0.14.0.zip`: `sha256:7f73d0f63721a029d2fd7e3993466fe6464ec21889723a9852b7d535323680d7`
+  - `skills-repo-v0.14.0-bundle.zip`: `sha256:5393cd52be5136f149abfd5e44216a02f4d491485896154e6a70ebc4b60dbb3b`
+  - `SHA256SUMS`: `sha256:94cfff9b8242863be8d19165ad5d3c13c07be182a236c78068766e35b2ba0ccc`
+- **Multi-Platform Status**: GitHub Release `v0.14.0` (`Latest`), GitHub Discussion `https://github.com/Luckycat133/skills-repo/discussions/61`, ClawHub `0.14.0` submitted (`https://clawhub.ai/Luckycat133/agent-skills-setup`).
+- **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
+
+### `0.14.1` Release & `skill-creator` Behavioral Benchmark (`2026-12-20`, PR `#63`, tag `v0.14.1`)
+- **Immutable Release Commit**: `7a6ffafe41ef778d9f740713c4f34ebf6f3d215f` ([Release `v0.14.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.1))
+- **Cross-OS GitHub Actions CI + CodeQL (`PR #63`)**: **13/13 GREEN** (`219` offline tests across Ubuntu, macOS-26, Windows, Python 3.11–3.13 + CodeQL).
+- **`skill-creator` Isolated Subagent Behavioral Eval (Iteration 1, 3 scenarios × 15 assertions)**: **`with_skill` 100.0% ± 0% (`15/15`, 0 LLM secret leaks)** vs **`without_skill` 87.8% ± 11% (`13/15`, leaked raw `.env` secret into LLM transcript in Eval 1)**; 20-query blind trigger eval **20/20** precision/recall.
+- **Verified Deterministic Release Assets**:
+  - `agent-skills-setup-0.14.1.zip`: `sha256:4527b53413d01a3c742cc714a48827081e3a9b53565d65c27d2f819bac27a6e0`
+  - `skills-repo-v0.14.1-bundle.zip`: `sha256:a4213382a9475888dd7e6602bbfa312a8ac05f3054752de45ddcfab08a955b30`
+  - `SHA256SUMS`: `sha256:2b9ac403772d30ac02d59e46b9428a62e0a46275231df30f5750880f20c1e826`
+- **Multi-Platform Status**: ClawHub `0.14.1` completed moderation with verdict **`CLEAN`** (`Latest`, `3,860+` downloads; `migrate_context.py` at `0` SkillSpector findings).
+
+### `0.14.2` Release & Scope-Isolation Hardening (`2026-12-20`, PR `#65`, tag `v0.14.2`)
+- **Immutable Release Commit**: `2fabd9988561dc5d74dd93b017717b323ead34ed` ([Release `v0.14.2`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.2))
+- **Cross-OS GitHub Actions CI + CodeQL (`PR #65`)**: **ALL GREEN** (`223` deterministic offline tests across Ubuntu, macOS-26, Windows, Python 3.11–3.13 + CodeQL).
+- **Security Hardening**: Refuses tampered project-scoped bundles attempting to write global Antigravity settings/plugin registries, Claude plugin registries, scripts, sidecars, or user memory (`user_scope_entry_marked_project`), enforces Claude settings/plugin-registry filename allowlists, and re-strips sensitive keys on Antigravity plugin registry import.
+- **Verified Deterministic Release Assets**:
+  - `agent-skills-setup-0.14.2.zip`: `sha256:fc6bacb231b3c258259fa29d35a82b5e1e81dbaf2dda04c46390b303e1908931`
+  - `skills-repo-v0.14.2-bundle.zip`: `sha256:38010c0f2f23ec24416f68d70b11402725c30774011716d1f9424e2041a0a9ad`
+  - `SHA256SUMS`: `sha256:61c47e4e7c3c45e783d973437ff76d49c2e61c1e37fde544e14cdc9e1e195d90`
+- **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
+
+### `0.14.3` Release & Full MCP/`.env` Drift Fingerprinting (`2026-12-20`, PR `#67`, tag `v0.14.3`)
+- **Immutable Release Commit**: `4f879cd372767b84b8773a69d9298ac4b0fbcd83` ([Release `v0.14.3`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.3))
+- **Cross-OS GitHub Actions CI + CodeQL (`PR #67`)**: **ALL GREEN** (`226` deterministic offline tests across Ubuntu, macOS-26, Windows, Python 3.11–3.13 + CodeQL).
+- **Drift Audit Fix**: Expanded `diff` MCP and `.env` fingerprinting to hash `command`, `args`, `url`, `cwd`, per-key SHA-256 `env`/`headers` digests, `disabled`, timeouts, `tool_allow`/`tool_deny`, `knob_only`, `stripped_grants`, and `.env` content digests with zero secret exposure.
+- **Verified Deterministic Release Assets**:
+  - `agent-skills-setup-0.14.3.zip`: `sha256:31b5a72f6080a6d092b128face5b0f0bb10bd6378575afd57981e3c393abed54`
+  - `skills-repo-v0.14.3-bundle.zip`: `sha256:edc41784b09d1294e88b96024286a316471dc69957d78594b4f5f245aba58983`
+  - `SHA256SUMS`: `sha256:ba4e2bfd6f44d86ea0b349dde294e5e395627b1a00c6141fecbe7661a46b2a09`
+
+### `0.15.0` Release — Ephemeral HMAC Fingerprints, Profile-Isolated Imports & Doctor Privilege/Hook Audit (`2026-12-25`, PR `#70`, tag `v0.15.0`)
+- **Immutable Release Commit**: `bd25e1df2208cdd840f0ec6604884a512708eb51` ([Release `v0.15.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.0))
+- **Cross-OS GitHub Actions CI + CodeQL (`PR #70`)**: **ALL GREEN** (`231` deterministic offline tests across Ubuntu, macOS-26, Windows, Python 3.11–3.13 + CodeQL).
+- **Security & Audit Enhancements**: Per-run CSPRNG-keyed `HMAC-SHA256[:8]` secret fingerprints (`fingerprint_mode: "ephemeral_hmac_sha256"`), strict `SUBKIND_OWNER_PROFILE` enforcement on import (`subkind_profile_mismatch`), secret detection / URL query credential redaction / `0600` / Git-tracked refusal on Antigravity `manifests` and plugin registries, and read-only `doctor` auditing for dangerous permission bypasses, external credential helpers, and active lifecycle hooks across single-file, directory, and inline settings sources.
+- **Verified Deterministic Release Assets**:
+  - `agent-skills-setup-0.15.0.zip`: `sha256:777f05d88b96f52004403f0d08a50017bd9a5b97d3ea8742058ee9202cdccc82`
+  - `skills-repo-v0.15.0-bundle.zip`: `sha256:369281d35f64ce138f9089b5197483fe51f16fcb8f2774be588d8b3826a7a0e3`
+  - `SHA256SUMS`: `sha256:6b0201d52f4d48c56f0726f1aa7891f622848fc62de7b0ed839c1672696b9420`
+- **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
+- **Multi-Platform Status**: ClawHub `0.15.0` completed moderation with verdict **`CLEAN`** (`Latest`, `3,975` downloads).
+
+### `0.15.1` Release — `doctor` Malformed-Config Audit, `plugin_file` JSON Redaction/`0600` & Trigger Optimization (`2026-12-25`, PR `#73` + PR `#74`, tag `v0.15.1`)
+- **Immutable Release Commit**: `1ab69d2b5d71891d7c8e323b0a52f628bd94a77e` ([Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1))
+- **Verified Deterministic Release Assets**:
+  - `agent-skills-setup-0.15.1.zip`: `sha256:b63e114059156289bf1200a3be256454aa78256db8dc7fdb2e6ddd2bc519b807`
+  - `skills-repo-v0.15.1-bundle.zip`: `sha256:1a25de88540191560753d4d5a82ac0cc2015341c993ff175654a14535e7ced09`
+  - `SHA256SUMS`: `sha256:c671018b326e11ff4929938df6ccf16b37fde85286d712bae159c06df4e0e5fc`
+- **Cross-OS GitHub Actions CI + CodeQL (`PR #73`)**: **8/8 GREEN** (`233` deterministic offline tests across Ubuntu, macOS-26, Windows, Python 3.11–3.13 + CodeQL; zero `__pycache__`).
+- **`skill-creator` Iteration 3 -> Iteration 4**: Fixed 3 defects surfaced by end-to-end evals — deduplicated `malformed_config` detection on audited settings/hooks (Eval-6 `106.4s -> 93.3s`), JSON-aware URL/header secret redaction + `0600`/`0700` private permissions on `plugin_file`/`claude_plugin_registry` (Eval-7 `329.5s -> 268.9s`), and `SKILL.md` frontmatter trigger description (`<= 1,024` chars, 20-query blind trigger routing `100%` precision / `100%` recall / `F1 = 1.000`).
 - **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).

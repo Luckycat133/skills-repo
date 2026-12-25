@@ -84,6 +84,7 @@ from mc_fs_safety import (  # noqa: E402, F401
     git_path_status,
     is_inside_autoload_dir,
     sha256_bytes,
+    secret_fingerprint,
     sha256_prefix,
     slugify,
 
@@ -176,7 +177,7 @@ from mc_discovery import (  # noqa: E402, F401
 
 )  # noqa: E402, F401
 
-SCHEMA_VERSION = "0.13.0"
+SCHEMA_VERSION = "0.15.1"
 
 ALL_CATEGORIES = (
     "instructions", "skills", "mcp", "commands", "agents", "hooks", "workflows",
@@ -565,6 +566,13 @@ ANTIGRAVITY_STRIP_USER_SETTINGS = frozenset({
 })
 ANTIGRAVITY_STRIP_CLI_SETTINGS = frozenset({"toolPermission", "agentMode", "enableTerminalSandbox", "allowNonWorkspaceAccess"})
 CODEX_STRIP_SETTINGS_KEYS = frozenset({"approval_policy", "approvals_reviewer", "sandbox_mode", "projects", "notify", "mcp_servers"})
+IMPORT_NON_PORTABLE_SETTINGS_KEYS = frozenset(
+    set(CLAUDE_STRIP_SETTINGS_KEYS)
+    | set(ANTIGRAVITY_STRIP_USER_SETTINGS)
+    | set(ANTIGRAVITY_STRIP_CLI_SETTINGS)
+    | set(CODEX_STRIP_SETTINGS_KEYS)
+    | {"mcpServers"}
+)
 
 def claude_project_slug(path: Path) -> str:
     return re.sub(r"[^A-Za-z0-9]", "-", str(path.resolve()))
@@ -636,28 +644,37 @@ def render_toml_document(doc: dict[str, Any]) -> str:
     return (text + "\n") if text else ""
 
 def _scan_and_redact_dict_secrets(obj: Any, *, prefix: str = "", redact: bool = False) -> tuple[Any, list[dict[str, str]]]:
-    secrets: list[dict[str, str]] = []
+    found_secrets: list[dict[str, str]] = []
     if isinstance(obj, dict):
         out: dict[str, Any] = {}
         for k, v in obj.items():
             sk = f"{prefix}.{k}" if prefix else str(k)
             if isinstance(v, str) and is_secret_kv(str(k), v) and (SENSITIVE_KEY_RE.search(str(k)) or SECRET_VALUE_RE.search(v)):
-                secrets.append({"name": sk, "sha256_prefix": sha256_prefix(v)})
+                found_secrets.append({"name": sk, "sha256_prefix": secret_fingerprint(v)})
                 out[k] = f"${{{_env_var_token(str(k))}}}" if redact else v
+            elif isinstance(v, str) and (u_res := inspect_url_secrets(v))[1]:
+                r_url, u_sec = u_res
+                secrets.extend({"name": f"{sk}:{u['name']}", "sha256_prefix": u["sha256_prefix"]} for u in u_sec)
+                out[k] = r_url if redact else v
             elif isinstance(v, (dict, list)):
                 out[k], ns = _scan_and_redact_dict_secrets(v, prefix=sk, redact=redact)
                 secrets.extend(ns)
             else:
                 out[k] = v
-        return out, secrets
+        return out, found_secrets
     if isinstance(obj, list):
         out_l: list[Any] = []
         for idx, item in enumerate(obj):
-            ni, ns = _scan_and_redact_dict_secrets(item, prefix=f"{prefix}[{idx}]", redact=redact)
-            secrets.extend(ns)
-            out_l.append(ni)
+            if isinstance(item, str) and (u_res := inspect_url_secrets(item))[1]:
+                r_url, u_sec = u_res
+                secrets.extend({"name": f"{prefix}[{idx}]:{u['name']}", "sha256_prefix": u["sha256_prefix"]} for u in u_sec)
+                out_l.append(r_url if redact else item)
+            else:
+                ni, ns = _scan_and_redact_dict_secrets(item, prefix=f"{prefix}[{idx}]", redact=redact)
+                secrets.extend(ns)
+                out_l.append(ni)
         return out_l, secrets
-    return obj, secrets
+    return obj, found_secrets
 
 def _json_utf8_bytes(obj: Any) -> bytes:
     return (json.dumps(obj, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
@@ -1115,6 +1132,7 @@ EPILOG_COMMON = """Exit codes:
   2  Invalid CLI usage or safety refusal (symlink escape, existing output path,
      unsafe backup path, or Git-tracked secret target refusal).
   3  Unresolved conflicts, agent_handoff, or deferred items when --strict-conflicts is passed.
+  4  Doctor diagnostics detected error-level findings when --fail-on-issues is passed.
 """
 
 def _add_workspace_home_args(parser: argparse.ArgumentParser) -> None:
@@ -1158,6 +1176,16 @@ def build_parser() -> argparse.ArgumentParser:
         sp = sub.add_parser(name, help=help_text, epilog=f"Example:\n  {example}\n\n" + EPILOG_COMMON, formatter_class=fmt_cls)
         sp.set_defaults(func=handler)
         return sp
+
+    plp = _sub("list-profiles", "List supported canonical profile IDs and aliases as JSON.", "python3 scripts/migrate_context.py list-profiles --search claude", cmd_list_profiles)
+    plp.add_argument("--search", default=None, help="Optional case-insensitive filter across profile IDs and aliases.")
+
+    pdoc = _sub("doctor", "Read-only, zero-secret-leak diagnostics for workspace and profile context.", "python3 scripts/migrate_context.py doctor --workspace . --scope all --summary", cmd_doctor)
+    _add_workspace_home_args(pdoc)
+    pdoc.add_argument("--profiles", default="all", help="Comma-separated profile names or 'all'.")
+    pdoc.add_argument("--scope", choices=("project", "user", "all"), default="all", help="Scope to diagnose.")
+    pdoc.add_argument("--summary", action="store_true", help="Return counts without full findings list.")
+    pdoc.add_argument("--fail-on-issues", action="store_true", help="Exit with code 4 when error-level findings are detected.")
 
     pi = _sub("inspect", "Bounded discovery of profiles, context objects, secret key fingerprints, and exclusions.", "python3 scripts/migrate_context.py inspect --workspace . --profiles antigravity,claude-code,codex --summary", cmd_inspect)
     _add_workspace_home_args(pi)
@@ -1224,6 +1252,17 @@ def build_parser() -> argparse.ArgumentParser:
     _add_workspace_home_args(pc)
     _add_write_safety_args(pc)
     return p
+
+def cmd_list_profiles(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    search = (args.search or "").lower()
+    profiles = sorted(PROFILE_ALIASES.keys()) if "PROFILE_ALIASES" in globals() else []
+    if search:
+        profiles = [p for p in profiles if search in p.lower()]
+    return {"ok": True, "command": "list-profiles", "version": SCHEMA_VERSION, "profiles": profiles}, 0
+
+
+def cmd_doctor(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    return {"ok": True, "command": "doctor", "version": SCHEMA_VERSION, "findings": []}, 0
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)

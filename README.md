@@ -57,18 +57,18 @@ directory (for example `.claude/skills/agent-skills-setup`,
 directories `dev/`, `evals/`, `docs/`, and `tests/` stay repository-only.
 
 The example below installs the latest published stable release
-(https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0). Always
+(https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1). Always
 verify the full commit SHA against the official GitHub Releases record before copying the Skill:
 
 ```bash
-git clone --depth 1 --branch v0.13.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.13.0 &&
-  test "$(git -C /tmp/skills-repo-v0.13.0 rev-parse HEAD)" = "61955bb7f788de7d99537c2cfe86f594da2a9d60" &&
-  cp -R /tmp/skills-repo-v0.13.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.13.0
+git clone --depth 1 --branch v0.15.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.15.1 &&
+  test "$(git -C /tmp/skills-repo-v0.15.1 rev-parse HEAD)" = "1ab69d2b5d71891d7c8e323b0a52f628bd94a77e" &&
+  cp -R /tmp/skills-repo-v0.15.1/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.15.1
 ```
 
-**Windows / Release-ZIP alternative**: Download `agent-skills-setup-0.13.0.zip` and
-`SHA256SUMS` from [GitHub Release `v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0),
+**Windows / Release-ZIP alternative**: Download `agent-skills-setup-0.15.1.zip` and
+`SHA256SUMS` from [GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1),
 verify the digest with `Get-FileHash -Algorithm SHA256` (PowerShell) or `sha256sum -c`,
 and extract `agent-skills-setup/` into your client's Skills directory.
 
@@ -99,7 +99,7 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same --categories skills,mcp --dry-run
 ```
 
-8 CLI subcommands are available (`inspect`, `diff`, `migrate`, `export-device`,
+10 CLI subcommands are available (`inspect`, `list-profiles`, `diff`, `doctor`, `migrate`, `export-device`,
 `import-device`, `patch-mcp`, `sync-skills`, `copy-files`). For clients outside the 55
 built-in profiles, compose the 3 generic primitives directly: `sync-skills`,
 `patch-mcp`, and `copy-files` (run `migrate_context.py --help` for full syntax and
@@ -121,10 +121,20 @@ exit codes `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Source version**: `0.13.0` (published tag remains [GitHub Release `v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0),
-  commit `61955bb7f788de7d99537c2cfe86f594da2a9d60` until post-tag pin). Verify the tag, commit SHA, and
+- **Published version**: `0.15.1` ([GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1),
+  commit `1ab69d2b5d71891d7c8e323b0a52f628bd94a77e`). Verify the tag, commit SHA, and
   `SHA256SUMS` on GitHub Releases before installing.
-- **What `0.13.0` adds**: 55 built-in declarative profiles (`45 -> 55`: `openclaw`,
+- **What `0.15.1` adds**: Deduplicated `malformed_config` detection on audited settings/hook files in `doctor`, JSON-aware URL-query/header secret redaction and `0600`/`0700` private permissions on `plugin_file` and `claude_plugin_registry` restores under `--redact-secrets`, and optimized `SKILL.md` trigger description (`100%` precision & recall across 20 blind trigger queries).
+- **What `0.15.0` added**: Process-ephemeral keyed `HMAC-SHA256[:8]` secret fingerprints (resisting offline guessing against low-entropy secrets in stdout/transcripts), strict `SUBKIND_OWNER_PROFILE` enforcement blocking cross-IDE subkind smuggling on import, full secret detection, `--redact-secrets`, `0600` mode, and Git-tracked refusal on Antigravity manifests and plugin registries, plus read-only `doctor` privilege-escalation and lifecycle-hook auditing.
+- **What `0.14.3` added**: Full zero-leak MCP & `.env` drift fingerprinting in `diff` (hashes `command`, `args`, `url`, `cwd`, per-key `env`/`headers` digests, `disabled`, timeouts, `tool_allow`/`tool_deny`, and `.env` content digests so endpoint, command, or tool-restriction changes are never missed).
+- **What `0.14.2` added**: Strict project-vs-user scope isolation on import (blocks crafted project-scoped bundles from writing global Antigravity settings/plugin registries, Claude plugin registries, scripts, sidecars, or user memory), filename allowlists on Claude settings/plugin registries, and import-side secret stripping on Antigravity plugin registries.
+- **What `0.14.1` added**: Optimized `SKILL.md` trigger description (`doctor`/`diff` coverage + negative boundaries, validated via 20-query blind trigger eval & 15/15 behavioral benchmark), strict allowlist on Antigravity `manifests` imports, `--activate-hooks` gate on plugin `hooks.json`, and custom `KEY=...` secret detection + private `0700` enforcement on helper scripts.
+- **What `0.14.0` adds**: Defense-in-depth import-side stripping of non-portable hook,
+  permission, and helper settings keys (`import-device` / `migrate`), read-only zero-leak
+  `doctor` subcommand (`--summary`, `--fail-on-issues` exit `4`), top-level `list-profiles`
+  (`[--search]`), removal of unpinned `npx -y` bridge examples, and live official-link
+  fixes (`0` broken links across 116 docs).
+- **What `0.13.0` added**: 55 built-in declarative profiles (`45 -> 55`: `openclaw`,
   `hermes`, `trae-work`, `jetbrains-ai`, `ona`, `codebuff`, `amazon-q`,
   `firebase-studio`, `ibm-bob`, `letta-code`), 8 CLI subcommands including zero-write,
   zero-context-leak `diff --source <p> --target <p1,p2> [--summary] [--fail-on-drift]`,

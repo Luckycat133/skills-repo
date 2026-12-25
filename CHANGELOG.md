@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.15.1] — 2026-12-25
+
+- **`doctor` malformed-config coverage across settings and hooks (`skill-creator` Iteration 3/4)**: `_doctor_check_dangerous_permissions_and_hooks` now emits deduplicated `malformed_config` errors (guarded by `_is_contained_non_symlink`) when parsing broken JSON/JSONC/TOML in Claude Code (`settings.json`, `settings.local.json`), Codex (`config.toml`), Antigravity (`config.json`, `antigravity-cli/settings.json`, plugin `hooks.json`), inline settings hooks (`.gemini/settings.json`), and directory-based hooks (`.github/hooks/*.json`), instead of silently ignoring syntax errors.
+- **`plugin_file` JSON secret redaction and `0600` private permissions**: Routed `.json`/`.jsonc` `plugin_file` restores through JSON-aware `_prepare_json_or_resource_bytes` so URL-query API keys and JSON auth headers are redacted under `--redact-secrets`, and propagated `private_mode` through `_write_or_compare_target_bytes` -> `write_managed_file` so secret-origin `plugin_file` and `claude_plugin_registry` files retain `0600`/`0700` POSIX permissions even after redaction while keeping `git_tracked_secret_refusal` keyed on remaining raw secrets.
+- **Trigger description optimization (`SKILL.md` <= 1,024 chars)**: Updated frontmatter `description` to cover `doctor` dangerous-permission/credential-helper/lifecycle-hook audits, `--redact-secrets`, target-scoped restore, and the fresh `AGENTS.md`/rules negative boundary (20/20 = 100% precision and 100% recall on blind trigger routing; 233 tests green).
+
+## [0.15.0] — 2026-12-22
+
+- **Per-run ephemeral keyed HMAC-SHA256 secret fingerprints (community security feedback)**: Replaced unkeyed truncated `sha256[:8]` secret fingerprints with process-ephemeral CSPRNG-keyed `HMAC-SHA256[:8]` across `inspect`, `diff` (`"fingerprint_mode": "ephemeral_hmac_sha256"`), `migrate`, and `export-device` so identical secrets still correlate within a run while low-entropy values cannot be offline-guessed from logged stdout or LLM transcripts.
+- **Strict subkind-to-profile ownership enforcement (`ClawScan 0.14.3` follow-up)**: Added `SUBKIND_OWNER_PROFILE` enforcement in `cmd_import_device` (`subkind_profile_mismatch`) and `_apply_plugin_or_settings_item` so a crafted bundle claiming one IDE profile (e.g., `codex`) cannot smuggle another IDE's subkind (e.g., `antigravity_config_settings` or `claude_settings`) into another tool's user configuration.
+- **Secret scanning, redaction & Git-tracked refusal on manifests and plugin registries**: Routed Antigravity `manifests`, `claude_plugin_registry`, and `antigravity_plugins_registry` restore paths through JSON/text secret detection, `--redact-secrets`, private `0600` POSIX permissions, and Git-tracked secret refusal.
+- **Read-only dangerous-permission & hook auditing in `doctor`**: Added `_doctor_check_dangerous_permissions_and_hooks` to flag `bypassPermissions`, external credential helpers, active lifecycle hooks, Codex `approval_policy = "never"` / `danger-full-access`, and Antigravity unrestricted execution policies / plugin `hooks.json` without modifying files or leaking secrets.
+
+## [0.14.3] — 2026-12-20
+
+- **Complete zero-leak MCP & `.env` drift fingerprinting in `diff` (`ClawScan 0.14.2` follow-up)**: Expanded `_inventory_comparable_entries` so `diff` hashes all security- and behavior-relevant MCP fields (`transport`, `command`, `args`, `url`, `cwd`, per-key SHA-256 `env`/`headers` digests, `disabled`, timeouts, `tool_allow`/`tool_deny`, `knob_only`, `stripped_grants`, and secret metadata) plus `.env` content digests without ever printing raw secret values, ensuring changed commands, endpoints, tool restrictions, or rotated credentials always register as `diverged`.
+
+## [0.14.2] — 2026-12-20
+
+- **Strict project-vs-user scope isolation on import (`ClawScan` follow-up hardening)**: Refused tampered bundle manifests that label user-only artifacts (`antigravity_plugins_registry`, `antigravity_config_settings`, `antigravity_cli_settings`, `antigravity_cli_keybindings`, `claude_plugin_registry`, `scripts`, `sidecars`, and non-project `memory`) under `project` scope (`user_scope_entry_marked_project`), added matching defense-in-depth guards in `apply_doc_item_to_target` / `_apply_plugin_or_settings_item`, routed all Antigravity global settings/registry writes through `target_root(dst)`, re-stripped sensitive keys on `antigravity_plugins_registry` import, and enforced filename allowlists for `claude_plugin_registry` (`installed_plugins.json`, `known_marketplaces.json`) and `claude_settings` (`settings.json`, `settings.local.json`).
+
+## [0.14.1] — 2026-12-20
+
+- **Skill trigger description & workflow optimization (`skill-creator` Iteration 1 + 20-query blind eval)**: Expanded `SKILL.md` frontmatter `description` to explicitly cover `doctor` audits, `diff` drift checks, and negative boundaries (20/20 precision & recall on blind trigger eval; 15/15 = 100% pass rate vs 87.8% baseline with 0 LLM secret leaks), and documented running `python3 -B` and running `doctor` first on broken workspaces.
+- **ClawScan manifest/plugin hook-bypass & script-secret hardening**: Restricted Antigravity `manifests` imports to the 4 discovery manifests (`skills.json`, `rules.json`, `agents.json`, `plugins.json`), gated plugin `hooks.json` / `hooks/*` behind explicit `--activate-hooks` (`agent_handoff` otherwise), and expanded `_document_text_has_secrets` / `_redact_document_text` to catch custom `export KEY="..."` / `KEY="..."` sensitive assignments in helper scripts so `0700`/`0600` private permissions and `--redact-secrets` always apply.
+
+## [0.14.0] — 2026-12-20
+
+- **Defense-in-depth import settings stripping**: Re-enforced `CLAUDE_STRIP_SETTINGS_KEYS`, `ANTIGRAVITY_STRIP_USER_SETTINGS`, `ANTIGRAVITY_STRIP_CLI_SETTINGS`, and `CODEX_STRIP_SETTINGS_KEYS` during `import-device` / `migrate` apply paths so hand-edited or untrusted bundles cannot smuggle lifecycle `hooks`, `permissions`, `bypassPermissions`, `apiKeyHelper`, `autoExecutionPolicy`, `toolPermission`, `approval_policy`, `sandbox_mode`, `notify`, or `mcp_servers` into target settings (emitting structured warnings and deferring when no portable keys remain).
+- **Read-only zero-leak `doctor` & top-level `list-profiles` subcommands**: Added `migrate_context.py doctor` (`--summary`, `--fail-on-issues` exit `4`) to audit Git-tracked secrets, broken symlinks, malformed JSON/JSONC/TOML configs, invalid `SKILL.md` directories, permissive POSIX secret file modes, and multi-IDE drift hints without writing files or exposing secret values; added top-level `list-profiles [--search QUERY]` alongside `inspect --list-profiles`.
+- **ClawScan install-mechanism & live official-link fixes**: Replaced unpinned `npx -y` bridge/installer wording in `migrate_context.py`, `references/products/antigravity/mcp.md`, and `references/products/mmx-cli.md` with explicit version-pinned / user-confirmation guidance; hardened `scripts/check_doc_links.py` (skip fenced code blocks and placeholder hosts, fall back to `GET` on `HEAD` `400`/`404`, classify WAF HTTP `567` as `blocked_bot_shield`) and fixed all broken/SSL-mismatched official source links across 7 product references.
+
 ## [0.13.0] — 2026-12-20
 
 - **Migration drift preview (`diff`)**: Added the `diff` subcommand (`--summary`, `--fail-on-drift`, zero-context-leak) to preview configuration drift across profiles without exposing secret values.

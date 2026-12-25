@@ -9,4 +9,4 @@ Review: 2026-12-19 · Client checks: not run · Contract: [products.md](../produ
 - **Deep dives (progressive load per category)**: [Rules, Prompts, Agents & Skills](vscode/rules-prompts-agents.md) · [MCP & Hooks](vscode/mcp-and-hooks.md).
 - **Check**: Active harness loads instructions/Skills, `applyTo` globs match expected paths, and Settings Sync / plugin caches / `state.vscdb` stay excluded.
 
-Official sources: [1](https://code.visualstudio.com/docs/agents/reference/custom-instructions-reference) · [2](https://code.visualstudio.com/docs/agents/concepts/customization) · [3](https://code.visualstudio.com/docs/agent-customization/mcp-servers) · [4](https://code.visualstudio.com/docs/agent-customization/agent-plugin-reference)
+Official sources: [1](https://code.visualstudio.com/docs/agents/reference/custom-instructions-reference) · [2](https://code.visualstudio.com/docs/agents/concepts/customization) · [3](https://code.visualstudio.com/docs/agent-customization/mcp-servers) · [4](https://code.visualstudio.com/docs/agent-customization/agent-plugins)

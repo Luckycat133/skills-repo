@@ -108,11 +108,18 @@ All irreversible, remote, or external actions are bundled into a single numbered
   2. Expand built-in declarative profiles in `migrate_context.py` from `40` to `45` (`gitlab-duo`, `rovodev`, `blackbox`, `replit`, `zencoder`) and refresh profile paths for `qoder-cn`, `copilot-cli`, `warp`, and `windsurf`.
   3. Sync 4-language `README*.md`, `llms.txt`, `llms-full.txt`, `CHANGELOG.md`, release/validation docs, and draft `docs/promotion/v0.12.0/github-release.md` while keeping pinned install commands on `v0.11.5` until post-tag pin.
 
-### Cycle 5 (`2026-12-20`, branch `dev/2026-12-20-v0130`, candidate `0.13.0`)
+### Cycle 5 (`2026-12-20`, branch `dev/2026-12-20-v0130` -> `main` `61955bb`, release `v0.13.0`)
 - **Focus**:
   1. Add `diff` subcommand (`--summary`, `--fail-on-drift`, zero-context-leak), expand built-in profiles (`45 -> 55`), and add cross-IDE hook event translation preview (`Claude Code`/`Cursor`/`Antigravity`/`Kiro`).
   2. Add weekly `scripts/check_doc_links.py` (`--offline`/`--live`/`--json`/`--markdown-summary`/`--fail-on-broken`, `blocked_bot_shield` classification) and `.github/workflows/docs-freshness.yml`.
-  3. Update `CHANGELOG.md`, `docs/release-checklist.md`, and `docs/team-loop.md` for `v0.13.0`.
+  3. Shipped `v0.13.0` (PR `#57`, Pin PR `#59`, 13/13 CI + CodeQL, GitHub Release, Discussion `#58`, ClawHub `0.13.0` `Published`).
+
+### Cycle 6 (`2026-12-20`, branch `dev/2026-12-20-v0140`, candidate `0.14.0`)
+- **Focus**:
+  1. Defense-in-depth import-side stripping of non-portable hook/permission/helper settings keys (resolving ClawScan `Persistence & Privilege` finding) and removing unpinned `npx -y` wording (`Install Mechanism`).
+  2. Add read-only zero-leak `doctor` subcommand (`--summary`, `--fail-on-issues` exit `4`) and top-level `list-profiles [--search QUERY]`.
+  3. Dogfood `scripts/check_doc_links.py --live` across all 116 docs, fix HEAD-404/fenced-example/WAF-567 false positives, and repair all broken official product URLs to `0` broken live links.
+  4. Execute Gate C1 + C2 + Gate D live multi-platform promotion wave (GitHub Release, Discussion, ClawHub `0.14.0`, X, Reddit).
 
 
 

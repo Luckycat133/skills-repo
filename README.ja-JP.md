@@ -45,18 +45,18 @@ MCP サーバー定義、プロンプト、スラッシュコマンド、ワー�
 `.cursor/skills/agent-skills-setup`、`.agents/skills/agent-skills-setup`）へ **`skills/agent-skills-setup/` のみ**
 を配置してください。`dev/`、`evals/`、`docs/`、`tests/` はリポジトリ管理専用です。
 
-以下は最新の公開済み安定版（[**`v0.13.0`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0)）を
+以下は最新の公開済み安定版（[**`v0.15.1`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1)）を
 インストールする例です。配置前に必ず公式 GitHub Releases 記録と完全なコミット SHA を照合してください：
 
 ```bash
-git clone --depth 1 --branch v0.13.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.13.0 &&
-  test "$(git -C /tmp/skills-repo-v0.13.0 rev-parse HEAD)" = "61955bb7f788de7d99537c2cfe86f594da2a9d60" &&
-  cp -R /tmp/skills-repo-v0.13.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.13.0
+git clone --depth 1 --branch v0.15.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.15.1 &&
+  test "$(git -C /tmp/skills-repo-v0.15.1 rev-parse HEAD)" = "1ab69d2b5d71891d7c8e323b0a52f628bd94a77e" &&
+  cp -R /tmp/skills-repo-v0.15.1/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.15.1
 ```
 
-**Windows / Release ZIP での導入**: [GitHub Release `v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0)
-から `agent-skills-setup-0.13.0.zip` と `SHA256SUMS` をダウンロードし、`Get-FileHash -Algorithm SHA256`
+**Windows / Release ZIP での導入**: [GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1)
+から `agent-skills-setup-0.15.1.zip` と `SHA256SUMS` をダウンロードし、`Get-FileHash -Algorithm SHA256`
 （PowerShell）または `sha256sum -c` で検証後、`agent-skills-setup/` をクライアントの Skills ディレクトリへ展開してください。
 
 配置先はご利用のクライアントに合わせて変更してください（例: `~/.claude/skills/agent-skills-setup`、
@@ -86,7 +86,7 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same --categories skills,mcp --dry-run
 ```
 
-8 つの CLI サブコマンド（`inspect`、`diff`、`migrate`、`export-device`、`import-device`、`patch-mcp`、`sync-skills`、`copy-files`）を備えています。55 の組み込みプロファイル以外のクライアントには、汎用プリミティブ `sync-skills`、`patch-mcp`、`copy-files` を組み合わせて使用できます（詳細と終了コード `0`/`2`/`3` は `migrate_context.py --help` を参照）。
+10 個の CLI サブコマンド（`inspect`、`list-profiles`、`diff`、`doctor`、`migrate`、`export-device`、`import-device`、`patch-mcp`、`sync-skills`、`copy-files`）を備えています。55 の組み込みプロファイル以外のクライアントには、汎用プリミティブ `sync-skills`、`patch-mcp`、`copy-files` を組み合わせて使用できます（詳細と終了コード `0`/`2`/`3`/`4` は `migrate_context.py --help` を参照）。
 
 ## トラブルシューティングと安全拒否
 
@@ -104,8 +104,14 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **ソースバージョン**: `0.13.0`（公開済みタグは [GitHub Release `v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0)、
-  コミット `61955bb7f788de7d99537c2cfe86f594da2a9d60` のままタグ後ピン待ち）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
+- **公開済みバージョン**: `0.15.1`（[GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1)、
+  コミット `1ab69d2b5d71891d7c8e323b0a52f628bd94a77e`）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
+- **`0.15.1` の主な更新**:`doctor` 監査対象の設定・フックファイルにおける重複排除済み `malformed_config` 検出を追加、`plugin_file` / `claude_plugin_registry` の `--redact-secrets` 時に JSON 対応の URL/ヘッダ伏字と `0600`/`0700` 権限維持を徹底し、`SKILL.md` のトリガー記述を最適化（20 問ブラインド評価 100%）。
+- **`0.15.0` の更新**: 機密指紋をプロセス一時鍵 `HMAC-SHA256[:8]` へ刷新（低エントロピー機密へのオフライン推測を防止）、インポート時の `SUBKIND_OWNER_PROFILE` 検証で別 IDE 設定への混入を拒否、Antigravity マニフェスト・プラグイン登録の機密検出・`--redact-secrets`・`0600`・Git 追跡拒否を統一し、`doctor` に読み取り専用の危険権限・フック監査を追加。
+- **`0.14.3` の主な更新**: `diff` の MCP・`.env` ドリフト指紋を全主要フィールド（`command`/`args`/`url`/`cwd`、キー別 `env`/`headers` ハッシュ、`disabled`、タイムアウト、`tool_allow`/`tool_deny`、`.env` 要約）へ拡張し、エンドポイント・コマンド・ツール制限変更の見逃しを防止。
+- **`0.14.2` の主な更新**: インポート時の project / user スコープ分離を厳格化（`project` スコープを装ったバンドルによるグローバル Antigravity 設定・プラグイン登録・Claude プラグイン登録・scripts・sidecars・ユーザー記憶への書き込みを拒否）、Claude 設定・プラグイン登録のファイル名許可リストを追加、Antigravity プラグイン登録インポート時の機密キー除外を強化。
+- **`0.14.1` の主な更新**: `skill-creator` 評価と 20 問トリガー盲検に基づき `SKILL.md` の description を最適化し、Antigravity `manifests` の 4 ファイル許可リスト化、プラグイン内 `hooks.json` への `--activate-hooks` ゲート追加、および補助スクリプト内のカスタム `KEY=...` 機密検出・`0700` 権限保護を強化。
+- **`0.14.0` の主な更新**: `import-device` / `migrate` の適用時にも非ポータブルな `hooks`/`permissions`/`bypassPermissions` 設定キーを多層防御で除外、読み取り専用・ゼロ漏洩の `doctor` サブコマンド（`--summary`、`--fail-on-issues` 終了コード `4`）とトップレベル `list-profiles` を追加、バージョン未固定の `npx -y` 例を整理し、全 116 文書の公式リンク切れを `0` 件に修正。
 - **`0.13.0` の主な更新**: 読み取り専用・ゼロ漏洩の `diff` サブコマンド（`--summary`、`--fail-on-drift` 終了コード `3`）、組み込みプロファイル **55 件**への拡張（`openclaw`、`hermes`、`trae-work`、`jetbrains-ai`、`ona`、`codebuff`、`amazon-q`、`firebase-studio`、`ibm-bob`、`letta-code` 追加）、Claude Code / Cursor / Antigravity / Kiro 向けクロス IDE Hooks イベント変換プレビュー（既定で無効）、および週次公式リンク巡回（`docs-freshness.yml` + `scripts/check_doc_links.py`）を追加。
 - **検証の境界**: クロス OS GitHub CI（Ubuntu、macOS-26、Windows + CodeQL）およびローカル検証（契約・
   極端境界・カナリア零漏洩・E2E CLI・再現可能なパッケージング）と、未実施の実機ネイティブ GUI IDE 検証キュー

@@ -44,18 +44,18 @@
 `.agents/skills/agent-skills-setup`）。仓库中的 `dev/`、`evals/`、`docs/` 与 `tests/`
 仅用于维护，不面向终端用户分发。
 
-以下示例安装最新已发布的稳定版本（[**`v0.13.0`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0)）。
+以下示例安装最新已发布的稳定版本（[**`v0.15.1`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1)）。
 复制前请务必核对官方 GitHub Releases 记录中的完整提交 SHA：
 
 ```bash
-git clone --depth 1 --branch v0.13.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.13.0 &&
-  test "$(git -C /tmp/skills-repo-v0.13.0 rev-parse HEAD)" = "61955bb7f788de7d99537c2cfe86f594da2a9d60" &&
-  cp -R /tmp/skills-repo-v0.13.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.13.0
+git clone --depth 1 --branch v0.15.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.15.1 &&
+  test "$(git -C /tmp/skills-repo-v0.15.1 rev-parse HEAD)" = "1ab69d2b5d71891d7c8e323b0a52f628bd94a77e" &&
+  cp -R /tmp/skills-repo-v0.15.1/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.15.1
 ```
 
-**Windows / Release ZIP 方式**：从 [GitHub Release `v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0)
-下载 `agent-skills-setup-0.13.0.zip` 与 `SHA256SUMS`，用 PowerShell `Get-FileHash -Algorithm SHA256`
+**Windows / Release ZIP 方式**：从 [GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1)
+下载 `agent-skills-setup-0.15.1.zip` 与 `SHA256SUMS`，用 PowerShell `Get-FileHash -Algorithm SHA256`
 或 `sha256sum -c` 校验摘要后，将 `agent-skills-setup/` 解压到对应客户端的 Skills 目录。
 
 按实际工具将 `.agents/skills/agent-skills-setup` 替换为对应目录（如 `~/.claude/skills/agent-skills-setup`
@@ -85,7 +85,7 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --input ~/context-transfer --target same --categories skills,mcp --dry-run
 ```
 
-共提供 8 个 CLI 子命令（`inspect`、`diff`、`migrate`、`export-device`、`import-device`、`patch-mcp`、`sync-skills`、`copy-files`）。对于 55 个内置档案之外的客户端，可直接组合 3 个通用原语：`sync-skills`、`patch-mcp` 与 `copy-files`（运行 `migrate_context.py --help` 查看完整参数及退出码 `0`/`2`/`3`）。
+共提供 10 个 CLI 子命令（`inspect`、`list-profiles`、`diff`、`doctor`、`migrate`、`export-device`、`import-device`、`patch-mcp`、`sync-skills`、`copy-files`）。对于 55 个内置档案之外的客户端，可直接组合 3 个通用原语：`sync-skills`、`patch-mcp` 与 `copy-files`（运行 `migrate_context.py --help` 查看完整参数及退出码 `0`/`2`/`3`/`4`）。
 
 ## 常见问题与安全拦截排查
 
@@ -103,8 +103,14 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **源码版本**：`0.13.0`（当前已发布标签为 [GitHub Release `v0.13.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.13.0)，
-  提交 `61955bb7f788de7d99537c2cfe86f594da2a9d60`，待发版后固定）。安装前请核对官方发布标签、提交 SHA 与 `SHA256SUMS`。
+- **已发布版本**：`0.15.1`（[GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1)，
+  提交 `1ab69d2b5d71891d7c8e323b0a52f628bd94a77e`）。安装前请核对官方发布标签、提交 SHA 与 `SHA256SUMS`。
+- **`0.15.1` 核心更新**：补齐 `doctor` 对被审计设置/钩子文件（含 `.claude/settings.local.json`、`.github/hooks/*.json`、`.gemini/settings.json` 等）的去重 `malformed_config` 检测；`plugin_file` 与 `claude_plugin_registry` 在 `--redact-secrets` 下全面走 JSON 感知 URL/Header 脱敏并保持 `0600`/`0700` 私有权限；优化 `SKILL.md` 触发描述至 20/20 盲测全命中零误触。
+- **`0.15.0` 更新**：将密钥摘要升级为进程级随机密钥 `HMAC-SHA256[:8]`（防止从日志/对话记录对低熵密钥做离线字典猜测）、在导入侧强制校验 `SUBKIND_OWNER_PROFILE` 阻断跨 IDE 子类型走私，为 Antigravity manifests 与插件注册表补齐密钥识别、`--redact-secrets`、`0600` 权限及 Git 跟踪拒写保护，并在 `doctor` 中新增只读危险权限与钩子审计。
+- **`0.14.3` 核心更新**：补全 `diff` 中 MCP 与 `.env` 的全字段零泄密指纹（对 `command`、`args`、`url`、`cwd`、`env`/`headers` 键值哈希、`disabled`、超时、`tool_allow`/`tool_deny` 及 `.env` 摘要参与比对，确保变更端点、命令、工具限制或轮换凭证必报漂移）。
+- **`0.14.2` 核心更新**：收紧导入侧项目/用户作用域隔离（阻止伪造为 `project` 作用域的导入包越权写入全局 Antigravity 设置/插件注册表、Claude 插件注册表、脚本、sidecars 或用户记忆），为 Claude 设置与插件注册表增加文件名白名单，并在 Antigravity 插件注册表导入侧二次剥离敏感键。
+- **`0.14.1` 核心更新**：基于 `skill-creator` 评测与 20 题盲测优化 `SKILL.md` 触发描述（覆盖 `doctor`/`diff` 与负向边界）、收紧 Antigravity `manifests` 4 文件白名单、为插件内 `hooks.json` 补齐 `--activate-hooks` 门禁，并增强辅助脚本中自定义 `KEY=...` 明文密钥识别与 `0700` 私有权限保护。
+- **`0.14.0` 核心更新**：在 `import-device` / `migrate` 导入侧二次剥离 `hooks`/`permissions`/`bypassPermissions` 等非可移植设置键（纵深防御）、新增只读零泄密 `doctor` 体检子命令（`--summary`、`--fail-on-issues` 退出码 `4`）与顶层 `list-profiles`、清理未锁版本 `npx -y` 示例，并修复 116 篇产品文档全部在线坏链（`0` 坏链）。
 - **`0.13.0` 核心更新**：新增只读零泄密 `diff` 子命令（`--summary`、`--fail-on-drift` 退出码 `3`）、扩展至 **55 个内置档案**（新增 `openclaw`、`hermes`、`trae-work`、`jetbrains-ai`、`ona`、`codebuff`、`amazon-q`、`firebase-studio`、`ibm-bob`、`letta-code`）、为 Claude Code / Cursor / Antigravity / Kiro 增加跨 IDE Hooks 事件映射预览（默认仍不激活），并加入每周外链巡检工作流（`docs-freshness.yml` + `scripts/check_doc_links.py`）。
 - **验收边界**：已通过的跨平台 GitHub CI（Ubuntu、macOS-26、Windows + CodeQL）及本地契约、极端边界、
   金丝雀密钥零泄漏、端到端 CLI 与可复现打包结果，以及待执行的真实原生 GUI/IDE 验收队列

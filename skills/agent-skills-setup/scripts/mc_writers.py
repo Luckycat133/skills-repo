@@ -749,3 +749,16 @@ def _load_codex_settings_payload(
     item_name: str = "config.toml",
     warnings: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], bool, bool]:
+    parsed = tomllib.loads(raw_bytes.decode("utf-8"))
+    warn_list = warnings if warnings is not None else []
+    cleaned, stripped = _strip_import_settings_keys(
+        parsed,
+        CODEX_STRIP_SETTINGS_KEYS | IMPORT_NON_PORTABLE_SETTINGS_KEYS,
+        item_name=item_name,
+        warnings=warn_list,
+    )
+    if redact_secrets:
+        cleaned, _ = _scan_and_redact_dict_secrets(cleaned, redact=True)
+    _, sec_found = _scan_and_redact_dict_secrets(cleaned, redact=False)
+    return cleaned, bool(sec_found) or _document_has_secrets(cleaned), bool(stripped)
+
