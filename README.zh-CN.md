@@ -1,5 +1,17 @@
 # Agent Skills Setup
 
+[![CI](https://github.com/Luckycat133/skills-repo/actions/workflows/validate.yml/badge.svg)](https://github.com/Luckycat133/skills-repo/actions/workflows/validate.yml)
+[![CodeQL](https://github.com/Luckycat133/skills-repo/actions/workflows/codeql.yml/badge.svg)](https://github.com/Luckycat133/skills-repo/actions/workflows/codeql.yml)
+[![Release](https://img.shields.io/github/v/release/Luckycat133/skills-repo)](https://github.com/Luckycat133/skills-repo/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Python 3.11+ stdlib](https://img.shields.io/badge/Python-3.11%2B%20stdlib%20only-3776ab.svg)](skills/agent-skills-setup/scripts/migrate_context.py)
+[![ClawHub](https://img.shields.io/badge/ClawHub-agent--skills--setup-0ea5e9.svg)](https://clawhub.ai/luckycat133/agent-skills-setup)
+
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="agent-skills-setup v0.16.0 live terminal demo: read-only security doctor, zero-leak HMAC diff, and redacted full-file migration in under 300ms total" width="880" />
+</p>
+
+
 [English](README.md) · [日本語](README.ja-JP.md) · [Español](README.es.md)
 
 `agent-skills-setup` 是一个面向现有 AI 编程代理的可移植
@@ -105,7 +117,8 @@ bash validate-all.sh
 
 - **已发布版本**：`0.15.1`（[GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1)，
   提交 `1ab69d2b5d71891d7c8e323b0a52f628bd94a77e`）。安装前请核对官方发布标签、提交 SHA 与 `SHA256SUMS`。
-- **`0.15.1` 核心更新**：补齐 `doctor` 对被审计设置/钩子文件（含 `.claude/settings.local.json`、`.github/hooks/*.json`、`.gemini/settings.json` 等）的去重 `malformed_config` 检测；`plugin_file` 与 `claude_plugin_registry` 在 `--redact-secrets` 下全面走 JSON 感知 URL/Header 脱敏并保持 `0600`/`0700` 私有权限；优化 `SKILL.md` 触发描述至 20/20 盲测全命中零误触。
+- **`0.16.0` 核心更新**：新增人类友好终端与 CI 输出格式 `--format pretty`（毫秒级耗时与对齐彩色视图）、`--format markdown`（PR 评论表）与 `doctor --format sarif`（SARIF 2.1.0 直接对接 GitHub Code Scanning）；`doctor` 新增不可见 Unicode/Bidi/Tag 隐藏注入检测（`hidden_unicode_text`）与未锁版本 `npx`/`uvx`/`bunx` MCP 供应链审计（`unpinned_package_exec`）；新增可复用复合 GitHub Action（[`action.yml`](action.yml)）与实测高速演示动图（`docs/assets/demo.gif`）。
+- **`0.15.1` 更新**：补齐 `doctor` 对被审计设置/钩子文件（含 `.claude/settings.local.json`、`.github/hooks/*.json`、`.gemini/settings.json` 等）的去重 `malformed_config` 检测；`plugin_file` 与 `claude_plugin_registry` 在 `--redact-secrets` 下全面走 JSON 感知 URL/Header 脱敏并保持 `0600`/`0700` 私有权限；优化 `SKILL.md` 触发描述至 20/20 盲测全命中零误触。
 - **`0.15.0` 更新**：将密钥摘要升级为进程级随机密钥 `HMAC-SHA256[:8]`（防止从日志/对话记录对低熵密钥做离线字典猜测）、在导入侧强制校验 `SUBKIND_OWNER_PROFILE` 阻断跨 IDE 子类型走私，为 Antigravity manifests 与插件注册表补齐密钥识别、`--redact-secrets`、`0600` 权限及 Git 跟踪拒写保护，并在 `doctor` 中新增只读危险权限与钩子审计。
 - **`0.14.3` 核心更新**：补全 `diff` 中 MCP 与 `.env` 的全字段零泄密指纹（对 `command`、`args`、`url`、`cwd`、`env`/`headers` 键值哈希、`disabled`、超时、`tool_allow`/`tool_deny` 及 `.env` 摘要参与比对，确保变更端点、命令、工具限制或轮换凭证必报漂移）。
 - **`0.14.2` 核心更新**：收紧导入侧项目/用户作用域隔离（阻止伪造为 `project` 作用域的导入包越权写入全局 Antigravity 设置/插件注册表、Claude 插件注册表、脚本、sidecars 或用户记忆），为 Claude 设置与插件注册表增加文件名白名单，并在 Antigravity 插件注册表导入侧二次剥离敏感键。

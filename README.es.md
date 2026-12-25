@@ -1,5 +1,17 @@
 # Agent Skills Setup
 
+[![CI](https://github.com/Luckycat133/skills-repo/actions/workflows/validate.yml/badge.svg)](https://github.com/Luckycat133/skills-repo/actions/workflows/validate.yml)
+[![CodeQL](https://github.com/Luckycat133/skills-repo/actions/workflows/codeql.yml/badge.svg)](https://github.com/Luckycat133/skills-repo/actions/workflows/codeql.yml)
+[![Release](https://img.shields.io/github/v/release/Luckycat133/skills-repo)](https://github.com/Luckycat133/skills-repo/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Python 3.11+ stdlib](https://img.shields.io/badge/Python-3.11%2B%20stdlib%20only-3776ab.svg)](skills/agent-skills-setup/scripts/migrate_context.py)
+[![ClawHub](https://img.shields.io/badge/ClawHub-agent--skills--setup-0ea5e9.svg)](https://clawhub.ai/luckycat133/agent-skills-setup)
+
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="agent-skills-setup v0.16.0 live terminal demo: read-only security doctor, zero-leak HMAC diff, and redacted full-file migration in under 300ms total" width="880" />
+</p>
+
+
 [English](README.md) · [中文](README.zh-CN.md) · [日本語](README.ja-JP.md)
 
 `agent-skills-setup` es un [Agent Skill](https://agentskills.io/specification) portátil
@@ -122,7 +134,8 @@ bash validate-all.sh
 - **Versión publicada**: `0.15.1` ([GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1),
   commit `1ab69d2b5d71891d7c8e323b0a52f628bd94a77e`). Comprueba la etiqueta, el SHA de
   commit y `SHA256SUMS` en GitHub Releases antes de instalar.
-- **Novedades de `0.15.1`**: Detección deduplicada de `malformed_config` en archivos de configuración y hooks auditados por `doctor`, redacción JSON de credenciales en URL/encabezados con permisos `0600`/`0700` preservados para `plugin_file` y `claude_plugin_registry` bajo `--redact-secrets`, y descripción de activación optimizada en `SKILL.md` (100% precisión y exhaustividad en 20 consultas).
+- **Novedades de `0.16.0`**: Salida legible `--format pretty` (tiempos en ms y color ANSI), `--format markdown` y `doctor --format sarif` (SARIF 2.1.0 para GitHub Code Scanning); auditorías de cadena de suministro e inyección oculta (`hidden_unicode_text` y `unpinned_package_exec`); GitHub Action compuesta ([`action.yml`](action.yml)); y demo animada real (`docs/assets/demo.gif`).
+- **Añadido en `0.15.1`**: Detección deduplicada de `malformed_config` en archivos de configuración y hooks auditados por `doctor`, redacción JSON de credenciales en URL/encabezados con permisos `0600`/`0700` preservados para `plugin_file` y `claude_plugin_registry` bajo `--redact-secrets`, y descripción de activación optimizada en `SKILL.md` (100% precisión y exhaustividad en 20 consultas).
 - **Añadido en `0.15.0`**: Huellas de secretos con `HMAC-SHA256[:8]` efímero por ejecución (evita ataques de adivinación offline sobre secretos de baja entropía), validación estricta `SUBKIND_OWNER_PROFILE` al importar para impedir escritura cruzada entre IDEs, detección/redacción/`0600`/rechazo Git en manifiestos y registros de plugins, y auditoría `doctor` de permisos peligrosos y hooks.
 - **Novedades de `0.14.3`**: Huella de deriva MCP y `.env` completa sin fugas en `diff` (`command`, `args`, `url`, `cwd`, resúmenes por clave de `env`/`headers`, `disabled`, timeouts, `tool_allow`/`tool_deny` y resumen `.env`) para detectar cualquier cambio de endpoint, comando o restricción de herramientas.
 - **Novedades de `0.14.2`**: Aislamiento estricto de ámbito `project` frente a `user` al importar (impide que paquetes manipulados con ámbito `project` escriban ajustes globales o registros de plugins de Antigravity, registros de plugins de Claude, scripts, sidecars o memoria de usuario), listas blancas de nombres para ajustes/registros de Claude y limpieza de claves sensibles al importar registros de plugins de Antigravity.

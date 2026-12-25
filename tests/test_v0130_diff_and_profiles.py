@@ -26,7 +26,7 @@ class V0130DiffAndProfilesTests(WorkspaceTestCase):
         res = run_raw("inspect", "--list-profiles", env=self.env)
         self.assertEqual(res.returncode, 0, res.stderr)
         payload = json.loads(res.stdout)
-        self.assertEqual(payload["version"], "0.15.1")
+        self.assertEqual(payload["version"], "0.16.0")
         canonical = payload["canonical_profiles"]
         self.assertEqual(len(canonical), 55)
         for prof in NEW_V0130_PROFILES:

@@ -22,6 +22,7 @@ import secrets
 import stat
 import subprocess
 import sys
+import time as _time
 from typing import Any, Callable, Iterable
 
 
@@ -70,7 +71,7 @@ _ensure_python_311()
 import tomllib
 
 D = chr(36)  # "$" placeholder prefix to keep template syntax intact
-SCHEMA_VERSION = "0.15.1"
+SCHEMA_VERSION = "0.16.0"
 
 PROFILE_ALIASES: dict[str, str] = {
     "claude": "claude-code", "claude-code": "claude-code", "cursor": "cursor",
@@ -4128,6 +4129,172 @@ def _doctor_is_secret_bearing_file(path: Path) -> bool:
     return False
 
 
+_UNPINNED_NPM_TAGS = frozenset({"latest", "next", "canary", "beta", "alpha", "rc", "nightly", "dev"})
+
+
+def _scan_hidden_unicode_codepoints(text: str) -> tuple[int, list[str]]:
+    """Detect invisible bidi, zero-width, and Unicode Tag smuggling chars (ignoring leading BOM)."""
+    count = 0
+    found: set[int] = set()
+    for idx, ch in enumerate(text):
+        cp = ord(ch)
+        if cp == 0xFEFF:
+            if idx == 0:
+                continue
+            count += 1
+            found.add(cp)
+        elif (
+            0x202A <= cp <= 0x202E
+            or 0x2066 <= cp <= 0x2069
+            or cp in (0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x2060)
+            or 0xE0000 <= cp <= 0xE007F
+        ):
+            count += 1
+            found.add(cp)
+    return count, [f"U+{cp:04X}" for cp in sorted(found)[:8]]
+
+
+def _doctor_check_hidden_unicode_file(
+    path: Path, auth_root: Path, prof: str, ws: Path, home: Path, emit: Callable[[dict[str, Any]], None]
+) -> None:
+    if not _is_contained_non_symlink(path, auth_root):
+        return
+    try:
+        st = path.stat()
+        if st.st_size <= 0 or st.st_size > 262_144:
+            return
+        raw = path.read_bytes()
+    except OSError:
+        return
+    if b"\x00" in raw:
+        return
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return
+    count, codepoints = _scan_hidden_unicode_codepoints(text)
+    if count > 0:
+        emit({
+            "code": "hidden_unicode_text",
+            "severity": "error",
+            "profile": prof,
+            "path": _doctor_rel_path(path, ws, home),
+            "count": count,
+            "codepoints": codepoints,
+            "message": f"Detected {count} invisible or bidirectional Unicode control character(s) ({', '.join(codepoints)}).",
+            "hint": "Inspect and strip hidden bidi, zero-width, or Unicode Tag characters before trusting this rule or Skill.",
+        })
+
+
+def _is_git_url_pinned(spec: str) -> bool:
+    if "#" not in spec:
+        return False
+    ref = spec.rsplit("#", 1)[1].strip()
+    return bool(re.fullmatch(r"[0-9a-fA-F]{40}", ref))
+
+
+def _is_npm_spec_pinned(spec: str) -> bool:
+    s = spec.strip()
+    if not s or s.startswith(("./", "../", "/")):
+        return True
+    if re.match(r"^(?:git\+)?https?://|^github:|^git@", s):
+        return _is_git_url_pinned(s)
+    if s.startswith("@"):
+        slash = s.find("/")
+        if slash == -1:
+            return False
+        rest = s[slash + 1 :]
+        if "@" not in rest:
+            return False
+        ver = rest.rsplit("@", 1)[1].strip().lower()
+        return bool(ver) and ver not in _UNPINNED_NPM_TAGS
+    if "@" not in s:
+        return False
+    ver = s.rsplit("@", 1)[1].strip().lower()
+    return bool(ver) and ver not in _UNPINNED_NPM_TAGS
+
+
+def _is_python_spec_pinned(spec: str) -> bool:
+    s = spec.strip()
+    if not s or s.startswith(("./", "../", "/")):
+        return True
+    if re.match(r"^(?:git\+)?https?://", s):
+        return _is_git_url_pinned(s)
+    if "==" in s:
+        ver = s.split("==", 1)[1].strip()
+        return bool(ver) and not ver.startswith("*")
+    if "@" in s:
+        ver = s.rsplit("@", 1)[1].strip().lower()
+        return bool(ver) and ver not in _UNPINNED_NPM_TAGS
+    return False
+
+
+def _extract_unpinned_mcp_packages(command: str | None, args: list[str]) -> list[str]:
+    if not command:
+        return []
+    base = Path(command.strip()).name.lower()
+    for ext in (".cmd", ".exe", ".bat", ".ps1"):
+        if base.endswith(ext):
+            base = base[: -len(ext)]
+    rest = [str(a) for a in args]
+    runner: str | None = None
+    if base in ("npx", "pnpx", "bunx"):
+        runner = "npm"
+    elif base == "pnpm" and rest and rest[0] == "dlx":
+        runner = "npm"
+        rest = rest[1:]
+    elif base == "uvx":
+        runner = "python"
+    elif base == "pipx" and rest and rest[0] == "run":
+        runner = "python"
+        rest = rest[1:]
+    else:
+        return []
+
+    check_fn = _is_npm_spec_pinned if runner == "npm" else _is_python_spec_pinned
+    pkg_specs: list[str] = []
+    skip_next = False
+    value_flags = {"-c", "--call", "--python", "--index-url", "--extra-index-url", "--registry", "--cache"}
+    pkg_flags = {"-p", "--package", "--from", "--with"}
+    take_pkg_next = False
+    found_positional = False
+    for tok in rest:
+        if skip_next:
+            skip_next = False
+            continue
+        if take_pkg_next:
+            take_pkg_next = False
+            pkg_specs.append(tok)
+            continue
+        if tok == "--":
+            break
+        if tok in pkg_flags:
+            take_pkg_next = True
+            continue
+        if any(tok.startswith(f + "=") for f in pkg_flags):
+            pkg_specs.append(tok.split("=", 1)[1])
+            continue
+        if tok in value_flags:
+            skip_next = True
+            continue
+        if tok.startswith("-"):
+            continue
+        if not found_positional:
+            found_positional = True
+            pkg_specs.append(tok)
+            break
+    return [spec for spec in pkg_specs if spec and not check_fn(spec)]
+
+
+def _doctor_add_finding_key(finding: dict[str, Any]) -> tuple[str, str, str, str]:
+    return (
+        str(finding.get("code", "")),
+        str(finding.get("path", "")),
+        str(finding.get("server", "")),
+        str(finding.get("package", "")),
+    )
+
+
 def cmd_doctor(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     _require_nonempty_csv(args.profiles, code="invalid_profiles", message="Specify one or more profile names or 'all' for --profiles.")
     ws, home = _resolve_ws_home(args)
@@ -4138,7 +4305,7 @@ def cmd_doctor(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     seen_keys: set[tuple[str, str]] = set()
 
     def _add(finding: dict[str, Any]) -> None:
-        key = (finding["code"], finding.get("path", ""))
+        key = _doctor_add_finding_key(finding)
         if key not in seen_keys:
             seen_keys.add(key)
             findings.append(finding)
@@ -4245,6 +4412,34 @@ def cmd_doctor(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         if inv is not None:
             if inv.has_any():
                 active_profiles.append(inv.profile)
+            for rule in inv.rules:
+                if rule.source_path and rule.source_path.is_file():
+                    rroot = pp.contained_root(rule.source_path, rule.scope, ws, home)
+                    _doctor_check_hidden_unicode_file(rule.source_path, rroot, inv.profile, ws, home, _add)
+            for skill in inv.skills:
+                sk_md = skill.directory / "SKILL.md"
+                if sk_md.is_file():
+                    sroot = skill.auth_root or pp.contained_root(sk_md, skill.scope, ws, home)
+                    _doctor_check_hidden_unicode_file(sk_md, sroot, inv.profile, ws, home, _add)
+            for mcp_scope in ("project", "user"):
+                mcp_path = pp.proj_mcp if mcp_scope == "project" else pp.user_mcp
+                if mcp_path is None or not mcp_path.is_file():
+                    continue
+                rel_mcp = _doctor_rel_path(mcp_path, ws, home)
+                for srv in inv.mcp_servers.get(mcp_scope, []):
+                    if srv.transport != "stdio":
+                        continue
+                    for unpinned in _extract_unpinned_mcp_packages(srv.command, srv.args):
+                        _add({
+                            "code": "unpinned_package_exec",
+                            "severity": "warning",
+                            "profile": inv.profile,
+                            "path": rel_mcp,
+                            "server": srv.name,
+                            "package": unpinned,
+                            "message": f"MCP server '{srv.name}' invokes unpinned dynamic package '{unpinned}'.",
+                            "hint": "Pin an exact version (e.g. pkg@1.2.3 or pkg==1.2.3) to avoid supply-chain rug pulls.",
+                        })
             for ef in inv.env_files:
                 if os.name != "nt" and ef.path.is_file() and _doctor_is_secret_bearing_file(ef.path):
                     try:
@@ -5283,6 +5478,244 @@ def _add_write_safety_args(parser: argparse.ArgumentParser, *, include_hooks_and
     parser.add_argument("--dry-run", action="store_true", help="Preview actions with zero filesystem writes.")
 
 
+def _add_output_format_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--format",
+        dest="output_format",
+        choices=("json", "pretty", "markdown", "sarif"),
+        default=argparse.SUPPRESS,
+        help="Output format: json (default), pretty (terminal summary), markdown (PR report), or sarif (SARIF 2.1.0 for doctor).",
+    )
+    parser.add_argument("--color", dest="force_color", action="store_const", const=True, default=argparse.SUPPRESS, help="Force ANSI colors in pretty output.")
+    parser.add_argument("--no-color", dest="force_color", action="store_const", const=False, default=argparse.SUPPRESS, help="Disable ANSI colors in pretty output.")
+
+
+def _use_ansi_color(force_color: bool | None) -> bool:
+    if force_color is True:
+        return True
+    if force_color is False:
+        return False
+    if os.environ.get("NO_COLOR") is not None:
+        return False
+    return bool(getattr(sys.stdout, "isatty", lambda: False)())
+
+
+def _ansi(text: str, code: str, enabled: bool) -> str:
+    return f"\x1b[{code}m{text}\x1b[0m" if enabled else text
+
+
+def _normalize_sarif_uri(raw_path: str) -> str:
+    p = raw_path.replace("\\", "/")
+    if p.startswith("$WORKSPACE/"):
+        return p[len("$WORKSPACE/") :]
+    return p
+
+
+def _format_sarif(payload: dict[str, Any]) -> str:
+    findings = payload.get("findings") or []
+    rule_map: dict[str, dict[str, Any]] = {}
+    results: list[dict[str, Any]] = []
+    sev_map = {"error": "error", "warning": "warning", "info": "note"}
+    for f in findings:
+        rid = str(f.get("code") or "finding")
+        level = sev_map.get(str(f.get("severity") or "warning"), "warning")
+        msg = str(f.get("message") or f.get("suggestion") or rid)
+        if rid not in rule_map:
+            rule_map[rid] = {
+                "id": rid,
+                "shortDescription": {"text": rid.replace("_", " ")},
+                "defaultConfiguration": {"level": level},
+                **({"help": {"text": str(f["hint"])}} if f.get("hint") else {}),
+            }
+        entry: dict[str, Any] = {
+            "ruleId": rid,
+            "level": level,
+            "message": {"text": msg},
+        }
+        raw_path = f.get("path")
+        if raw_path:
+            phys: dict[str, Any] = {"artifactLocation": {"uri": _normalize_sarif_uri(str(raw_path))}}
+            if f.get("line"):
+                reg: dict[str, Any] = {"startLine": int(f["line"])}
+                if f.get("col"):
+                    reg["startColumn"] = int(f["col"])
+                phys["region"] = reg
+            entry["locations"] = [{"physicalLocation": phys}]
+        results.append(entry)
+    sarif = {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "agent-skills-setup",
+                        "informationUri": "https://github.com/Luckycat133/skills-repo",
+                        "version": SCHEMA_VERSION,
+                        "rules": list(rule_map.values()),
+                    }
+                },
+                "results": results,
+            }
+        ],
+    }
+    return json.dumps(sarif, indent=2, ensure_ascii=False)
+
+
+def _format_pretty(subcmd: str, payload: dict[str, Any], elapsed_ms: float, *, color: bool) -> str:
+    ms_str = f"{elapsed_ms:.0f}ms" if elapsed_ms >= 10 else f"{elapsed_ms:.1f}ms"
+    bold = lambda s: _ansi(s, "1", color)
+    dim = lambda s: _ansi(s, "2", color)
+    red = lambda s: _ansi(s, "1;31", color)
+    yellow = lambda s: _ansi(s, "1;33", color)
+    cyan = lambda s: _ansi(s, "1;36", color)
+    green = lambda s: _ansi(s, "1;32", color)
+
+    lines: list[str] = [f"{bold('agent-skills-setup')} {cyan(subcmd)} {dim(f'(v{SCHEMA_VERSION}, {ms_str})')}"]
+    if not payload.get("ok", True):
+        lines.append(f"  {red('ERROR')} [{payload.get('error', 'error')}]: {payload.get('message', '')}")
+        return "\n".join(lines)
+
+    if subcmd == "doctor":
+        c = payload.get("counts", {})
+        status = green("HEALTHY") if payload.get("healthy") else red("ISSUES FOUND")
+        lines.append(
+            f"  Status: {status} | errors={red(str(c.get('error', 0)))} "
+            f"warnings={yellow(str(c.get('warning', 0)))} info={cyan(str(c.get('info', 0)))} "
+            f"| profiles={payload.get('profiles_checked', 0)}"
+        )
+        for f in payload.get("findings") or []:
+            sev = str(f.get("severity", "info"))
+            badge = red("✖ ERROR") if sev == "error" else (yellow("▲ WARN ") if sev == "warning" else cyan("i INFO "))
+            code_id = str(f.get("code", ""))
+            loc = str(f.get("path") or f.get("suggestion") or "")
+            extra = f" [{f['server']}: {f['package']}]" if f.get("server") and f.get("package") else ""
+            if f.get("codepoints"):
+                extra += f" ({', '.join(f['codepoints'][:4])})"
+            lines.append(f"  {badge}  {bold(code_id):<34}  {loc}{extra}")
+        return "\n".join(lines)
+
+    if subcmd == "diff":
+        drifted = payload.get("drifted", False)
+        badge = yellow("DRIFT") if drifted else green("IN SYNC")
+        fp_mode = payload.get("fingerprint_mode", "ephemeral_hmac_sha256")
+        lines.append(f"  Status: {badge} | source={bold(str(payload.get('source', '')))} | fingerprint={dim(str(fp_mode))}")
+        for t in payload.get("targets") or []:
+            tc = t.get("counts", {})
+            tname = str(t.get("profile") or t.get("target") or "")
+            lines.append(
+                f"  Target {bold(tname)}: "
+                f"identical={green(str(tc.get('identical', 0)))} "
+                f"diverged={yellow(str(tc.get('diverged', 0)))} "
+                f"only_source={cyan(str(tc.get('only_in_source', 0)))} "
+                f"only_target={cyan(str(tc.get('only_in_target', 0)))}"
+            )
+            for item in t.get("diverged") or []:
+                lbl = item.get("key", "") if isinstance(item, dict) else str(item)
+                lines.append(f"    {yellow('~ DIVERGED')}   {lbl}")
+            for item in t.get("only_in_source") or []:
+                lbl = item.get("key", "") if isinstance(item, dict) else str(item)
+                lines.append(f"    {cyan('+ SOURCE')}     {lbl}")
+            for item in t.get("only_in_target") or []:
+                lbl = item.get("key", "") if isinstance(item, dict) else str(item)
+                lines.append(f"    {cyan('- TARGET')}     {lbl}")
+        return "\n".join(lines)
+
+    if subcmd in ("migrate", "import-device", "sync-skills", "patch-mcp", "copy-files"):
+        actions = payload.get("actions") or []
+        summary = payload.get("summary") or {}
+        dry = " (dry-run)" if payload.get("dry_run") else ""
+        parts = [f"{k}={v}" for k, v in summary.items()] if summary else [f"actions={len(actions)}"]
+        lines.append(f"  Result{dry}: {green('OK')} | " + " ".join(parts))
+        for a in actions[:40]:
+            outc = str(a.get("outcome", ""))
+            tag = green("✓ MIGRATED") if outc == "migrated" else (
+                dim("· NOOP    ") if outc == "noop" else (
+                    yellow("! HANDOFF ") if outc == "agent_handoff" else red(f"✖ {outc.upper():<8}")
+                )
+            )
+            sec_tag = dim(" [0600 secret]") if a.get("has_secrets") else ""
+            dest = a.get("destination") or a.get("intended_target") or a.get("target") or a.get("reason") or ""
+            lines.append(f"  {tag}  {a.get('category', '')}:{a.get('id', '')} -> {dest}{sec_tag}")
+        return "\n".join(lines)
+
+    if subcmd == "inspect":
+        profs = payload.get("profiles") or []
+        lines.append(f"  Profiles scanned: {len(profs)} | scope={payload.get('scope', 'all')}")
+        for pr in profs:
+            cnt = pr.get("counts") or {}
+            nonzero = ", ".join(f"{k}={v}" for k, v in cnt.items() if v)
+            if nonzero:
+                lines.append(f"  {green('●')} {bold(str(pr.get('profile', ''))):<18} {nonzero}")
+        return "\n".join(lines)
+
+    if subcmd == "export-device":
+        lines.append(
+            f"  Bundle: {bold(str(payload.get('output', '')))} | entries={payload.get('entries_count', len(payload.get('entries') or []))} "
+            f"| redact_secrets={payload.get('redact_secrets', False)}"
+        )
+        return "\n".join(lines)
+
+    lines.append(json.dumps(payload, indent=2, ensure_ascii=False))
+    return "\n".join(lines)
+
+
+def _format_markdown(subcmd: str, payload: dict[str, Any], elapsed_ms: float) -> str:
+    ms_str = f"{elapsed_ms:.0f}ms" if elapsed_ms >= 10 else f"{elapsed_ms:.1f}ms"
+    lines: list[str] = [f"# agent-skills-setup: `{subcmd}` (`v{SCHEMA_VERSION}`, {ms_str})", ""]
+    if not payload.get("ok", True):
+        lines.append(f"- **Error**: `{payload.get('error', 'error')}` — {payload.get('message', '')}")
+        return "\n".join(lines)
+
+    if subcmd == "doctor":
+        c = payload.get("counts", {})
+        lines.append(f"- **Healthy**: `{payload.get('healthy')}` | **Errors**: `{c.get('error', 0)}` | **Warnings**: `{c.get('warning', 0)}` | **Info**: `{c.get('info', 0)}`")
+        fnds = payload.get("findings") or []
+        if fnds:
+            lines.extend(["", "| Severity | Code | Path / Target | Details |", "| --- | --- | --- | --- |"])
+            for f in fnds:
+                detail = str(f.get("message") or f.get("suggestion") or "")
+                lines.append(f"| `{f.get('severity', '')}` | `{f.get('code', '')}` | `{f.get('path', '')}` | {detail} |")
+        return "\n".join(lines)
+
+    if subcmd == "diff":
+        lines.append(f"- **Source**: `{payload.get('source', '')}` | **Drifted**: `{payload.get('drifted', False)}` | **Fingerprint Mode**: `{payload.get('fingerprint_mode', '')}`")
+        targets = payload.get("targets") or []
+        if targets:
+            lines.extend(["", "| Target | Identical | Diverged | Only in Source | Only in Target |", "| --- | ---: | ---: | ---: | ---: |"])
+            for t in targets:
+                tc = t.get("counts", {})
+                tname = str(t.get("profile") or t.get("target") or "")
+                lines.append(f"| `{tname}` | {tc.get('identical', 0)} | {tc.get('diverged', 0)} | {tc.get('only_in_source', 0)} | {tc.get('only_in_target', 0)} |")
+        return "\n".join(lines)
+
+    if subcmd in ("migrate", "import-device", "sync-skills", "patch-mcp", "copy-files"):
+        actions = payload.get("actions") or []
+        lines.append(f"- **Dry Run**: `{payload.get('dry_run', False)}` | **Actions**: `{len(actions)}`")
+        if actions:
+            lines.extend(["", "| Outcome | Category | ID | Target / Reason |", "| --- | --- | --- | --- |"])
+            for a in actions[:50]:
+                dest = a.get("destination") or a.get("intended_target") or a.get("target") or a.get("reason") or ""
+                lines.append(f"| `{a.get('outcome', '')}` | `{a.get('category', '')}` | `{a.get('id', '')}` | `{dest}` |")
+        return "\n".join(lines)
+
+    if subcmd == "inspect":
+        profs = payload.get("profiles") or []
+        lines.append(f"- **Scope**: `{payload.get('scope', 'all')}` | **Profiles scanned**: `{len(profs)}`")
+        rows = [(pr.get("profile", ""), ", ".join(f"{k}={v}" for k, v in (pr.get("counts") or {}).items() if v)) for pr in profs]
+        active = [(p, d) for p, d in rows if d]
+        if active:
+            lines.extend(["", "| Profile | Discovered Context |", "| --- | --- |"])
+            for p, d in active:
+                lines.append(f"| `{p}` | {d} |")
+        return "\n".join(lines)
+
+    lines.append("```json")
+    lines.append(json.dumps(payload, indent=2, ensure_ascii=False))
+    lines.append("```")
+    return "\n".join(lines)
+
+
 def build_parser() -> argparse.ArgumentParser:
     fmt_cls = argparse.RawDescriptionHelpFormatter
     p = argparse.ArgumentParser(
@@ -5300,10 +5733,12 @@ def build_parser() -> argparse.ArgumentParser:
             + EPILOG_COMMON
         ),
     )
+    _add_output_format_args(p)
     sub = p.add_subparsers(dest="subcommand", required=True)
 
     def _sub(name: str, help_text: str, example: str, handler: Any) -> argparse.ArgumentParser:
         sp = sub.add_parser(name, help=help_text, epilog=f"Example:\n  {example}\n\n" + EPILOG_COMMON, formatter_class=fmt_cls)
+        _add_output_format_args(sp)
         sp.set_defaults(func=handler)
         return sp
 
@@ -5385,19 +5820,46 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    t0 = _time.perf_counter()
     args = build_parser().parse_args(argv)
+    out_fmt = getattr(args, "output_format", "json")
+    force_color = getattr(args, "force_color", None)
+    subcmd = getattr(args, "subcommand", "")
+    if out_fmt == "sarif" and subcmd != "doctor":
+        err = {
+            "ok": False,
+            "error": "unsupported_format",
+            "message": f"--format sarif is only supported for 'doctor', not '{subcmd}'.",
+        }
+        print(json.dumps(err, indent=2, ensure_ascii=False))
+        return 2
     try:
         payload, code = args.func(args)
     except SafetyRefusalError as exc:
         warn_err(f"ERROR [{exc.code}]: {exc}")
-        print(json.dumps({"ok": False, "error": exc.code, "message": str(exc), "details": exc.details}, indent=2, ensure_ascii=False))
+        err_payload = {"ok": False, "error": exc.code, "message": str(exc), "details": exc.details}
+        elapsed_ms = (_time.perf_counter() - t0) * 1000.0
+        if out_fmt == "pretty":
+            print(_format_pretty(subcmd, err_payload, elapsed_ms, color=_use_ansi_color(force_color)))
+        elif out_fmt == "markdown":
+            print(_format_markdown(subcmd, err_payload, elapsed_ms))
+        else:
+            print(json.dumps(err_payload, indent=2, ensure_ascii=False))
         return 2
     except (json.JSONDecodeError, tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         loc = f" (line {getattr(exc, 'lineno', '?')}, col {getattr(exc, 'colno', '?')})" if hasattr(exc, "lineno") else ""
         warn_err(f"PARSE ERROR: {exc.__class__.__name__}{loc}")
         print(json.dumps({"ok": False, "error": "parse_error", "message": f"Configuration syntax error{loc}; inspect structure without printing secret values."}, indent=2))
         return 2
-    print(json.dumps(payload, indent=2, ensure_ascii=False))
+    elapsed_ms = (_time.perf_counter() - t0) * 1000.0
+    if out_fmt == "sarif":
+        print(_format_sarif(payload))
+    elif out_fmt == "pretty":
+        print(_format_pretty(subcmd, payload, elapsed_ms, color=_use_ansi_color(force_color)))
+    elif out_fmt == "markdown":
+        print(_format_markdown(subcmd, payload, elapsed_ms))
+    else:
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
     return code
 
 
