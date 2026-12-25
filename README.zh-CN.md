@@ -56,18 +56,18 @@
 `.agents/skills/agent-skills-setup`）。仓库中的 `dev/`、`evals/`、`docs/` 与 `tests/`
 仅用于维护，不面向终端用户分发。
 
-以下示例安装最新已发布的稳定版本（[**`v0.16.0`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.16.0)）。
+以下示例安装最新已发布的稳定版本（[**`v0.16.0`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0)）。
 复制前请务必核对官方 GitHub Releases 记录中的完整提交 SHA：
 
 ```bash
-git clone --depth 1 --branch v0.16.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.16.0 &&
-  test "$(git -C /tmp/skills-repo-v0.16.0 rev-parse HEAD)" = "fba103fdfa7a41474f60d560318b373fa3839349" &&
-  cp -R /tmp/skills-repo-v0.16.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.16.0
+git clone --depth 1 --branch v0.17.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.17.0 &&
+  test "$(git -C /tmp/skills-repo-v0.17.0 rev-parse HEAD)" = "f5ad96b18ab91e889ce505bf3bbe892591646fc8" &&
+  cp -R /tmp/skills-repo-v0.17.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.17.0
 ```
 
-**Windows / Release ZIP 方式**：从 [GitHub Release `v0.16.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.16.0)
-下载 `agent-skills-setup-0.16.0.zip` 与 `SHA256SUMS`，用 PowerShell `Get-FileHash -Algorithm SHA256`
+**Windows / Release ZIP 方式**：从 [GitHub Release `v0.17.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0)
+下载 `agent-skills-setup-0.17.0.zip` 与 `SHA256SUMS`，用 PowerShell `Get-FileHash -Algorithm SHA256`
 或 `sha256sum -c` 校验摘要后，将 `agent-skills-setup/` 解压到对应客户端的 Skills 目录。
 
 按实际工具将 `.agents/skills/agent-skills-setup` 替换为对应目录（如 `~/.claude/skills/agent-skills-setup`
@@ -115,9 +115,9 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **`0.17.0` 候选更新**：新增零依赖 `pyproject.toml`（支持 `uvx` 一行直跑 `agent-skills-setup`）与原生 [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml) 本地预提交门禁；`doctor` 新增远端管道执行审计（`remote_shell_pipe`，拦截 hooks/MCP/`.vscode/tasks.json` 中的 `curl|sh`、`wget|bash`、`iwr|iex`）、`--fail-on {error,warning}`、`--ignore-code` 与零密钥基线（`--write-baseline`/`--baseline`，同步支持 `action.yml`），并收紧 `git_tracked_secret` 判定避免对 `src/auth.ts`、`tests/test_secrets.py` 等源码/测试文件误报。
-- **已发布版本**：`0.16.0`（[GitHub Release `v0.16.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.16.0)，
-  提交 `fba103fdfa7a41474f60d560318b373fa3839349`）。安装前请核对官方发布标签、提交 SHA 与 `SHA256SUMS`。
+- **`0.17.0` 核心更新**：新增零依赖 `pyproject.toml`（支持 `uvx` 一行直跑 `agent-skills-setup`）与原生 [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml) 本地预提交门禁；`doctor` 新增远端管道执行审计（`remote_shell_pipe`，拦截 hooks/MCP/`.vscode/tasks.json` 中的 `curl|sh`、`wget|bash`、`iwr|iex`）、`--fail-on {error,warning}`、`--ignore-code` 与零密钥基线（`--write-baseline`/`--baseline`，同步支持 `action.yml`），并收紧 `git_tracked_secret` 判定避免对 `src/auth.ts`、`tests/test_secrets.py` 等源码/测试文件误报。
+- **已发布版本**：`0.17.0`（[GitHub Release `v0.17.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0)，
+  提交 `f5ad96b18ab91e889ce505bf3bbe892591646fc8`）。安装前请核对官方发布标签、提交 SHA 与 `SHA256SUMS`。
 - **`0.16.0` 核心更新**：新增人类友好终端与 CI 输出格式 `--format pretty`（毫秒级耗时与对齐彩色视图）、`--format markdown`（PR 评论表）与 `doctor --format sarif`（SARIF 2.1.0 直接对接 GitHub Code Scanning）；`doctor` 新增不可见 Unicode/Bidi/Tag 隐藏注入检测（`hidden_unicode_text`）与未锁版本 `npx`/`uvx`/`bunx` MCP 供应链审计（`unpinned_package_exec`）；新增可复用复合 GitHub Action（[`action.yml`](action.yml)）与实测高速演示动图（`docs/assets/demo.gif`）。
 - **`0.15.1` 更新**：补齐 `doctor` 对被审计设置/钩子文件（含 `.claude/settings.local.json`、`.github/hooks/*.json`、`.gemini/settings.json` 等）的去重 `malformed_config` 检测；`plugin_file` 与 `claude_plugin_registry` 在 `--redact-secrets` 下全面走 JSON 感知 URL/Header 脱敏并保持 `0600`/`0700` 私有权限；优化 `SKILL.md` 触发描述至 20/20 盲测全命中零误触。
 - **`0.15.0` 更新**：将密钥摘要升级为进程级随机密钥 `HMAC-SHA256[:8]`（防止从日志/对话记录对低熵密钥做离线字典猜测）、在导入侧强制校验 `SUBKIND_OWNER_PROFILE` 阻断跨 IDE 子类型走私，为 Antigravity manifests 与插件注册表补齐密钥识别、`--redact-secrets`、`0600` 权限及 Git 跟踪拒写保护，并在 `doctor` 中新增只读危险权限与钩子审计。
