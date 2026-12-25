@@ -3824,6 +3824,32 @@ def _is_truthy_flag(val: Any) -> bool:
     return val is True or (isinstance(val, str) and val.strip().lower() == "true")
 
 
+def _bounded_walk_files(
+    root: Path,
+    *,
+    max_matches: int = 64,
+    max_visited: int = 512,
+    match_name: str | None = None,
+) -> list[Path]:
+    matches: list[Path] = []
+    visited = 0
+    skip_dirs = {"node_modules", "__pycache__", ".git", ".venv", "venv"}
+    try:
+        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+            dirnames[:] = sorted(d for d in dirnames if d not in skip_dirs and not (Path(dirpath) / d).is_symlink())
+            for fname in sorted(filenames):
+                visited += 1
+                if match_name is None or fname == match_name:
+                    matches.append(Path(dirpath) / fname)
+                    if len(matches) >= max_matches:
+                        return matches
+                if visited >= max_visited:
+                    return matches
+    except OSError:
+        return matches
+    return matches
+
+
 def _has_active_hooks(val: Any) -> bool:
     if isinstance(val, dict):
         if "hooks" in val:
@@ -3974,11 +4000,7 @@ def _doctor_check_dangerous_permissions_and_hooks(
         for proot, pauth in plugin_roots:
             if proot.is_symlink() or not proot.is_dir():
                 continue
-            try:
-                hook_files = sorted(proot.rglob("hooks.json"))
-            except OSError:
-                hook_files = []
-            for hf in hook_files[:64]:
+            for hf in _bounded_walk_files(proot, max_matches=64, max_visited=512, match_name="hooks.json"):
                 hdata = _load_json_dict_readonly(hf, pauth)
                 if hdata and _has_active_hooks(hdata):
                     _emit_hook(
@@ -4035,7 +4057,7 @@ def _doctor_check_dangerous_permissions_and_hooks(
             if hp.is_file():
                 _audit_hook_file(hp, hroot)
             elif hp.is_dir() and hp.resolve().is_relative_to(hroot.resolve()):
-                for hf in sorted(hp.rglob("*"))[:64]:
+                for hf in _bounded_walk_files(hp, max_matches=64, max_visited=512):
                     if hf.is_file():
                         _audit_hook_file(hf, hroot)
         except OSError:
