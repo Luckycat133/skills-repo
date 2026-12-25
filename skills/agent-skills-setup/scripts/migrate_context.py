@@ -4222,10 +4222,12 @@ def _is_python_spec_pinned(spec: str) -> bool:
         return _is_git_url_pinned(s)
     if "==" in s:
         ver = s.split("==", 1)[1].strip()
-        return bool(ver) and not ver.startswith("*")
+        return bool(ver) and "*" not in ver
     if "@" in s:
-        ver = s.rsplit("@", 1)[1].strip().lower()
-        return bool(ver) and ver not in _UNPINNED_NPM_TAGS
+        ver = s.rsplit("@", 1)[1].strip()
+        if re.match(r"^(?:git\+)?https?://", ver, re.I):
+            return _is_git_url_pinned(ver)
+        return bool(ver) and ver.lower() not in _UNPINNED_NPM_TAGS
     return False
 
 
@@ -5535,10 +5537,18 @@ def _format_sarif(payload: dict[str, Any]) -> str:
         raw_path = f.get("path")
         if raw_path:
             phys: dict[str, Any] = {"artifactLocation": {"uri": _normalize_sarif_uri(str(raw_path))}}
-            if f.get("line"):
-                reg: dict[str, Any] = {"startLine": int(f["line"])}
-                if f.get("col"):
-                    reg["startColumn"] = int(f["col"])
+            try:
+                start_line = int(f["line"]) if f.get("line") is not None else 0
+            except (TypeError, ValueError):
+                start_line = 0
+            if start_line >= 1:
+                reg: dict[str, Any] = {"startLine": start_line}
+                try:
+                    start_col = int(f["col"]) if f.get("col") is not None else 0
+                except (TypeError, ValueError):
+                    start_col = 0
+                if start_col >= 1:
+                    reg["startColumn"] = start_col
                 phys["region"] = reg
             entry["locations"] = [{"physicalLocation": phys}]
         results.append(entry)
@@ -5660,6 +5670,10 @@ def _format_pretty(subcmd: str, payload: dict[str, Any], elapsed_ms: float, *, c
     return "\n".join(lines)
 
 
+def _md_cell(val: Any) -> str:
+    return str(val or "").replace("\r", " ").replace("\n", " ").replace("|", "\\|")
+
+
 def _format_markdown(subcmd: str, payload: dict[str, Any], elapsed_ms: float) -> str:
     ms_str = f"{elapsed_ms:.0f}ms" if elapsed_ms >= 10 else f"{elapsed_ms:.1f}ms"
     lines: list[str] = [f"# agent-skills-setup: `{subcmd}` (`v{SCHEMA_VERSION}`, {ms_str})", ""]
@@ -5674,8 +5688,8 @@ def _format_markdown(subcmd: str, payload: dict[str, Any], elapsed_ms: float) ->
         if fnds:
             lines.extend(["", "| Severity | Code | Path / Target | Details |", "| --- | --- | --- | --- |"])
             for f in fnds:
-                detail = str(f.get("message") or f.get("suggestion") or "")
-                lines.append(f"| `{f.get('severity', '')}` | `{f.get('code', '')}` | `{f.get('path', '')}` | {detail} |")
+                detail = _md_cell(f.get("message") or f.get("suggestion") or "")
+                lines.append(f"| `{_md_cell(f.get('severity', ''))}` | `{_md_cell(f.get('code', ''))}` | `{_md_cell(f.get('path', ''))}` | {detail} |")
         return "\n".join(lines)
 
     if subcmd == "diff":
@@ -5685,7 +5699,7 @@ def _format_markdown(subcmd: str, payload: dict[str, Any], elapsed_ms: float) ->
             lines.extend(["", "| Target | Identical | Diverged | Only in Source | Only in Target |", "| --- | ---: | ---: | ---: | ---: |"])
             for t in targets:
                 tc = t.get("counts", {})
-                tname = str(t.get("profile") or t.get("target") or "")
+                tname = _md_cell(t.get("profile") or t.get("target") or "")
                 lines.append(f"| `{tname}` | {tc.get('identical', 0)} | {tc.get('diverged', 0)} | {tc.get('only_in_source', 0)} | {tc.get('only_in_target', 0)} |")
         return "\n".join(lines)
 
@@ -5695,8 +5709,8 @@ def _format_markdown(subcmd: str, payload: dict[str, Any], elapsed_ms: float) ->
         if actions:
             lines.extend(["", "| Outcome | Category | ID | Target / Reason |", "| --- | --- | --- | --- |"])
             for a in actions[:50]:
-                dest = a.get("destination") or a.get("intended_target") or a.get("target") or a.get("reason") or ""
-                lines.append(f"| `{a.get('outcome', '')}` | `{a.get('category', '')}` | `{a.get('id', '')}` | `{dest}` |")
+                dest = _md_cell(a.get("destination") or a.get("intended_target") or a.get("target") or a.get("reason") or "")
+                lines.append(f"| `{_md_cell(a.get('outcome', ''))}` | `{_md_cell(a.get('category', ''))}` | `{_md_cell(a.get('id', ''))}` | `{dest}` |")
         return "\n".join(lines)
 
     if subcmd == "inspect":

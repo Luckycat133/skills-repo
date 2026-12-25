@@ -96,6 +96,11 @@ runs:
           exit 2
         fi
 
+        if [[ "$OUTPUT_FILE" == *$'\n'* || "$OUTPUT_FILE" == *$'\r'* ]]; then
+          echo "Invalid output-file: newlines are not allowed" >&2
+          exit 2
+        fi
+
         set +e
         OUT=$(python -B "$SCRIPT" "${ARGS[@]}")
         RC=$?
