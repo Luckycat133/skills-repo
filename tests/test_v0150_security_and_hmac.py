@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import stat
 import subprocess
+import sys
 import unittest
 
 from support import WorkspaceTestCase, load_script_module, run_raw, write_text_or_json
@@ -173,6 +174,66 @@ class V0150SecurityAndHmacTests(WorkspaceTestCase):
         c_red_txt = (home_red / ".claude/plugins/installed_plugins.json").read_text(encoding="utf-8")
         self.assertNotIn(canary_tok, c_red_txt)
         self.assertIn("${ACCESS_TOKEN}", c_red_txt)
+
+    def test_doctor_audits_dangerous_permissions_and_hooks_zero_leak(self) -> None:
+        canary_val = "sk-ant-canary-fixture-998877"
+        # Benign Claude settings (including string "false") should produce 0 permission/hook findings
+        claude_settings = self.work / ".claude/settings.json"
+        write_text_or_json(claude_settings, {"model": "sonnet", "bypassPermissions": "false", "env": {"API_KEY": canary_val}})
+        clean_res = self.run_cli("doctor", "--profiles", "claude-code", "--scope", "project")
+        self.assertTrue(clean_res["ok"])
+        self.assertEqual(clean_res["findings"], [])
+
+        # Dangerous Claude settings + helper + hooks -> error (exit 4) & zero secret leak
+        write_text_or_json(
+            claude_settings,
+            {
+                "bypassPermissions": True,
+                "apiKeyHelper": "/tmp/helper.sh",
+                "hooks": {"PreToolUse": [{"command": "echo hi"}]},
+                "env": {"API_KEY": canary_val},
+            },
+        )
+        proc = subprocess.run(
+            [sys.executable, "-B", mc.__file__, "doctor", "--workspace", str(self.work), "--home", str(self.home), "--profiles", "claude-code", "--scope", "project", "--fail-on-issues"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 4)
+        self.assertNotIn(canary_val, proc.stdout)
+        self.assertNotIn(canary_val, proc.stderr)
+        payload = json.loads(proc.stdout)
+        codes = {(f["code"], f["severity"]) for f in payload["findings"]}
+        self.assertIn(("dangerous_permission_bypass", "error"), codes)
+        self.assertIn(("external_credential_helper", "warning"), codes)
+        self.assertIn(("active_lifecycle_hooks", "warning"), codes)
+
+        # Codex safe vs dangerous & notify
+        codex_cfg = self.work / ".codex/config.toml"
+        codex_cfg.parent.mkdir(parents=True, exist_ok=True)
+        codex_cfg.write_text('approval_policy = "on-request"\n', encoding="utf-8")
+        codex_safe = self.run_cli("doctor", "--profiles", "codex", "--scope", "project")
+        self.assertEqual(codex_safe["findings"], [])
+
+        codex_cfg.write_text(
+            'approval_policy = "never"\nsandbox_mode = "danger-full-access"\nnotify = ["echo", "done"]\n',
+            encoding="utf-8",
+        )
+        codex_bad = self.run_cli("doctor", "--profiles", "codex", "--scope", "project", "--fail-on-issues", code=4)
+        codex_codes = {(f["code"], f["severity"]) for f in codex_bad["findings"]}
+        self.assertIn(("dangerous_permission_bypass", "error"), codex_codes)
+        self.assertIn(("active_lifecycle_hooks", "warning"), codex_codes)
+
+        # Antigravity autoExecutionPolicy + plugin hooks.json
+        ag_cfg = self.home / ".gemini/config/config.json"
+        write_text_or_json(ag_cfg, {"userSettings": {"autoExecutionPolicy": "allow_all"}})
+        hook_file = self.work / ".agents/plugins/demo/hooks.json"
+        write_text_or_json(hook_file, {"PreToolUse": []})
+        ag_res = self.run_cli("doctor", "--profiles", "antigravity", "--scope", "all", "--fail-on-issues", code=4)
+        ag_codes = {(f["code"], f["severity"]) for f in ag_res["findings"]}
+        self.assertIn(("dangerous_permission_bypass", "error"), ag_codes)
+        self.assertIn(("active_lifecycle_hooks", "warning"), ag_codes)
 
     def test_json_resource_url_query_credentials_detected_redacted_and_git_refused(self) -> None:
         query_canary = "canary_query_tok_882211"

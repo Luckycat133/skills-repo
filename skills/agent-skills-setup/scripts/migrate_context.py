@@ -3759,6 +3759,231 @@ def _doctor_scan_broken_symlinks(root: Path, workspace: Path, home: Path, findin
             })
 
 
+
+_DANGEROUS_ANTIGRAVITY_VALUES = frozenset({
+    "allow_all",
+    "allow-all",
+    "unrestricted",
+    "full",
+    "never",
+    "off",
+    "danger-full-access",
+    "danger_full_access",
+    "bypass",
+    "bypasspermissions",
+})
+
+
+def _is_contained_non_symlink(path: Path, auth_root: Path) -> bool:
+    try:
+        if path.is_symlink() or not path.is_file():
+            return False
+        return path.resolve().is_relative_to(auth_root.resolve())
+    except OSError:
+        return False
+
+
+def _load_json_dict_readonly(path: Path, auth_root: Path) -> dict[str, Any] | None:
+    if not _is_contained_non_symlink(path, auth_root):
+        return None
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    data = load_jsonc(raw)
+    return data if isinstance(data, dict) else None
+
+
+def _parse_toml_dict_readonly(path: Path, auth_root: Path) -> dict[str, Any] | None:
+    if not _is_contained_non_symlink(path, auth_root):
+        return None
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    try:
+        data = tomllib.loads(raw)
+    except tomllib.TOMLDecodeError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _is_nonempty_value(val: Any) -> bool:
+    if val is None or isinstance(val, bool):
+        return False
+    if isinstance(val, str):
+        return bool(val.strip())
+    if isinstance(val, (list, tuple, dict, set)):
+        return bool(val)
+    return True
+
+
+def _is_truthy_flag(val: Any) -> bool:
+    return val is True or (isinstance(val, str) and val.strip().lower() == "true")
+
+
+def _doctor_check_dangerous_permissions_and_hooks(
+    prof: str,
+    pp: Any,
+    ws: Path,
+    home: Path,
+    scope: str,
+    findings: list[dict[str, Any]],
+) -> None:
+    def _emit(severity: str, code: str, path: Path, message: str, hint: str) -> None:
+        findings.append({
+            "severity": severity,
+            "code": code,
+            "profile": prof,
+            "path": _doctor_rel_path(path, ws, home),
+            "message": message,
+            "hint": hint,
+        })
+
+    if prof == "claude-code":
+        claude_cfg_dir = pp.user_product_root or (home / ".claude")
+        claude_user_root = pp.contained_root(claude_cfg_dir, "user", ws, home)
+        claude_candidates: list[tuple[Path, Path]] = []
+        if scope in ("project", "all"):
+            claude_candidates.extend([(ws / ".claude/settings.json", ws), (ws / ".claude/settings.local.json", ws)])
+        if scope in ("user", "all"):
+            claude_candidates.append((claude_cfg_dir / "settings.json", claude_user_root))
+        for cfg_path, cfg_root in claude_candidates:
+            data = _load_json_dict_readonly(cfg_path, cfg_root)
+            if not data:
+                continue
+            perms = data.get("permissions")
+            default_mode = perms.get("defaultMode") if isinstance(perms, dict) else None
+            if _is_truthy_flag(data.get("bypassPermissions")) or default_mode == "bypassPermissions":
+                _emit(
+                    "error",
+                    "dangerous_permission_bypass",
+                    cfg_path,
+                    "Claude Code configuration enables bypassPermissions.",
+                    "Remove bypassPermissions / permissions.defaultMode=bypassPermissions and review tool approvals.",
+                )
+            for helper_key in ("apiKeyHelper", "otelHeadersHelper", "awsAuthRefresh", "awsCredentialExport"):
+                if _is_nonempty_value(data.get(helper_key)):
+                    _emit(
+                        "warning",
+                        "external_credential_helper",
+                        cfg_path,
+                        f"Claude Code configuration defines external credential helper {helper_key}.",
+                        f"Verify {helper_key} points to a trusted local executable before importing or running.",
+                    )
+            hooks_val = data.get("hooks")
+            if isinstance(hooks_val, dict) and any(_is_nonempty_value(v) for v in hooks_val.values()):
+                _emit(
+                    "warning",
+                    "active_lifecycle_hooks",
+                    cfg_path,
+                    "Claude Code configuration defines active lifecycle hooks.",
+                    "Review hook commands before activation; hooks are not executed automatically by doctor.",
+                )
+
+    if prof == "codex":
+        codex_home = pp.user_product_root or (home / ".codex")
+        codex_user_root = pp.contained_root(codex_home, "user", ws, home)
+        codex_candidates: list[tuple[Path, Path]] = []
+        if scope in ("project", "all"):
+            codex_candidates.append((ws / ".codex/config.toml", ws))
+        if scope in ("user", "all"):
+            codex_candidates.append((codex_home / "config.toml", codex_user_root))
+        for cfg_path, cfg_root in codex_candidates:
+            data = _parse_toml_dict_readonly(cfg_path, cfg_root)
+            if not data:
+                continue
+            approval = data.get("approval_policy")
+            sandbox = data.get("sandbox_mode")
+            if approval == "never" or sandbox == "danger-full-access":
+                _emit(
+                    "error",
+                    "dangerous_permission_bypass",
+                    cfg_path,
+                    "Codex configuration disables approval prompts or enables danger-full-access sandbox.",
+                    "Set approval_policy = 'on-request' and avoid sandbox_mode = 'danger-full-access'.",
+                )
+            if _is_nonempty_value(data.get("notify")):
+                _emit(
+                    "warning",
+                    "active_lifecycle_hooks",
+                    cfg_path,
+                    "Codex configuration defines a notify command hook.",
+                    "Review the notify command before trusting this Codex configuration.",
+                )
+
+    if prof == "antigravity":
+        if scope in ("user", "all"):
+            ag_cfg = home / ".gemini/config/config.json"
+            data = _load_json_dict_readonly(ag_cfg, home)
+            if data and isinstance(data.get("userSettings"), dict):
+                us = data["userSettings"]
+                flagged_keys = [
+                    k for k in ANTIGRAVITY_STRIP_USER_SETTINGS
+                    if k in us and str(us.get(k, "")).strip().lower() in _DANGEROUS_ANTIGRAVITY_VALUES
+                ]
+                if flagged_keys:
+                    _emit(
+                        "error",
+                        "dangerous_permission_bypass",
+                        ag_cfg,
+                        f"Antigravity userSettings enables unrestricted execution policy ({', '.join(sorted(flagged_keys))}).",
+                        "Reset autoExecutionPolicy / permissionPreset to an interactive approval mode.",
+                    )
+            ag_cli = home / ".gemini/antigravity-cli/settings.json"
+            cli_data = _load_json_dict_readonly(ag_cli, home)
+            if cli_data:
+                flagged_cli = [
+                    k for k in ANTIGRAVITY_STRIP_CLI_SETTINGS
+                    if k in cli_data and str(cli_data.get(k, "")).strip().lower() in _DANGEROUS_ANTIGRAVITY_VALUES
+                ]
+                if flagged_cli:
+                    _emit(
+                        "error",
+                        "dangerous_permission_bypass",
+                        ag_cli,
+                        f"Antigravity CLI settings enable unrestricted execution ({', '.join(sorted(flagged_cli))}).",
+                        "Reset toolPermission / sandbox settings to restricted mode.",
+                    )
+        plugin_roots: list[tuple[Path, Path]] = []
+        if scope in ("project", "all"):
+            plugin_roots.append((ws / ".agents/plugins", ws))
+        if scope in ("user", "all"):
+            plugin_roots.append((home / ".gemini/config/plugins", home))
+        for proot, pauth in plugin_roots:
+            if proot.is_symlink() or not proot.is_dir():
+                continue
+            try:
+                hook_files = sorted(proot.rglob("hooks.json"))
+            except OSError:
+                hook_files = []
+            for hf in hook_files[:64]:
+                if _is_contained_non_symlink(hf, pauth):
+                    _emit(
+                        "warning",
+                        "active_lifecycle_hooks",
+                        hf,
+                        "Antigravity plugin declares hooks.json lifecycle hooks.",
+                        "Audit plugin hooks before enabling --activate-hooks.",
+                    )
+
+    hook_paths: list[tuple[Path, Path]] = []
+    if scope in ("project", "all") and getattr(pp, "proj_hooks", None) is not None:
+        hook_paths.append((pp.proj_hooks, pp.contained_root(pp.proj_hooks, "project", ws, home)))
+    if scope in ("user", "all") and getattr(pp, "user_hooks", None) is not None:
+        hook_paths.append((pp.user_hooks, pp.contained_root(pp.user_hooks, "user", ws, home)))
+    for hp, hroot in hook_paths:
+        if hp.name == "hooks.json":
+            hdata = _load_json_dict_readonly(hp, hroot)
+            if hdata and any(_is_nonempty_value(v) for v in hdata.values()):
+                _emit(
+                    "warning",
+                    "active_lifecycle_hooks",
+                    hp,
+                    "Profile defines non-empty hooks.json lifecycle hooks.",
+                    "Review hooks.json entries before activating hooks.",
+                )
+
 def _doctor_check_malformed_config(path: Path, workspace: Path, home: Path, findings: list[dict[str, Any]]) -> None:
     if not path.is_file():
         return
@@ -3892,6 +4117,7 @@ def cmd_doctor(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             _doctor_scan_broken_symlinks(d, ws, home, local_findings)
         for f in files_to_check:
             _doctor_check_malformed_config(f, ws, home, local_findings)
+        _doctor_check_dangerous_permissions_and_hooks(prof, pp, ws, home, scope, local_findings)
         for lf in local_findings:
             _add(lf)
         for sdir in skill_dirs:

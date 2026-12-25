@@ -87,4 +87,4 @@ authorization to publish.
 
 - Published **`v0.14.3`** (`2026-12-20`, PR `#67` 8/8 CI + CodeQL green, commit `4f879cd372767b84b8773a69d9298ac4b0fbcd83`, [GitHub Release](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.3), ClawHub `0.14.3` `CLEAN` / `Latest`): `agent-skills-setup-0.14.3.zip` `sha256:31b5a72f6080a6d092b128face5b0f0bb10bd6378575afd57981e3c393abed54`, `skills-repo-v0.14.3-bundle.zip` `sha256:edc41784b09d1294e88b96024286a316471dc69957d78594b4f5f245aba58983`, `SHA256SUMS` `sha256:ba4e2bfd6f44d86ea0b349dde294e5e395627b1a00c6141fecbe7661a46b2a09`.
 
-- Candidate **`0.15.0`** (`2026-12-22`): Ephemeral per-run keyed HMAC-SHA256 secret fingerprints, strict `SUBKIND_OWNER_PROFILE` enforcement on import, and secret detection/redaction/Git-tracked refusal on Antigravity manifests and plugin registries.
+- Candidate **`0.15.0`** (`2026-12-22`): Ephemeral per-run keyed HMAC-SHA256 secret fingerprints, strict `SUBKIND_OWNER_PROFILE` enforcement on import, secret detection/redaction/Git-tracked refusal on Antigravity manifests and plugin registries, and read-only `doctor` privilege-escalation & hook auditing.
