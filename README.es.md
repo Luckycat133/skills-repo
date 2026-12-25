@@ -131,6 +131,7 @@ códigos de salida `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
+- **Candidato `0.17.0`**: Añade empaquetado sin dependencias `pyproject.toml` (CLI de 1 comando con `uvx`) y hook nativo [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml); añade detección `remote_shell_pipe` (`curl|sh`, `wget|bash`, `iwr|iex`), `--fail-on {error,warning}`, `--ignore-code` y líneas base sin secretos (`--write-baseline`/`--baseline` y soporte en `action.yml`), además de evitar falsos positivos en archivos de código como `src/auth.ts`.
 - **Versión publicada**: `0.16.0` ([GitHub Release `v0.16.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.16.0),
   commit `fba103fdfa7a41474f60d560318b373fa3839349`). Comprueba la etiqueta, el SHA de
   commit y `SHA256SUMS` en GitHub Releases antes de instalar.

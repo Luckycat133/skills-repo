@@ -1,0 +1,7 @@
+- id: agent-skills-setup-doctor
+  name: agent-skills-setup security doctor
+  description: Read-only security audit for AI coding IDE/CLI configs (bypassPermissions, apiKeyHelper, hidden Unicode, unpinned MCPs, remote shell pipes, Git-tracked .env secrets).
+  entry: agent-skills-setup doctor --workspace . --scope project --format pretty --fail-on-issues
+  language: python
+  pass_filenames: false
+  files: '(^|/)(\.claude/|\.cursor/|\.codex/|\.gemini/|\.github/|\.vscode/|\.windsurf/|\.agents/|\.clinerules|\.cursorrules|\.mcp\.json|mcp\.json|opencode\.json|CLAUDE\.md|AGENTS\.md|SKILL\.md|\.env|\.npmrc|\.netrc|\.pypirc|credentials\.json)|(\.pem|\.key)$'

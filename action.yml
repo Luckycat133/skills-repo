@@ -1,6 +1,6 @@
 ---
 name: action
-description: Reusable composite GitHub Action for Agent Skills Setup v0.16.0
+description: Reusable composite GitHub Action for Agent Skills Setup v0.17.0
 inputs:
   command:
     description: Subcommand to run (doctor or diff)
@@ -38,6 +38,18 @@ inputs:
     description: Exit non-zero on doctor error findings (true or false)
     required: false
     default: "true"
+  fail-on:
+    description: Optional doctor severity threshold (error or warning)
+    required: false
+    default: ""
+  ignore-code:
+    description: Optional comma-separated doctor finding codes to suppress
+    required: false
+    default: ""
+  baseline:
+    description: Optional zero-secret doctor baseline JSON path
+    required: false
+    default: ""
   fail-on-drift:
     description: Exit non-zero on diff drift (true or false)
     required: false
@@ -74,6 +86,9 @@ runs:
         OUTPUT_FORMAT: ${{ inputs.format }}
         OUTPUT_FILE: ${{ inputs.output-file }}
         FAIL_ON_ISSUES: ${{ inputs.fail-on-issues }}
+        FAIL_ON_LEVEL: ${{ inputs.fail-on }}
+        IGNORE_CODE: ${{ inputs.ignore-code }}
+        BASELINE_FILE: ${{ inputs.baseline }}
         FAIL_ON_DRIFT: ${{ inputs.fail-on-drift }}
         PYTHONUTF8: "1"
         PYTHONDONTWRITEBYTECODE: "1"
@@ -83,8 +98,16 @@ runs:
         ARGS=("$CMD_NAME" --workspace "$WORKSPACE_DIR" --scope "$SCOPE" --format "$OUTPUT_FORMAT")
         if [[ "$CMD_NAME" == "doctor" ]]; then
           ARGS+=(--profiles "$PROFILES")
-          if [[ "$FAIL_ON_ISSUES" == "true" ]]; then
+          if [[ -n "$FAIL_ON_LEVEL" ]]; then
+            ARGS+=(--fail-on "$FAIL_ON_LEVEL")
+          elif [[ "$FAIL_ON_ISSUES" == "true" ]]; then
             ARGS+=(--fail-on-issues)
+          fi
+          if [[ -n "$IGNORE_CODE" ]]; then
+            ARGS+=(--ignore-code "$IGNORE_CODE")
+          fi
+          if [[ -n "$BASELINE_FILE" ]]; then
+            ARGS+=(--baseline "$BASELINE_FILE")
           fi
         elif [[ "$CMD_NAME" == "diff" ]]; then
           ARGS+=(--source "$SOURCE_PROFILE" --target "$TARGET_PROFILE")

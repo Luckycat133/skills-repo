@@ -4,7 +4,7 @@
 
 - **Repository**: https://github.com/Luckycat133/skills-repo
 - **Author**: Luckycat133
-- **Source version**: 0.16.0 (published tag [`v0.16.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.16.0), immutable commit `fba103fdfa7a41474f60d560318b373fa3839349`; native client runtime matrix `not-run`)
+- **Source version**: 0.17.0 (published tag [`v0.16.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.16.0), immutable commit `fba103fdfa7a41474f60d560318b373fa3839349`; native client runtime matrix `not-run`)
 - **License**: MIT
 - **Runtime Requirement**: Python 3.11+ standard library only (zero external packages; PEP 723 metadata)
 
@@ -14,9 +14,9 @@
 
 `skills/agent-skills-setup/` ships concise instructions (`SKILL.md`), progressive references (`references/`), templates (`assets/`), `LICENSE`, and one zero-dependency Python 3.11+ stdlib script (`scripts/migrate_context.py`). It does **not** use proprietary `.acb` bundles, signing keys, SQLite stores, background sync daemons, auto-installers, or telemetry, and never claims blanket runtime certification across IDEs.
 
-- **40 Built-In Declarative Profiles** (`inspect --list-profiles`): `claude-code`, `cursor`, `codex`, `vscode`, `copilot-cli`, `gemini-cli`, `antigravity`, `windsurf`, `cline`, `kilocode`, `zed`, `opencode`, `kimi-code`, `qwen-code`, `pi`, `trae-cn`, `trae`, `kiro`, `junie`, `codebuddy`, `codebuddy-ide`, `qoder`, `qoder-cn`, `roo-code`, `augment-code`, `factory-droid`, `continue`, `amp`, `goose`, `devin`, `warp`, `openhands`, `aider`, `comate`, `minimax-code`, `mistral-vibe`, `crush`, `forge`, `codely`, `zcode`.
-- **90 Standalone Per-Product References (+ 25 Category Sub-Files)**: Indexed in [products.md](https://raw.githubusercontent.com/Luckycat133/skills-repo/main/skills/agent-skills-setup/references/products.md) with explicit evidence tiers (`documented-subset`, `version-sensitive`, `discovery-required`, `legacy-source`, `host-only`, `provider-or-installer`). **None of these tiers means live native-IDE runtime certification.**
-- **3 Composable Generic Primitives**: `sync-skills`, `patch-mcp`, and `copy-files` handle any cataloged or unlisted client outside the 40 declarative profiles.
+- **55 Built-In Declarative Profiles** (`list-profiles` / `inspect --list-profiles`): `claude-code`, `cursor`, `codex`, `vscode`, `copilot-cli`, `gemini-cli`, `antigravity`, `windsurf`, `cline`, `kilocode`, `zed`, `opencode`, `kimi-code`, `qwen-code`, `pi`, `trae-cn`, `trae`, `kiro`, `junie`, `codebuddy`, `codebuddy-ide`, `qoder`, `qoder-cn`, `roo-code`, `augment-code`, `factory-droid`, `continue`, `amp`, `goose`, `devin`, `warp`, `openhands`, `aider`, `comate`, `minimax-code`, `mistral-vibe`, `crush`, `forge`, `codely`, `zcode`, plus 15 additional profiles (`gitlab-duo`, `rovo-dev`, `blackbox`, `replit`, `zencoder`, `openclaw`, `hermes`, `trae-work`, `jetbrains-ai`, `ona`, `codebuff`, `amazon-q`, `firebase-studio`, `ibm-bob`, `letta-code`).
+- **91 Standalone Per-Product References (+ 25 Category Sub-Files)**: Indexed in [products.md](https://raw.githubusercontent.com/Luckycat133/skills-repo/main/skills/agent-skills-setup/references/products.md) with explicit evidence tiers (`documented-subset`, `version-sensitive`, `discovery-required`, `legacy-source`, `host-only`, `provider-or-installer`). **None of these tiers means live native-IDE runtime certification.**
+- **3 Composable Generic Primitives**: `sync-skills`, `patch-mcp`, and `copy-files` handle any cataloged or unlisted client outside the 55 declarative profiles.
 - **MCP Working-Directory Contract**: Consult [mcp.md](https://raw.githubusercontent.com/Luckycat133/skills-repo/main/skills/agent-skills-setup/references/mcp.md). For stdio MCP, the helper retains literal absolute working directories in OpenCode and preserves relative paths from native OpenCode configuration; unsupported variable, home-relative, or other unverified relative paths are deferred. Zed entries with any explicit working directory are deferred because its native schema cannot retain the field.
 
 ---
@@ -29,7 +29,7 @@ All operations run via `python3 "<SKILL_DIR>/scripts/migrate_context.py" <subcom
 | --- | --- | --- |
 | `inspect` | Bounded discovery of profiles, objects, secret fingerprints, exclusions | `--list-profiles`, `--workspace`, `--profiles`, `--summary` |
 | `diff` | Zero-write, zero-context-leak multi-IDE drift checks | `--source`, `--target`, `--workspace`, `--summary`, `--fail-on-drift` |
-| `doctor` | Zero-write, zero-context-leak security & config health audit | `--workspace`, `--home`, `--profiles`, `--scope`, `--summary`, `--fail-on-issues` |
+| `doctor` | Zero-write, zero-context-leak security & config health audit (`remote_shell_pipe`, `hidden_unicode_text`, `unpinned_package_exec`, `bypassPermissions`, `.env`) | `--workspace`, `--home`, `--profiles`, `--scope`, `--format`, `--summary`, `--fail-on-issues`, `--fail-on`, `--ignore-code`, `--baseline`, `--write-baseline` |
 | `list-profiles` | List all 55 built-in profiles & aliases without scanning | `--search` |
 | `migrate` | Migrate context & out-of-band secrets between built-in profiles | `--source`, `--target`, `--scope`, `--dry-run`, `--redact-secrets`, `--activate-hooks`, `--backup-dir`, `--strict-conflicts` |
 | `export-device` | Export private plain-folder bundle + SHA-256 manifest + redacted `MIGRATION.md` | `--profiles`, `--scope`, `--output`, `--redact-secrets`, `--dry-run` |
@@ -41,7 +41,8 @@ All operations run via `python3 "<SKILL_DIR>/scripts/migrate_context.py" <subcom
 **Exit codes**:
 - `0`: Success (isolated conflicts or `agent_handoff` items are reported in `stdout` JSON).
 - `2`: Invalid CLI usage or safety refusal (symlink escape, existing output path, unsafe backup path, `unsafe_windows_acl`, or Git-tracked secret target refusal).
-- `3`: Unresolved conflicts, `agent_handoff`, or deferred items when `--strict-conflicts` is passed.
+- `3`: Unresolved conflicts, `agent_handoff`, or deferred items when `--strict-conflicts` is passed, or drift under `diff --fail-on-drift`.
+- `4`: Doctor findings breaching `--fail-on-issues` or `--fail-on error|warning`.
 
 ---
 

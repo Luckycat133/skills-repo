@@ -10,7 +10,7 @@
 [中文](README.zh-CN.md) · [日本語](README.ja-JP.md) · [Español](README.es.md)
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="agent-skills-setup v0.16.0 live terminal demo: read-only security doctor, zero-leak HMAC diff, and redacted full-file migration in under 300ms total" width="880" />
+  <img src="docs/assets/demo.gif" alt="agent-skills-setup v0.17.0 live terminal demo: read-only security doctor, zero-leak HMAC diff, and redacted full-file migration in under 300ms total" width="880" />
 </p>
 
 `agent-skills-setup` is a portable [Agent Skill](https://agentskills.io/specification)
@@ -116,21 +116,38 @@ built-in profiles, compose the 3 generic primitives directly: `sync-skills`,
 `patch-mcp`, and `copy-files` (run `migrate_context.py --help` for full syntax and
 exit codes `0`/`2`/`3`).
 
-## CI Gate with GitHub Action & SARIF 2.1.0
+## CI Gate, Pre-Commit & 1-Command `uvx`
 
-Drop [`action.yml`](action.yml) into any workflow to fail PRs on dangerous AI IDE configs (`bypassPermissions`, `danger-full-access`, `apiKeyHelper`, unreviewed hooks, hidden Unicode injections, unpinned `npx`/`uvx` MCP servers, or Git-tracked `.env` secrets) and upload SARIF 2.1.0 findings directly to GitHub Code Scanning:
+Run the read-only security doctor in 1 command with zero clone or dependencies (`uvx`, available in `v0.17.0+`):
+
+```bash
+uvx --from git+https://github.com/Luckycat133/skills-repo@v0.17.0 agent-skills-setup doctor --workspace . --scope project --format pretty
+```
+
+Or add the native [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml) hook (`v0.17.0+`) to `.pre-commit-config.yaml`:
 
 ```yaml
-- uses: Luckycat133/skills-repo@v0.16.0
+repos:
+  - repo: https://github.com/Luckycat133/skills-repo
+    rev: v0.17.0
+    hooks:
+      - id: agent-skills-setup-doctor
+```
+
+Drop [`action.yml`](action.yml) into any GitHub Actions workflow to fail PRs on dangerous AI IDE configs (`bypassPermissions`, `danger-full-access`, `apiKeyHelper`, unreviewed hooks, hidden Unicode injections, unpinned `npx`/`uvx` MCP servers, `curl|sh` remote shell pipes, or Git-tracked `.env` secrets) and upload SARIF 2.1.0 findings directly to GitHub Code Scanning (`fail-on`, `ignore-code`, and `baseline` inputs require `v0.17.0+`):
+
+```yaml
+- uses: Luckycat133/skills-repo@v0.17.0
   with:
     command: doctor
     scope: project
     format: sarif
     output-file: agent-skills-doctor.sarif
-    fail-on-issues: "true"
+    fail-on: error
+    # optional: baseline: .agent-skills-baseline.json
 ```
 
-Human-friendly terminal and PR views are also built in: pass `--format pretty` (aligned ANSI output with millisecond timing) or `--format markdown` (PR comment table) while keeping JSON as the default for agents.
+Human-friendly terminal and PR views are built in (`--format pretty` with millisecond timing, `--format markdown` for PR tables), and `--write-baseline` / `--baseline` / `--ignore-code` let existing repos adopt `doctor` incrementally with zero-secret SHA-256 fingerprints while keeping JSON as the default for agents.
 
 ## Troubleshooting & Safety Refusals
 
@@ -148,6 +165,7 @@ Human-friendly terminal and PR views are also built in: pass `--format pretty` (
 bash validate-all.sh
 ```
 
+- **Source candidate (`0.17.0`)**: Adds zero-dependency `pyproject.toml` (`uvx` 1-command CLI) and native [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml), read-only `remote_shell_pipe` detection (`curl|sh`, `wget|bash`, `iwr|iex`) across IDE hooks/MCP/`.vscode/tasks.json`, `--fail-on {error,warning}` / `--ignore-code` / zero-secret `--write-baseline` & `--baseline` (and matching `action.yml` inputs), and tighter `_doctor_is_secret_bearing_file` precision so source/doc files like `src/auth.ts` or `tests/test_secrets.py` never false-positive.
 - **Published version**: `0.16.0` ([GitHub Release `v0.16.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.16.0),
   commit `fba103fdfa7a41474f60d560318b373fa3839349`). Verify the tag, commit SHA, and
   `SHA256SUMS` on GitHub Releases before installing.
