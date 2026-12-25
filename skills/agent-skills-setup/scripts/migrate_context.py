@@ -2462,7 +2462,7 @@ class _WriteCtx:
 
 def write_managed_file(
     dst: Path, data: bytes, *, has_secrets: bool, executable: bool = False, private_parent: bool = False,
-    allow_git_tracked_secrets: bool = False, auth_root: Path | None = None,
+    private_mode: bool | None = None, allow_git_tracked_secrets: bool = False, auth_root: Path | None = None,
     backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
 ) -> str | None:
     if auth_root is not None:
@@ -2480,12 +2480,13 @@ def write_managed_file(
             msg = f"Wrote 0600 secret-bearing file '{dst.name}' inside a Git worktree; add it to .gitignore before committing."
             warnings.append({"code": "git_unignored_secret_file", "path": str(dst), "message": msg})
             warn_err(msg)
+    eff_private = has_secrets if private_mode is None else bool(private_mode or has_secrets)
     if dst.exists() and dst.is_file() and dst.read_bytes() == data:
-        _ensure_private_if_needed(dst, has_secrets=has_secrets, executable=executable, dry_run=dry_run)
+        _ensure_private_if_needed(dst, has_secrets=eff_private, executable=executable, dry_run=dry_run)
         return None
     bpath = backups.backup_if_exists(dst)
-    mode = (0o700 if executable else 0o600) if has_secrets else (0o755 if executable else 0o644)
-    atomic_write_bytes(dst, data, mode=mode, private_parent=(private_parent or has_secrets), dry_run=dry_run)
+    mode = (0o700 if executable else 0o600) if eff_private else (0o755 if executable else 0o644)
+    atomic_write_bytes(dst, data, mode=mode, private_parent=(private_parent or eff_private), dry_run=dry_run)
     return bpath
 
 
@@ -2535,22 +2536,24 @@ def _merge_section_into_target_doc(
 
 def _write_or_compare_target_bytes(
     cat: str, item_id: str, dst: Path, data: bytes, *, auth_root: Path, ctx: _WriteCtx,
-    src_path: Path | None = None, has_secrets: bool = False, report_has_secrets: bool = False,
-    executable: bool = False, check_exec_mode: bool = False, conflict_reason: str | None = None, note: str | None = None,
+    src_path: Path | None = None, has_secrets: bool = False, private_mode: bool | None = None,
+    report_has_secrets: bool = False, executable: bool = False, check_exec_mode: bool = False,
+    conflict_reason: str | None = None, note: str | None = None,
 ) -> dict[str, Any]:
     sec_kw = {"has_secrets": has_secrets} if report_has_secrets else {}
+    eff_private = has_secrets if private_mode is None else bool(private_mode or has_secrets)
     if src_path is not None and dst.resolve(strict=False) == src_path.resolve(strict=False):
-        _ensure_private_if_needed(dst, has_secrets=has_secrets, executable=executable, dry_run=ctx.dry_run)
+        _ensure_private_if_needed(dst, has_secrets=eff_private, executable=executable, dry_run=ctx.dry_run)
         return act(cat, item_id, "noop", dst, **sec_kw)
     if dst.exists():
         same = dst.is_file() and dst.read_bytes() == data
         mode_ok = (not check_exec_mode) or os.name == "nt" or (bool(dst.stat().st_mode & stat.S_IXUSR) == executable)
         if same and mode_ok:
-            _ensure_private_if_needed(dst, has_secrets=has_secrets, executable=executable, dry_run=ctx.dry_run)
+            _ensure_private_if_needed(dst, has_secrets=eff_private, executable=executable, dry_run=ctx.dry_run)
             return act(cat, item_id, "noop", dst, **sec_kw)
         return act(cat, item_id, "conflict", dst, reason="destination_is_directory" if dst.is_dir() else conflict_reason)
     write_managed_file(
-        dst, data, has_secrets=has_secrets, executable=executable,
+        dst, data, has_secrets=has_secrets, executable=executable, private_mode=eff_private,
         allow_git_tracked_secrets=ctx.allow_git_tracked_secrets, auth_root=auth_root,
         backups=ctx.backups, warnings=ctx.warnings, dry_run=ctx.dry_run,
     )
@@ -3330,7 +3333,12 @@ def _apply_plugin_or_settings_item(
             return act("plugins", item.name, "deferred", reason=f"cross_profile_plugin_requires_manual_or_unpack ({item.source_profile} -> {tpp.profile})")
         if item.subkind == "plugin_file":
             dst = ((workspace / ".agents/plugins") if is_p else (eff_home / ".gemini/config/plugins")) / name
-            data, _, has_sec = _prepare_resource_bytes(item.content, redact_secrets)
+            if name.lower().endswith((".json", ".jsonc")):
+                _, raw_sec = _prepare_json_or_resource_bytes(item.content, False)
+                data, has_sec = _prepare_json_or_resource_bytes(item.content, redact_secrets)
+            else:
+                data, raw_sec, has_sec = _prepare_resource_bytes(item.content, redact_secrets)
+            priv_mode = raw_sec or has_sec
             rel_parts = [p.lower() for p in Path(name).parts]
             is_plugin_hook = (Path(name).name.lower() == "hooks.json") or ("hooks" in rel_parts[:-1])
             if is_plugin_hook and not activate_hooks:
@@ -3341,7 +3349,7 @@ def _apply_plugin_or_settings_item(
                     guidance="Review plugin lifecycle hooks and pass --activate-hooks explicitly to install them.",
                     has_secrets=has_sec,
                 )
-            return _write_or_compare_target_bytes("plugins", item.name, dst, data, auth_root=target_root(dst), ctx=ctx, src_path=item.path, has_secrets=has_sec, report_has_secrets=True, executable=item.executable, check_exec_mode=True, conflict_reason="existing_target_plugin_file_differs")
+            return _write_or_compare_target_bytes("plugins", item.name, dst, data, auth_root=target_root(dst), ctx=ctx, src_path=item.path, has_secrets=has_sec, private_mode=priv_mode, report_has_secrets=True, executable=item.executable, check_exec_mode=True, conflict_reason="existing_target_plugin_file_differs")
         if item.subkind == "antigravity_plugins_registry":
             if not isinstance(pmap := _load_json_dict(item.content).get("plugins"), dict):
                 return act("plugins", item.name, "deferred", reason="invalid_antigravity_plugins_registry")
@@ -3355,9 +3363,10 @@ def _apply_plugin_or_settings_item(
         if item.subkind == "claude_plugin_registry":
             if item.name not in CLAUDE_PLUGIN_REGISTRY_NAMES:
                 return act("plugins", item.name, "deferred", reason="untrusted_claude_plugin_registry_filename")
+            _, raw_sec = _prepare_json_or_resource_bytes(item.content, False)
             data, has_sec = _prepare_json_or_resource_bytes(item.content, redact_secrets)
             dst = (tpp.user_product_root or (eff_home / ".claude")) / "plugins" / item.name
-            return _write_or_compare_target_bytes("plugins", item.name, dst, data, auth_root=target_root(dst), ctx=ctx, src_path=item.path, has_secrets=has_sec, report_has_secrets=True)
+            return _write_or_compare_target_bytes("plugins", item.name, dst, data, auth_root=target_root(dst), ctx=ctx, src_path=item.path, has_secrets=has_sec, private_mode=(raw_sec or has_sec), report_has_secrets=True)
         return None
 
     if item.category == "settings":
@@ -3890,6 +3899,18 @@ def _doctor_check_dangerous_permissions_and_hooks(
         seen_hook_files.add(key)
         _emit("warning", "active_lifecycle_hooks", path, message, hint)
 
+    def _read_json(path: Path, auth_root: Path) -> dict[str, Any] | None:
+        if not _is_contained_non_symlink(path, auth_root):
+            return None
+        _doctor_check_malformed_config(path, ws, home, findings)
+        return _load_json_dict_readonly(path, auth_root)
+
+    def _read_toml(path: Path, auth_root: Path) -> dict[str, Any] | None:
+        if not _is_contained_non_symlink(path, auth_root):
+            return None
+        _doctor_check_malformed_config(path, ws, home, findings)
+        return _parse_toml_dict_readonly(path, auth_root)
+
     if prof == "claude-code":
         claude_cfg_dir = pp.user_product_root or (home / ".claude")
         claude_user_root = pp.contained_root(claude_cfg_dir, "user", ws, home)
@@ -3899,7 +3920,7 @@ def _doctor_check_dangerous_permissions_and_hooks(
         if scope in ("user", "all"):
             claude_candidates.append((claude_cfg_dir / "settings.json", claude_user_root))
         for cfg_path, cfg_root in claude_candidates:
-            data = _load_json_dict_readonly(cfg_path, cfg_root)
+            data = _read_json(cfg_path, cfg_root)
             if not data:
                 continue
             perms = data.get("permissions")
@@ -3937,7 +3958,7 @@ def _doctor_check_dangerous_permissions_and_hooks(
         if scope in ("user", "all"):
             codex_candidates.append((codex_home / "config.toml", codex_user_root))
         for cfg_path, cfg_root in codex_candidates:
-            data = _parse_toml_dict_readonly(cfg_path, cfg_root)
+            data = _read_toml(cfg_path, cfg_root)
             if not data:
                 continue
             approval = data.get("approval_policy")
@@ -3962,7 +3983,7 @@ def _doctor_check_dangerous_permissions_and_hooks(
     if prof == "antigravity":
         if scope in ("user", "all"):
             ag_cfg = home / ".gemini/config/config.json"
-            data = _load_json_dict_readonly(ag_cfg, home)
+            data = _read_json(ag_cfg, home)
             if data and isinstance(data.get("userSettings"), dict):
                 us = data["userSettings"]
                 flagged_keys = [
@@ -3978,7 +3999,7 @@ def _doctor_check_dangerous_permissions_and_hooks(
                         "Reset autoExecutionPolicy / permissionPreset to an interactive approval mode.",
                     )
             ag_cli = home / ".gemini/antigravity-cli/settings.json"
-            cli_data = _load_json_dict_readonly(ag_cli, home)
+            cli_data = _read_json(ag_cli, home)
             if cli_data:
                 flagged_cli = [
                     k for k in ANTIGRAVITY_STRIP_CLI_SETTINGS
@@ -4001,7 +4022,7 @@ def _doctor_check_dangerous_permissions_and_hooks(
             if proot.is_symlink() or not proot.is_dir():
                 continue
             for hf in _bounded_walk_files(proot, max_matches=64, max_visited=512, match_name="hooks.json"):
-                hdata = _load_json_dict_readonly(hf, pauth)
+                hdata = _read_json(hf, pauth)
                 if hdata and _has_active_hooks(hdata):
                     _emit_hook(
                         hf,
@@ -4022,7 +4043,7 @@ def _doctor_check_dangerous_permissions_and_hooks(
         if not _is_contained_non_symlink(hf, hroot):
             return
         if getattr(pp, "hooks_in_settings", False) and hf.name.startswith("settings"):
-            hdata = _load_json_dict_readonly(hf, hroot)
+            hdata = _read_json(hf, hroot)
             if hdata and _has_active_hooks(hdata.get("hooks")):
                 _emit_hook(
                     hf,
@@ -4031,7 +4052,7 @@ def _doctor_check_dangerous_permissions_and_hooks(
                 )
             return
         if hf.suffix.lower() in (".json", ".jsonc", ".hook"):
-            hdata = _load_json_dict_readonly(hf, hroot)
+            hdata = _read_json(hf, hroot)
             if hdata and _has_active_hooks(hdata):
                 _emit_hook(
                     hf,
