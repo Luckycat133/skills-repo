@@ -57,18 +57,18 @@ MCP サーバー定義、プロンプト、スラッシュコマンド、ワー�
 `.cursor/skills/agent-skills-setup`、`.agents/skills/agent-skills-setup`）へ **`skills/agent-skills-setup/` のみ**
 を配置してください。`dev/`、`evals/`、`docs/`、`tests/` はリポジトリ管理専用です。
 
-以下は最新の公開済み安定版（[**`v0.15.1`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1)）を
+以下は最新の公開済み安定版（[**`v0.16.0`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.16.0)）を
 インストールする例です。配置前に必ず公式 GitHub Releases 記録と完全なコミット SHA を照合してください：
 
 ```bash
-git clone --depth 1 --branch v0.15.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.15.1 &&
-  test "$(git -C /tmp/skills-repo-v0.15.1 rev-parse HEAD)" = "1ab69d2b5d71891d7c8e323b0a52f628bd94a77e" &&
-  cp -R /tmp/skills-repo-v0.15.1/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.15.1
+git clone --depth 1 --branch v0.16.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.16.0 &&
+  test "$(git -C /tmp/skills-repo-v0.16.0 rev-parse HEAD)" = "fba103fdfa7a41474f60d560318b373fa3839349" &&
+  cp -R /tmp/skills-repo-v0.16.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.16.0
 ```
 
-**Windows / Release ZIP での導入**: [GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1)
-から `agent-skills-setup-0.15.1.zip` と `SHA256SUMS` をダウンロードし、`Get-FileHash -Algorithm SHA256`
+**Windows / Release ZIP での導入**: [GitHub Release `v0.16.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.16.0)
+から `agent-skills-setup-0.16.0.zip` と `SHA256SUMS` をダウンロードし、`Get-FileHash -Algorithm SHA256`
 （PowerShell）または `sha256sum -c` で検証後、`agent-skills-setup/` をクライアントの Skills ディレクトリへ展開してください。
 
 配置先はご利用のクライアントに合わせて変更してください（例: `~/.claude/skills/agent-skills-setup`、
@@ -116,8 +116,8 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **公開済みバージョン**: `0.15.1`（[GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1)、
-  コミット `1ab69d2b5d71891d7c8e323b0a52f628bd94a77e`）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
+- **公開済みバージョン**: `0.16.0`（[GitHub Release `v0.16.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.16.0)、
+  コミット `fba103fdfa7a41474f60d560318b373fa3839349`）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
 - **`0.15.1` の主な更新**:`doctor` 監査対象の設定・フックファイルにおける重複排除済み `malformed_config` 検出を追加、`plugin_file` / `claude_plugin_registry` の `--redact-secrets` 時に JSON 対応の URL/ヘッダ伏字と `0600`/`0700` 権限維持を徹底し、`SKILL.md` のトリガー記述を最適化（20 問ブラインド評価 100%）。
 - **`0.15.0` の更新**: 機密指紋をプロセス一時鍵 `HMAC-SHA256[:8]` へ刷新（低エントロピー機密へのオフライン推測を防止）、インポート時の `SUBKIND_OWNER_PROFILE` 検証で別 IDE 設定への混入を拒否、Antigravity マニフェスト・プラグイン登録の機密検出・`--redact-secrets`・`0600`・Git 追跡拒否を統一し、`doctor` に読み取り専用の危険権限・フック監査を追加。
 - **`0.14.3` の主な更新**: `diff` の MCP・`.env` ドリフト指紋を全主要フィールド（`command`/`args`/`url`/`cwd`、キー別 `env`/`headers` ハッシュ、`disabled`、タイムアウト、`tool_allow`/`tool_deny`、`.env` 要約）へ拡張し、エンドポイント・コマンド・ツール制限変更の見逃しを防止。

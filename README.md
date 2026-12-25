@@ -68,18 +68,18 @@ directory (for example `.claude/skills/agent-skills-setup`,
 directories `dev/`, `evals/`, `docs/`, and `tests/` stay repository-only.
 
 The example below installs the latest published stable release
-(https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1). Always
+(https://github.com/Luckycat133/skills-repo/releases/tag/v0.16.0). Always
 verify the full commit SHA against the official GitHub Releases record before copying the Skill:
 
 ```bash
-git clone --depth 1 --branch v0.15.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.15.1 &&
-  test "$(git -C /tmp/skills-repo-v0.15.1 rev-parse HEAD)" = "1ab69d2b5d71891d7c8e323b0a52f628bd94a77e" &&
-  cp -R /tmp/skills-repo-v0.15.1/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.15.1
+git clone --depth 1 --branch v0.16.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.16.0 &&
+  test "$(git -C /tmp/skills-repo-v0.16.0 rev-parse HEAD)" = "fba103fdfa7a41474f60d560318b373fa3839349" &&
+  cp -R /tmp/skills-repo-v0.16.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.16.0
 ```
 
-**Windows / Release-ZIP alternative**: Download `agent-skills-setup-0.15.1.zip` and
-`SHA256SUMS` from [GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1),
+**Windows / Release-ZIP alternative**: Download `agent-skills-setup-0.16.0.zip` and
+`SHA256SUMS` from [GitHub Release `v0.16.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.16.0),
 verify the digest with `Get-FileHash -Algorithm SHA256` (PowerShell) or `sha256sum -c`,
 and extract `agent-skills-setup/` into your client's Skills directory.
 
@@ -148,8 +148,8 @@ Human-friendly terminal and PR views are also built in: pass `--format pretty` (
 bash validate-all.sh
 ```
 
-- **Published version**: `0.15.1` ([GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1),
-  commit `1ab69d2b5d71891d7c8e323b0a52f628bd94a77e`). Verify the tag, commit SHA, and
+- **Published version**: `0.16.0` ([GitHub Release `v0.16.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.16.0),
+  commit `fba103fdfa7a41474f60d560318b373fa3839349`). Verify the tag, commit SHA, and
   `SHA256SUMS` on GitHub Releases before installing.
 - **What `0.16.0` adds**: Human-friendly `--format pretty` (colored terminal output with millisecond timing), `--format markdown` (PR comment tables), and `--format sarif` (SARIF 2.1.0 for GitHub Code Scanning); read-only `doctor` supply-chain & injection checks (`hidden_unicode_text` for Bidi/zero-width/Unicode Tag smuggling in rules/`SKILL.md` and `unpinned_package_exec` for unpinned `npx`/`uvx`/`bunx` MCP servers); reusable composite GitHub Action ([`action.yml`](action.yml)); and live terminal demo (`docs/assets/demo.gif`).
 - **What `0.15.1` added**: Deduplicated `malformed_config` detection on audited settings/hook files in `doctor`, JSON-aware URL-query/header secret redaction and `0600`/`0700` private permissions on `plugin_file` and `claude_plugin_registry` restores under `--redact-secrets`, and optimized `SKILL.md` trigger description (`100%` precision & recall across 20 blind trigger queries).
