@@ -173,7 +173,12 @@ Executed in isolated temporary workspaces with synthetic rules/skills/commands a
 - **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
 - **Multi-Platform Status**: ClawHub `0.15.0` completed moderation with verdict **`CLEAN`** (`Latest`, `3,975` downloads).
 
-### `0.15.1` Candidate — `doctor` Malformed-Config Audit, `plugin_file` JSON Redaction/`0600` & Trigger Optimization (`2026-12-25`, PR `#73` merged to `main` `731cc87`)
+### `0.15.1` Release — `doctor` Malformed-Config Audit, `plugin_file` JSON Redaction/`0600` & Trigger Optimization (`2026-12-25`, PR `#73` + PR `#74`, tag `v0.15.1`)
+- **Immutable Release Commit**: `1ab69d2b5d71891d7c8e323b0a52f628bd94a77e` ([Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1))
+- **Verified Deterministic Release Assets**:
+  - `agent-skills-setup-0.15.1.zip`: `sha256:b63e114059156289bf1200a3be256454aa78256db8dc7fdb2e6ddd2bc519b807`
+  - `skills-repo-v0.15.1-bundle.zip`: `sha256:1a25de88540191560753d4d5a82ac0cc2015341c993ff175654a14535e7ced09`
+  - `SHA256SUMS`: `sha256:c671018b326e11ff4929938df6ccf16b37fde85286d712bae159c06df4e0e5fc`
 - **Cross-OS GitHub Actions CI + CodeQL (`PR #73`)**: **8/8 GREEN** (`233` deterministic offline tests across Ubuntu, macOS-26, Windows, Python 3.11–3.13 + CodeQL; zero `__pycache__`).
 - **`skill-creator` Iteration 3 -> Iteration 4**: Fixed 3 defects surfaced by end-to-end evals — deduplicated `malformed_config` detection on audited settings/hooks (Eval-6 `106.4s -> 93.3s`), JSON-aware URL/header secret redaction + `0600`/`0700` private permissions on `plugin_file`/`claude_plugin_registry` (Eval-7 `329.5s -> 268.9s`), and `SKILL.md` frontmatter trigger description (`<= 1,024` chars, 20-query blind trigger routing `100%` precision / `100%` recall / `F1 = 1.000`).
 - **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).

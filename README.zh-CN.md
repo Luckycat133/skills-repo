@@ -44,18 +44,18 @@
 `.agents/skills/agent-skills-setup`）。仓库中的 `dev/`、`evals/`、`docs/` 与 `tests/`
 仅用于维护，不面向终端用户分发。
 
-以下示例安装最新已发布的稳定版本（[**`v0.15.0`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.0)）。
+以下示例安装最新已发布的稳定版本（[**`v0.15.1`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1)）。
 复制前请务必核对官方 GitHub Releases 记录中的完整提交 SHA：
 
 ```bash
-git clone --depth 1 --branch v0.15.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.15.0 &&
-  test "$(git -C /tmp/skills-repo-v0.15.0 rev-parse HEAD)" = "bd25e1df2208cdd840f0ec6604884a512708eb51" &&
-  cp -R /tmp/skills-repo-v0.15.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.15.0
+git clone --depth 1 --branch v0.15.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.15.1 &&
+  test "$(git -C /tmp/skills-repo-v0.15.1 rev-parse HEAD)" = "1ab69d2b5d71891d7c8e323b0a52f628bd94a77e" &&
+  cp -R /tmp/skills-repo-v0.15.1/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.15.1
 ```
 
-**Windows / Release ZIP 方式**：从 [GitHub Release `v0.15.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.0)
-下载 `agent-skills-setup-0.15.0.zip` 与 `SHA256SUMS`，用 PowerShell `Get-FileHash -Algorithm SHA256`
+**Windows / Release ZIP 方式**：从 [GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1)
+下载 `agent-skills-setup-0.15.1.zip` 与 `SHA256SUMS`，用 PowerShell `Get-FileHash -Algorithm SHA256`
 或 `sha256sum -c` 校验摘要后，将 `agent-skills-setup/` 解压到对应客户端的 Skills 目录。
 
 按实际工具将 `.agents/skills/agent-skills-setup` 替换为对应目录（如 `~/.claude/skills/agent-skills-setup`
@@ -103,8 +103,8 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **已发布版本**：`0.15.0`（[GitHub Release `v0.15.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.0)，
-  提交 `bd25e1df2208cdd840f0ec6604884a512708eb51`）。安装前请核对官方发布标签、提交 SHA 与 `SHA256SUMS`。
+- **已发布版本**：`0.15.1`（[GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1)，
+  提交 `1ab69d2b5d71891d7c8e323b0a52f628bd94a77e`）。安装前请核对官方发布标签、提交 SHA 与 `SHA256SUMS`。
 - **`0.15.1` 核心更新**：补齐 `doctor` 对被审计设置/钩子文件（含 `.claude/settings.local.json`、`.github/hooks/*.json`、`.gemini/settings.json` 等）的去重 `malformed_config` 检测；`plugin_file` 与 `claude_plugin_registry` 在 `--redact-secrets` 下全面走 JSON 感知 URL/Header 脱敏并保持 `0600`/`0700` 私有权限；优化 `SKILL.md` 触发描述至 20/20 盲测全命中零误触。
 - **`0.15.0` 更新**：将密钥摘要升级为进程级随机密钥 `HMAC-SHA256[:8]`（防止从日志/对话记录对低熵密钥做离线字典猜测）、在导入侧强制校验 `SUBKIND_OWNER_PROFILE` 阻断跨 IDE 子类型走私，为 Antigravity manifests 与插件注册表补齐密钥识别、`--redact-secrets`、`0600` 权限及 Git 跟踪拒写保护，并在 `doctor` 中新增只读危险权限与钩子审计。
 - **`0.14.3` 核心更新**：补全 `diff` 中 MCP 与 `.env` 的全字段零泄密指纹（对 `command`、`args`、`url`、`cwd`、`env`/`headers` 键值哈希、`disabled`、超时、`tool_allow`/`tool_deny` 及 `.env` 摘要参与比对，确保变更端点、命令、工具限制或轮换凭证必报漂移）。
