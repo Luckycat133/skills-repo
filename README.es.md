@@ -55,18 +55,18 @@ agente anfitrión (por ejemplo `.claude/skills/agent-skills-setup`,
 `dev/`, `evals/`, `docs/` y `tests/` son solo para el mantenimiento del repositorio.
 
 El siguiente ejemplo instala la última versión estable publicada
-(https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.0).
+(https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1).
 Comprueba siempre el SHA completo contra el registro oficial de GitHub Releases antes de copiar el Skill:
 
 ```bash
-git clone --depth 1 --branch v0.15.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.15.0 &&
-  test "$(git -C /tmp/skills-repo-v0.15.0 rev-parse HEAD)" = "bd25e1df2208cdd840f0ec6604884a512708eb51" &&
-  cp -R /tmp/skills-repo-v0.15.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.15.0
+git clone --depth 1 --branch v0.15.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.15.1 &&
+  test "$(git -C /tmp/skills-repo-v0.15.1 rev-parse HEAD)" = "1ab69d2b5d71891d7c8e323b0a52f628bd94a77e" &&
+  cp -R /tmp/skills-repo-v0.15.1/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.15.1
 ```
 
-**Alternativa para Windows / ZIP de lanzamiento**: Descarga `agent-skills-setup-0.15.0.zip`
-y `SHA256SUMS` desde [GitHub Release `v0.15.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.0),
+**Alternativa para Windows / ZIP de lanzamiento**: Descarga `agent-skills-setup-0.15.1.zip`
+y `SHA256SUMS` desde [GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1),
 comprueba el hash con `Get-FileHash -Algorithm SHA256` (PowerShell) o `sha256sum -c`, y
 extrae `agent-skills-setup/` en el directorio de Skills de tu cliente.
 
@@ -119,8 +119,8 @@ códigos de salida `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Versión publicada**: `0.15.0` ([GitHub Release `v0.15.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.0),
-  commit `bd25e1df2208cdd840f0ec6604884a512708eb51`). Comprueba la etiqueta, el SHA de
+- **Versión publicada**: `0.15.1` ([GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1),
+  commit `1ab69d2b5d71891d7c8e323b0a52f628bd94a77e`). Comprueba la etiqueta, el SHA de
   commit y `SHA256SUMS` en GitHub Releases antes de instalar.
 - **Novedades de `0.15.1`**: Detección deduplicada de `malformed_config` en archivos de configuración y hooks auditados por `doctor`, redacción JSON de credenciales en URL/encabezados con permisos `0600`/`0700` preservados para `plugin_file` y `claude_plugin_registry` bajo `--redact-secrets`, y descripción de activación optimizada en `SKILL.md` (100% precisión y exhaustividad en 20 consultas).
 - **Añadido en `0.15.0`**: Huellas de secretos con `HMAC-SHA256[:8]` efímero por ejecución (evita ataques de adivinación offline sobre secretos de baja entropía), validación estricta `SUBKIND_OWNER_PROFILE` al importar para impedir escritura cruzada entre IDEs, detección/redacción/`0600`/rechazo Git en manifiestos y registros de plugins, y auditoría `doctor` de permisos peligrosos y hooks.
