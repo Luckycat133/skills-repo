@@ -225,15 +225,45 @@ class V0150SecurityAndHmacTests(WorkspaceTestCase):
         self.assertIn(("dangerous_permission_bypass", "error"), codex_codes)
         self.assertIn(("active_lifecycle_hooks", "warning"), codex_codes)
 
-        # Antigravity autoExecutionPolicy + plugin hooks.json
+        # Antigravity autoExecutionPolicy + CLI always-proceed + plugin hooks.json
         ag_cfg = self.home / ".gemini/config/config.json"
         write_text_or_json(ag_cfg, {"userSettings": {"autoExecutionPolicy": "allow_all"}})
+        ag_cli = self.home / ".gemini/antigravity-cli/settings.json"
+        write_text_or_json(ag_cli, {"toolPermission": "always-proceed"})
         hook_file = self.work / ".agents/plugins/demo/hooks.json"
-        write_text_or_json(hook_file, {"PreToolUse": []})
+        write_text_or_json(hook_file, {"PreToolUse": [{"command": "echo hi"}]})
         ag_res = self.run_cli("doctor", "--profiles", "antigravity", "--scope", "all", "--fail-on-issues", code=4)
         ag_codes = {(f["code"], f["severity"]) for f in ag_res["findings"]}
         self.assertIn(("dangerous_permission_bypass", "error"), ag_codes)
         self.assertIn(("active_lifecycle_hooks", "warning"), ag_codes)
+        bypass_paths = [f["path"] for f in ag_res["findings"] if f["code"] == "dangerous_permission_bypass"]
+        self.assertTrue(any("antigravity-cli/settings.json" in p for p in bypass_paths), bypass_paths)
+
+        # Malformed settings file stays inside doctor report as malformed_config (never crashes with parse_error)
+        claude_settings.write_text("{ malformed json", encoding="utf-8")
+        mal_res = self.run_cli("doctor", "--profiles", "claude-code", "--scope", "project", "--fail-on-issues", code=4)
+        self.assertTrue(any(f["code"] == "malformed_config" for f in mal_res["findings"]), mal_res["findings"])
+
+        # Directory-based hooks (.github/hooks/*.json for vscode/copilot-cli) & inline settings hooks (gemini-cli)
+        gh_hook = self.work / ".github/hooks/audit.json"
+        write_text_or_json(gh_hook, {"version": 1, "hooks": {"PreToolUse": [{"command": "echo check"}]}})
+        vs_res = self.run_cli("doctor", "--profiles", "vscode,copilot-cli", "--scope", "project")
+        vs_hooks = [f for f in vs_res["findings"] if f["code"] == "active_lifecycle_hooks"]
+        self.assertGreaterEqual(len(vs_hooks), 1, vs_res["findings"])
+        self.assertTrue(any(".github/hooks/audit.json" in f["path"] for f in vs_hooks), vs_hooks)
+
+        # Empty wrapper {"version": 1, "hooks": {}} should not false-positive
+        write_text_or_json(gh_hook, {"version": 1, "hooks": {}})
+        vs_clean = self.run_cli("doctor", "--profiles", "vscode", "--scope", "project")
+        self.assertFalse(any(f["code"] == "active_lifecycle_hooks" for f in vs_clean["findings"]), vs_clean["findings"])
+
+        gemini_settings = self.work / ".gemini/settings.json"
+        write_text_or_json(gemini_settings, {"hooks": {"BeforeTool": [{"command": "echo g"}]}})
+        gem_res = self.run_cli("doctor", "--profiles", "gemini-cli", "--scope", "project")
+        self.assertTrue(
+            any(f["code"] == "active_lifecycle_hooks" and ".gemini/settings.json" in f["path"] for f in gem_res["findings"]),
+            gem_res["findings"],
+        )
 
     def test_json_resource_url_query_credentials_detected_redacted_and_git_refused(self) -> None:
         query_canary = "canary_query_tok_882211"

@@ -3761,6 +3761,8 @@ def _doctor_scan_broken_symlinks(root: Path, workspace: Path, home: Path, findin
 
 
 _DANGEROUS_ANTIGRAVITY_VALUES = frozenset({
+    "always-proceed",
+    "always_proceed",
     "allow_all",
     "allow-all",
     "unrestricted",
@@ -3788,9 +3790,9 @@ def _load_json_dict_readonly(path: Path, auth_root: Path) -> dict[str, Any] | No
         return None
     try:
         raw = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+        data = load_jsonc(raw)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
         return None
-    data = load_jsonc(raw)
     return data if isinstance(data, dict) else None
 
 
@@ -3822,6 +3824,16 @@ def _is_truthy_flag(val: Any) -> bool:
     return val is True or (isinstance(val, str) and val.strip().lower() == "true")
 
 
+def _has_active_hooks(val: Any) -> bool:
+    if isinstance(val, dict):
+        if "hooks" in val:
+            return _has_active_hooks(val["hooks"])
+        return any(_has_active_hooks(v) for v in val.values())
+    if isinstance(val, list):
+        return any(_has_active_hooks(v) for v in val)
+    return _is_nonempty_value(val)
+
+
 def _doctor_check_dangerous_permissions_and_hooks(
     prof: str,
     pp: Any,
@@ -3839,6 +3851,18 @@ def _doctor_check_dangerous_permissions_and_hooks(
             "message": message,
             "hint": hint,
         })
+
+    seen_hook_files: set[Path] = set()
+
+    def _emit_hook(path: Path, message: str, hint: str) -> None:
+        try:
+            key = path.resolve()
+        except OSError:
+            key = path
+        if key in seen_hook_files:
+            return
+        seen_hook_files.add(key)
+        _emit("warning", "active_lifecycle_hooks", path, message, hint)
 
     if prof == "claude-code":
         claude_cfg_dir = pp.user_product_root or (home / ".claude")
@@ -3871,11 +3895,8 @@ def _doctor_check_dangerous_permissions_and_hooks(
                         f"Claude Code configuration defines external credential helper {helper_key}.",
                         f"Verify {helper_key} points to a trusted local executable before importing or running.",
                     )
-            hooks_val = data.get("hooks")
-            if isinstance(hooks_val, dict) and any(_is_nonempty_value(v) for v in hooks_val.values()):
-                _emit(
-                    "warning",
-                    "active_lifecycle_hooks",
+            if _has_active_hooks(data.get("hooks")):
+                _emit_hook(
                     cfg_path,
                     "Claude Code configuration defines active lifecycle hooks.",
                     "Review hook commands before activation; hooks are not executed automatically by doctor.",
@@ -3958,10 +3979,9 @@ def _doctor_check_dangerous_permissions_and_hooks(
             except OSError:
                 hook_files = []
             for hf in hook_files[:64]:
-                if _is_contained_non_symlink(hf, pauth):
-                    _emit(
-                        "warning",
-                        "active_lifecycle_hooks",
+                hdata = _load_json_dict_readonly(hf, pauth)
+                if hdata and _has_active_hooks(hdata):
+                    _emit_hook(
                         hf,
                         "Antigravity plugin declares hooks.json lifecycle hooks.",
                         "Audit plugin hooks before enabling --activate-hooks.",
@@ -3972,17 +3992,54 @@ def _doctor_check_dangerous_permissions_and_hooks(
         hook_paths.append((pp.proj_hooks, pp.contained_root(pp.proj_hooks, "project", ws, home)))
     if scope in ("user", "all") and getattr(pp, "user_hooks", None) is not None:
         hook_paths.append((pp.user_hooks, pp.contained_root(pp.user_hooks, "user", ws, home)))
-    for hp, hroot in hook_paths:
-        if hp.name == "hooks.json":
-            hdata = _load_json_dict_readonly(hp, hroot)
-            if hdata and any(_is_nonempty_value(v) for v in hdata.values()):
-                _emit(
-                    "warning",
-                    "active_lifecycle_hooks",
-                    hp,
-                    "Profile defines non-empty hooks.json lifecycle hooks.",
-                    "Review hooks.json entries before activating hooks.",
+    for lc, ls, lp in getattr(pp, "legacy", ()):
+        if lc == "hooks" and ((ls == "project" and scope in ("project", "all")) or (ls == "user" and scope in ("user", "all"))):
+            hook_paths.append((lp, pp.contained_root(lp, ls, ws, home)))
+
+    def _audit_hook_file(hf: Path, hroot: Path) -> None:
+        if not _is_contained_non_symlink(hf, hroot):
+            return
+        if getattr(pp, "hooks_in_settings", False) and hf.name.startswith("settings"):
+            hdata = _load_json_dict_readonly(hf, hroot)
+            if hdata and _has_active_hooks(hdata.get("hooks")):
+                _emit_hook(
+                    hf,
+                    f"Profile {prof} settings file defines inline lifecycle hooks.",
+                    "Review inline hooks before activation; doctor never executes hooks.",
                 )
+            return
+        if hf.suffix.lower() in (".json", ".jsonc", ".hook"):
+            hdata = _load_json_dict_readonly(hf, hroot)
+            if hdata and _has_active_hooks(hdata):
+                _emit_hook(
+                    hf,
+                    f"Profile {prof} defines non-empty lifecycle hooks in {hf.name}.",
+                    "Review hook definitions before activating hooks.",
+                )
+            return
+        if hf.suffix.lower() not in (".md", ".txt", ".rst"):
+            try:
+                if hf.stat().st_size > 0:
+                    _emit_hook(
+                        hf,
+                        f"Profile {prof} contains lifecycle hook file {hf.name}.",
+                        "Review hook files before trusting or activating hooks.",
+                    )
+            except OSError:
+                pass
+
+    for hp, hroot in hook_paths:
+        try:
+            if hp.is_symlink():
+                continue
+            if hp.is_file():
+                _audit_hook_file(hp, hroot)
+            elif hp.is_dir() and hp.resolve().is_relative_to(hroot.resolve()):
+                for hf in sorted(hp.rglob("*"))[:64]:
+                    if hf.is_file():
+                        _audit_hook_file(hf, hroot)
+        except OSError:
+            continue
 
 def _doctor_check_malformed_config(path: Path, workspace: Path, home: Path, findings: list[dict[str, Any]]) -> None:
     if not path.is_file():
