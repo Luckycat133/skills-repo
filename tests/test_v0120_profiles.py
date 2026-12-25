@@ -13,7 +13,7 @@ class V0120ProfileTests(WorkspaceTestCase):
         res = run_raw("inspect", "--list-profiles", env=self.env)
         self.assertEqual(res.returncode, 0, res.stderr)
         data = json.loads(res.stdout)
-        self.assertEqual(data["version"], "0.15.0")
+        self.assertEqual(data["version"], "0.15.1")
         canonical = data["canonical_profiles"]
         self.assertEqual(len(canonical), 55)
         self.assertGreaterEqual(len(canonical), 45)

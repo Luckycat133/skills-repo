@@ -15,7 +15,7 @@ description: >-
   Skills, or writing fresh `AGENTS.md`/rules from scratch).
 license: MIT
 metadata:
-  version: "0.15.0"
+  version: "0.15.1"
 ---
 
 # Migrate AI Coding Context Safely
