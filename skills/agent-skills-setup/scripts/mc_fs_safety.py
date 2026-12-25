@@ -1,6 +1,7 @@
 from __future__ import annotations
 from collections import OrderedDict
 import contextlib
+import errno
 import hashlib
 import hmac
 import os
@@ -165,7 +166,10 @@ def _windows_user_sid() -> str:
 
 def _require_private_windows_path(path: Path) -> None:
     """Accept only an owner, SYSTEM and administrators DACL. Never rewrite shared ACLs."""
-    import ctypes
+    try:
+        import ctypes
+    except ImportError as error:
+        raise SafetyRefusalError("unsafe_windows_acl", f"Cannot verify private access to {path.name}") from error
 
     descriptor = ctypes.c_void_p()
     sddl = ctypes.c_wchar_p()
@@ -189,7 +193,7 @@ def _require_private_windows_path(path: Path) -> None:
                     break
             else:
                 return
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+    except (ImportError, OSError, ValueError, subprocess.SubprocessError) as error:
         raise SafetyRefusalError("unsafe_windows_acl", f"Cannot verify private access to {path.name}") from error
     finally:
         if sddl:
@@ -307,7 +311,14 @@ def atomic_write_bytes(
             raise SafetyRefusalError("symlink_escape", f"Refusing to replace symlink destination: {dst}")
         if no_replace:
             # Publish the complete private backup without replacing a concurrent winner.
-            os.link(tmp, dst)
+            try:
+                os.link(tmp, dst)
+            except OSError as exc:
+                if dst.is_symlink():
+                    raise SafetyRefusalError("symlink_escape", f"Refusing to replace symlink destination: {dst}") from exc
+                if exc.errno in (errno.EEXIST, errno.ELOOP):
+                    raise FileExistsError(f"Destination already exists: {dst}") from exc
+                raise
         else:
             os.replace(tmp, dst)
     finally:
@@ -383,9 +394,15 @@ def _git_state_fingerprint(root: Path) -> tuple[tuple[str, int, int], ...]:
             entries.append((str(cand), st.st_mtime_ns, st.st_size))
 
     gitignore_files: list[Path] = []
-    stack: list[Path] = [root]
+    stack: list[tuple[Path, int]] = [(root, 0)]
+    max_depth = 6
+    max_dirs = 512
+    visited_dirs = 0
     while stack:
-        cur = stack.pop()
+        cur, depth = stack.pop()
+        visited_dirs += 1
+        if visited_dirs > max_dirs:
+            break
         try:
             with os.scandir(cur) as it:
                 for entry in it:
@@ -399,8 +416,8 @@ def _git_state_fingerprint(root: Path) -> tuple[tuple[str, int, int], ...]:
                         continue
                     if is_symlink:
                         continue
-                    if is_dir:
-                        stack.append(Path(entry.path))
+                    if is_dir and depth < max_depth:
+                        stack.append((Path(entry.path), depth + 1))
                     elif name == ".gitignore":
                         p = Path(entry.path)
                         if p != root / ".gitignore":
@@ -475,17 +492,31 @@ def _find_git_worktree_root(probe: Path) -> Path | None:
 
 
 def _resolve_git_target(target: Path) -> tuple[Path, Path | None, str | None]:
+    abs_target = _lexical_abs(target)
     resolved_target = target.resolve(strict=False)
-    probe = resolved_target.parent
-    while not probe.exists() and probe.parent != probe:
-        probe = probe.parent
-    root = _find_git_worktree_root(probe)
-    if root is None:
+    probe_candidates: list[Path] = []
+    for base in (abs_target.parent, resolved_target.parent):
+        cur = base
+        while not cur.exists() and cur.parent != cur:
+            cur = cur.parent
+        if cur not in probe_candidates:
+            probe_candidates.append(cur)
+    root: Path | None = None
+    used_probe: Path | None = None
+    for probe in probe_candidates:
+        root = _find_git_worktree_root(probe)
+        if root is not None:
+            used_probe = probe
+            break
+    if root is None or used_probe is None:
         return resolved_target, None, None
-    try:
-        rel = resolved_target.relative_to(root).as_posix()
-    except ValueError:
-        rel = resolved_target.relative_to(probe).as_posix()
+    for cand_target in (resolved_target, abs_target):
+        try:
+            rel = cand_target.relative_to(root).as_posix()
+            return resolved_target, root, rel
+        except ValueError:
+            continue
+    rel = resolved_target.relative_to(used_probe).as_posix()
     return resolved_target, root, rel
 
 
@@ -604,8 +635,14 @@ class BackupManager:
         else:
             rel = Path("external") / f"{sha256_prefix(str(resolved))}-{resolved.name}"
         bpath = self.root / rel
-        validate_fn = _HOST_GLOBALS.get("validate_contained", validate_contained) if _HOST_GLOBALS is not None else validate_contained
+        validate_fn = validate_contained
+        if _HOST_GLOBALS is not None:
+            bound_validate = _HOST_GLOBALS.get("validate_contained")
+            if callable(bound_validate):
+                validate_fn = bound_validate
         validate_fn(bpath, self.root, "backup_file")
+        if not self.dry_run:
+            ensure_dir(self.root, private=True, dry_run=False)
         for part in (*bpath.parents, bpath):
             if part.is_relative_to(self.root) and part.is_symlink():
                 raise SafetyRefusalError("unsafe_backup_path", "Backup paths cannot contain symlinks")
@@ -619,8 +656,11 @@ class BackupManager:
         if bpath.exists():
             raise SafetyRefusalError("backup_already_exists", conflict, {"path": str(bpath)})
         if not self.dry_run:
-            ensure_dir(self.root, private=True, dry_run=False)
-            write_fn = _HOST_GLOBALS.get("atomic_write_bytes", atomic_write_bytes) if _HOST_GLOBALS is not None else atomic_write_bytes
+            write_fn = (
+                _HOST_GLOBALS.get("atomic_write_bytes", atomic_write_bytes)
+                if _HOST_GLOBALS is not None and "atomic_write_bytes" in _HOST_GLOBALS
+                else atomic_write_bytes
+            )
             try:
                 write_fn(bpath, target.read_bytes(), mode=0o600, private_parent=True, dry_run=False, no_replace=True)
             except FileExistsError as exc:

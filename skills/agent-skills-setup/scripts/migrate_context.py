@@ -71,12 +71,16 @@ if _SCRIPT_DIR not in sys.path:
 from mc_fs_safety import (  # noqa: E402, F401
 
     AUTOLOAD_PARTS,
+    BackupManager,
     SafetyRefusalError,
     _GIT_WORKTREE_ROOT_CACHE,
+    _ensure_private_if_needed,
     _find_git_worktree_root,
     _lexical_abs,
     _resolve_cli_endpoint,
     _windows_user_sid,
+    apply_private_mode,
+    ensure_dir,
     git_path_status,
     is_inside_autoload_dir,
     sha256_bytes,
@@ -84,89 +88,6 @@ from mc_fs_safety import (  # noqa: E402, F401
     slugify,
 
 )  # noqa: E402, F401
-
-
-def apply_private_mode(path: Path, mode: int) -> None:
-    if os.name == "nt":
-        _require_private_windows_path(path)
-    else:
-        os.chmod(path, mode)
-
-
-def _ensure_private_if_needed(path: Path, *, has_secrets: bool, executable: bool = False, dry_run: bool = False) -> None:
-    if not dry_run and has_secrets and path.exists():
-        apply_private_mode(path, 0o700 if executable else 0o600)
-
-
-def ensure_dir(path: Path, private: bool = False, dry_run: bool = False) -> None:
-    if dry_run:
-        return
-    if not private:
-        path.mkdir(parents=True, exist_ok=True)
-        return
-    missing: list[Path] = []
-    cur = path
-    while not cur.exists():
-        missing.append(cur)
-        if cur.parent == cur:
-            break
-        cur = cur.parent
-    for d in reversed(missing):
-        d.mkdir(mode=0o700, exist_ok=True)
-        apply_private_mode(d, 0o700)
-    if path.is_dir():
-        apply_private_mode(path, 0o700)
-
-
-class BackupManager:
-    def __init__(self, backup_dir: Path | None, home: Path, workspace: Path, dry_run: bool, product_roots: tuple[Path, ...] = ()) -> None:
-        self.home = home.resolve(strict=False)
-        self.workspace = workspace.resolve(strict=False)
-        self.dry_run = dry_run
-        self.backed_up: dict[Path, Path] = {}
-        if backup_dir is None:
-            self.root: Path | None = None
-            return
-        self.root = backup_dir.expanduser().resolve(strict=False)
-        if is_inside_autoload_dir(self.root, workspace, home, product_roots):
-            raise SafetyRefusalError("unsafe_backup_dir", f"Backup dir sits inside an auto-loaded context path: {self.root}")
-        if git_path_status(self.root) == "tracked":
-            raise SafetyRefusalError("unsafe_backup_dir", f"Backup dir must not be Git-tracked: {self.root}")
-
-    def backup_if_exists(self, target: Path) -> str | None:
-        if self.root is None or not target.exists() or target.is_dir():
-            return None
-        resolved = target.resolve(strict=False)
-        if resolved in self.backed_up:
-            return str(self.backed_up[resolved])
-        if resolved.is_relative_to(self.workspace):
-            rel = Path("workspace") / resolved.relative_to(self.workspace)
-        elif resolved.is_relative_to(self.home):
-            rel = Path("home") / resolved.relative_to(self.home)
-        else:
-            rel = Path("external") / f"{sha256_prefix(str(resolved))}-{resolved.name}"
-        bpath = self.root / rel
-        validate_contained(bpath, self.root, "backup_file")
-        for part in (*bpath.parents, bpath):
-            if part.is_relative_to(self.root) and part.is_symlink():
-                raise SafetyRefusalError("unsafe_backup_path", "Backup paths cannot contain symlinks")
-        if bpath.resolve(strict=False) == resolved:
-            raise SafetyRefusalError(
-                "backup_target_collision",
-                "Rollback backup would point to the destination itself. Choose a different --backup-dir.",
-                {"path": str(bpath)},
-            )
-        conflict = "An earlier rollback backup already exists. Choose a new --backup-dir."
-        if bpath.exists():
-            raise SafetyRefusalError("backup_already_exists", conflict, {"path": str(bpath)})
-        if not self.dry_run:
-            ensure_dir(self.root, private=True, dry_run=False)
-            try:
-                atomic_write_bytes(bpath, target.read_bytes(), mode=0o600, private_parent=True, dry_run=False, no_replace=True)
-            except FileExistsError as exc:
-                raise SafetyRefusalError("backup_already_exists", conflict, {"path": str(bpath)}) from exc
-        self.backed_up[resolved] = bpath
-        return str(bpath)
 from mc_parsers import (  # noqa: E402, F401
 
     ARG_SECRET_FLAG_RE,
