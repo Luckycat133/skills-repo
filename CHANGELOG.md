@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.15.1] — 2026-12-25
+
+- **`doctor` malformed-config coverage across settings and hooks (`skill-creator` Iteration 3/4)**: `_doctor_check_dangerous_permissions_and_hooks` now emits deduplicated `malformed_config` errors (guarded by `_is_contained_non_symlink`) when parsing broken JSON/JSONC/TOML in Claude Code (`settings.json`, `settings.local.json`), Codex (`config.toml`), Antigravity (`config.json`, `antigravity-cli/settings.json`, plugin `hooks.json`), inline settings hooks (`.gemini/settings.json`), and directory-based hooks (`.github/hooks/*.json`), instead of silently ignoring syntax errors.
+- **`plugin_file` JSON secret redaction and `0600` private permissions**: Routed `.json`/`.jsonc` `plugin_file` restores through JSON-aware `_prepare_json_or_resource_bytes` so URL-query API keys and JSON auth headers are redacted under `--redact-secrets`, and propagated `private_mode` through `_write_or_compare_target_bytes` -> `write_managed_file` so secret-origin `plugin_file` and `claude_plugin_registry` files retain `0600`/`0700` POSIX permissions even after redaction while keeping `git_tracked_secret_refusal` keyed on remaining raw secrets.
+- **Trigger description optimization (`SKILL.md` <= 1,024 chars)**: Updated frontmatter `description` to cover `doctor` dangerous-permission/credential-helper/lifecycle-hook audits, `--redact-secrets`, target-scoped restore, and the fresh `AGENTS.md`/rules negative boundary (20/20 = 100% precision and 100% recall on blind trigger routing; 233 tests green).
+
 ## [0.15.0] — 2026-12-22
 
 - **Per-run ephemeral keyed HMAC-SHA256 secret fingerprints (community security feedback)**: Replaced unkeyed truncated `sha256[:8]` secret fingerprints with process-ephemeral CSPRNG-keyed `HMAC-SHA256[:8]` across `inspect`, `diff` (`"fingerprint_mode": "ephemeral_hmac_sha256"`), `migrate`, and `export-device` so identical secrets still correlate within a run while low-entropy values cannot be offline-guessed from logged stdout or LLM transcripts.

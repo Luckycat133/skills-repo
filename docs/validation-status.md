@@ -171,3 +171,9 @@ Executed in isolated temporary workspaces with synthetic rules/skills/commands a
   - `skills-repo-v0.15.0-bundle.zip`: `sha256:369281d35f64ce138f9089b5197483fe51f16fcb8f2774be588d8b3826a7a0e3`
   - `SHA256SUMS`: `sha256:6b0201d52f4d48c56f0726f1aa7891f622848fc62de7b0ed839c1672696b9420`
 - **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
+- **Multi-Platform Status**: ClawHub `0.15.0` completed moderation with verdict **`CLEAN`** (`Latest`, `3,975` downloads).
+
+### `0.15.1` Candidate — `doctor` Malformed-Config Audit, `plugin_file` JSON Redaction/`0600` & Trigger Optimization (`2026-12-25`, PR `#73` merged to `main` `731cc87`)
+- **Cross-OS GitHub Actions CI + CodeQL (`PR #73`)**: **8/8 GREEN** (`233` deterministic offline tests across Ubuntu, macOS-26, Windows, Python 3.11–3.13 + CodeQL; zero `__pycache__`).
+- **`skill-creator` Iteration 3 -> Iteration 4**: Fixed 3 defects surfaced by end-to-end evals — deduplicated `malformed_config` detection on audited settings/hooks (Eval-6 `106.4s -> 93.3s`), JSON-aware URL/header secret redaction + `0600`/`0700` private permissions on `plugin_file`/`claude_plugin_registry` (Eval-7 `329.5s -> 268.9s`), and `SKILL.md` frontmatter trigger description (`<= 1,024` chars, 20-query blind trigger routing `100%` precision / `100%` recall / `F1 = 1.000`).
+- **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
