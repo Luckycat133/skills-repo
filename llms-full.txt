@@ -4,7 +4,7 @@
 
 - **Repository**: https://github.com/Luckycat133/skills-repo
 - **Author**: Luckycat133
-- **Source version**: 0.15.0 (published tag [`v0.14.3`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.3), immutable commit `4f879cd372767b84b8773a69d9298ac4b0fbcd83`; native client runtime matrix `not-run`)
+- **Source version**: 0.15.0 (published tag [`v0.15.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.0), immutable commit `bd25e1df2208cdd840f0ec6604884a512708eb51`; native client runtime matrix `not-run`)
 - **License**: MIT
 - **Runtime Requirement**: Python 3.11+ standard library only (zero external packages; PEP 723 metadata)
 
@@ -47,13 +47,13 @@ All operations run via `python3 "<SKILL_DIR>/scripts/migrate_context.py" <subcom
 
 ## 3. Installation & Usage
 
-Install the latest reviewed stable release (https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.3) after verifying its immutable commit SHA against the official GitHub Releases record (on Windows, download `agent-skills-setup-0.14.3.zip` + `SHA256SUMS` from GitHub Releases and verify with `Get-FileHash -Algorithm SHA256`):
+Install the latest reviewed stable release (https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.0) after verifying its immutable commit SHA against the official GitHub Releases record (on Windows, download `agent-skills-setup-0.15.0.zip` + `SHA256SUMS` from GitHub Releases and verify with `Get-FileHash -Algorithm SHA256`):
 
 ```bash
-git clone --depth 1 --branch v0.14.3 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.14.3 &&
-  test "$(git -C /tmp/skills-repo-v0.14.3 rev-parse HEAD)" = "4f879cd372767b84b8773a69d9298ac4b0fbcd83" &&
-  cp -R /tmp/skills-repo-v0.14.3/skills/agent-skills-setup /path/to/your-skills-dir/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.14.3
+git clone --depth 1 --branch v0.15.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.15.0 &&
+  test "$(git -C /tmp/skills-repo-v0.15.0 rev-parse HEAD)" = "bd25e1df2208cdd840f0ec6604884a512708eb51" &&
+  cp -R /tmp/skills-repo-v0.15.0/skills/agent-skills-setup /path/to/your-skills-dir/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.15.0
 ```
 
 ### Natural Language Prompts
