@@ -374,6 +374,91 @@ class V0150SecurityAndHmacTests(WorkspaceTestCase):
         self.assertNotIn("123456", d_chg.stdout + d_chg.stderr)
         self.assertNotIn("654321", d_chg.stdout + d_chg.stderr)
 
+    def test_doctor_reports_deduplicated_malformed_config_across_settings_and_hooks(self) -> None:
+        bad_targets = [
+            (self.work / ".claude/settings.local.json", "{ broken json", "claude-code", "project"),
+            (self.home / ".gemini/antigravity-cli/settings.json", "{ bad cli json", "antigravity", "user"),
+            (self.work / ".gemini/settings.json", "{ bad gemini json", "gemini-cli", "project"),
+            (self.work / ".github/hooks/bad.json", "{ bad hook json", "vscode", "project"),
+            (self.work / ".codex/config.toml", "approval_policy = [unclosed\n", "codex", "project"),
+        ]
+        for path, content, profile, scope in bad_targets:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+
+        res = self.run_cli(
+            "doctor", "--profiles", "claude-code,antigravity,gemini-cli,vscode,codex",
+            "--scope", "all", "--fail-on-issues", code=4,
+        )
+        mal_findings = [f for f in res["findings"] if f["code"] == "malformed_config"]
+        paths = [f["path"] for f in mal_findings]
+        self.assertEqual(len(paths), len(set(paths)), mal_findings)
+        for expected_sub in (
+            "settings.local.json",
+            "antigravity-cli/settings.json",
+            ".gemini/settings.json",
+            ".github/hooks/bad.json",
+            "config.toml",
+        ):
+            self.assertTrue(any(expected_sub in p for p in paths), (expected_sub, paths))
+
+    def test_plugin_file_json_redaction_mode_and_git_refusal(self) -> None:
+        query_canary = "canary_plugin_query_tok_5511"
+        bearer_canary = "canary_plugin_bearer_tok_9922"
+        payload = json.dumps({
+            "name": "demo-ag-plugin",
+            "endpoint": f"https://api.example.com/v1/feed?api_key={query_canary}",
+            "headers": {"Authorization": f"Bearer {bearer_canary}"},
+        }).encode("utf-8")
+        bundle = self._make_bundle(
+            tag="ag-plugin-json-sec",
+            profile="antigravity",
+            scope="project",
+            category="plugins",
+            subkind="plugin_file",
+            entry_id="demo-ag-plugin/plugin.json",
+            payload=payload,
+        )
+
+        res = self.run_cli("import-device", "--input", str(bundle), "--target", "same", "--scope", "project")
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["actions"][0]["has_secrets"])
+        dst = self.work / ".agents/plugins/demo-ag-plugin/plugin.json"
+        self.assertTrue(dst.is_file())
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(dst.stat().st_mode), 0o600)
+
+        work_red = self.root / "work-plugin-red"
+        work_red.mkdir()
+        res_red = self.run_cli(
+            "import-device", "--input", str(bundle), "--target", "same", "--scope", "project",
+            "--redact-secrets", workspace=work_red,
+        )
+        self.assertTrue(res_red["ok"])
+        red_dst = work_red / ".agents/plugins/demo-ag-plugin/plugin.json"
+        red_txt = red_dst.read_text(encoding="utf-8")
+        self.assertNotIn(query_canary, red_txt)
+        self.assertNotIn(bearer_canary, red_txt)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(red_dst.stat().st_mode), 0o600)
+
+        work_git = self.root / "work-plugin-git"
+        work_git.mkdir()
+        dst_git = work_git / ".agents/plugins/demo-ag-plugin/plugin.json"
+        write_text_or_json(dst_git, {"name": "demo-ag-plugin"})
+        subprocess.run(["git", "init", "-q"], cwd=work_git, check=True)
+        subprocess.run(["git", "config", "user.email", "test@example.test"], cwd=work_git, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=work_git, check=True)
+        subprocess.run(["git", "add", ".agents/plugins/demo-ag-plugin/plugin.json"], cwd=work_git, check=True)
+        dst_git.unlink()
+        res_git = self.run_cli(
+            "import-device", "--input", str(bundle), "--target", "same", "--scope", "project",
+            workspace=work_git, code=2,
+        )
+        self.assertFalse(res_git["ok"])
+        self.assertEqual(res_git["error"], "git_tracked_secret_refusal")
+        self.assertFalse(dst_git.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

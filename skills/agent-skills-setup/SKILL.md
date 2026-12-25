@@ -2,16 +2,17 @@
 name: agent-skills-setup
 description: >-
   Audits, diffs, migrates, exports, restores, or syncs AI coding IDE/CLI context —
-  rules/instructions, Agent Skills, MCP servers, prompts, commands, workflows, custom
-  agents, hooks, plugins, portable settings, scripts, user-authored memory, and .env
-  secrets — across 90+ AI coding tools or machines via full-file copy and out-of-band
-  `0700`/`0600` secret handling without exposing secret values to LLM context. Always
-  use when moving or backing up IDE setups, checking cross-IDE config drift (`diff`),
-  auditing workspaces for Git-tracked `.env` secrets, broken symlinks, malformed
-  MCP/JSON/TOML configs, or invalid `SKILL.md` folders (`doctor`), or adapting/syncing
-  existing per-IDE rules, Skills, prompts, agents, hooks, and MCP configs (not for
-  building a new MCP server, rewriting Git history, or authoring a new Skill from
-  scratch).
+  rules, Agent Skills, MCP servers, prompts, commands, workflows, agents, hooks,
+  plugins, portable settings, user-authored memory, and `.env` secrets — across 90+ tools or machines
+  via full-file copy, `--redact-secrets` placeholder redaction, and out-of-band
+  `0700`/`0600` secret handling without exposing values to LLM context. Always use when
+  moving/backing up IDE setups, restoring scoped transfer bundles, checking cross-IDE
+  config drift (`diff`), auditing workspaces for Git-tracked `.env`/MCP/manifest
+  secrets, dangerous permission bypasses (`bypassPermissions`, `danger-full-access`),
+  credential helpers (`apiKeyHelper`), unreviewed IDE lifecycle hooks, broken symlinks,
+  malformed JSON/TOML, or invalid `SKILL.md` (`doctor`), or adapting/syncing existing
+  IDE configs (not for building new MCP servers, rewriting Git history, authoring new
+  Skills, or writing fresh `AGENTS.md`/rules from scratch).
 license: MIT
 metadata:
   version: "0.15.0"
@@ -56,8 +57,8 @@ When troubleshooting or auditing a workspace, run `doctor` first (it safely repo
 | --- | --- |
 | **List built-in profiles** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" list-profiles` (also `inspect --list-profiles`) |
 | **Inspect inventory** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" inspect --workspace . --profiles all --summary` |
-| **Doctor diagnostics (read-only)** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" doctor --workspace . --scope all --summary` |
-| **Diff profiles (read-only)** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" diff --source <src> --target <dst> --workspace . --scope all` |
+| **Doctor diagnostics (read-only)** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" doctor --workspace . --scope all --summary` (`--fail-on-issues`) |
+| **Diff profiles (read-only)** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" diff --source <src> --target <dst> --workspace . --scope all` (`--fail-on-drift`) |
 | **Migrate declarative profiles** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" migrate --source <src> --target <dst> --workspace . --scope all` |
 | **Export computer** (`--output` optional) | `python3 "<SKILL_DIR>/scripts/migrate_context.py" export-device --profiles all --scope all --workspace . --output ~/context-transfer` |
 | **Restore computer** (`--profiles`/`--categories` scope restore) | `python3 "<SKILL_DIR>/scripts/migrate_context.py" import-device --input ~/context-transfer --target same --profiles <list> --workspace .` |
