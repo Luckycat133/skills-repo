@@ -161,3 +161,13 @@ Executed in isolated temporary workspaces with synthetic rules/skills/commands a
   - `agent-skills-setup-0.14.3.zip`: `sha256:31b5a72f6080a6d092b128face5b0f0bb10bd6378575afd57981e3c393abed54`
   - `skills-repo-v0.14.3-bundle.zip`: `sha256:edc41784b09d1294e88b96024286a316471dc69957d78594b4f5f245aba58983`
   - `SHA256SUMS`: `sha256:ba4e2bfd6f44d86ea0b349dde294e5e395627b1a00c6141fecbe7661a46b2a09`
+
+### `0.15.0` Release — Ephemeral HMAC Fingerprints, Profile-Isolated Imports & Doctor Privilege/Hook Audit (`2026-12-25`, PR `#70`, tag `v0.15.0`)
+- **Immutable Release Commit**: `bd25e1df2208cdd840f0ec6604884a512708eb51` ([Release `v0.15.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.0))
+- **Cross-OS GitHub Actions CI + CodeQL (`PR #70`)**: **ALL GREEN** (`231` deterministic offline tests across Ubuntu, macOS-26, Windows, Python 3.11–3.13 + CodeQL).
+- **Security & Audit Enhancements**: Per-run CSPRNG-keyed `HMAC-SHA256[:8]` secret fingerprints (`fingerprint_mode: "ephemeral_hmac_sha256"`), strict `SUBKIND_OWNER_PROFILE` enforcement on import (`subkind_profile_mismatch`), secret detection / URL query credential redaction / `0600` / Git-tracked refusal on Antigravity `manifests` and plugin registries, and read-only `doctor` auditing for dangerous permission bypasses, external credential helpers, and active lifecycle hooks across single-file, directory, and inline settings sources.
+- **Verified Deterministic Release Assets**:
+  - `agent-skills-setup-0.15.0.zip`: `sha256:777f05d88b96f52004403f0d08a50017bd9a5b97d3ea8742058ee9202cdccc82`
+  - `skills-repo-v0.15.0-bundle.zip`: `sha256:369281d35f64ce138f9089b5197483fe51f16fcb8f2774be588d8b3826a7a0e3`
+  - `SHA256SUMS`: `sha256:6b0201d52f4d48c56f0726f1aa7891f622848fc62de7b0ed839c1672696b9420`
+- **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).

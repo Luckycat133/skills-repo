@@ -57,18 +57,18 @@ directory (for example `.claude/skills/agent-skills-setup`,
 directories `dev/`, `evals/`, `docs/`, and `tests/` stay repository-only.
 
 The example below installs the latest published stable release
-(https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.3). Always
+(https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.0). Always
 verify the full commit SHA against the official GitHub Releases record before copying the Skill:
 
 ```bash
-git clone --depth 1 --branch v0.14.3 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.14.3 &&
-  test "$(git -C /tmp/skills-repo-v0.14.3 rev-parse HEAD)" = "4f879cd372767b84b8773a69d9298ac4b0fbcd83" &&
-  cp -R /tmp/skills-repo-v0.14.3/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.14.3
+git clone --depth 1 --branch v0.15.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.15.0 &&
+  test "$(git -C /tmp/skills-repo-v0.15.0 rev-parse HEAD)" = "bd25e1df2208cdd840f0ec6604884a512708eb51" &&
+  cp -R /tmp/skills-repo-v0.15.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.15.0
 ```
 
-**Windows / Release-ZIP alternative**: Download `agent-skills-setup-0.14.3.zip` and
-`SHA256SUMS` from [GitHub Release `v0.14.3`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.3),
+**Windows / Release-ZIP alternative**: Download `agent-skills-setup-0.15.0.zip` and
+`SHA256SUMS` from [GitHub Release `v0.15.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.0),
 verify the digest with `Get-FileHash -Algorithm SHA256` (PowerShell) or `sha256sum -c`,
 and extract `agent-skills-setup/` into your client's Skills directory.
 
@@ -121,8 +121,8 @@ exit codes `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Source version**: `0.15.0` (published tag remains [GitHub Release `v0.14.3`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.3),
-  commit `4f879cd372767b84b8773a69d9298ac4b0fbcd83`). Verify the tag, commit SHA, and
+- **Published version**: `0.15.0` ([GitHub Release `v0.15.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.0),
+  commit `bd25e1df2208cdd840f0ec6604884a512708eb51`). Verify the tag, commit SHA, and
   `SHA256SUMS` on GitHub Releases before installing.
 - **What `0.15.0` adds**: Process-ephemeral keyed `HMAC-SHA256[:8]` secret fingerprints (resisting offline guessing against low-entropy secrets in stdout/transcripts), strict `SUBKIND_OWNER_PROFILE` enforcement blocking cross-IDE subkind smuggling on import, full secret detection, `--redact-secrets`, `0600` mode, and Git-tracked refusal on Antigravity manifests and plugin registries, plus read-only `doctor` privilege-escalation and lifecycle-hook auditing.
 - **What `0.14.3` added**: Full zero-leak MCP & `.env` drift fingerprinting in `diff` (hashes `command`, `args`, `url`, `cwd`, per-key `env`/`headers` digests, `disabled`, timeouts, `tool_allow`/`tool_deny`, and `.env` content digests so endpoint, command, or tool-restriction changes are never missed).
