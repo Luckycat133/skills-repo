@@ -184,6 +184,12 @@ Executed in isolated temporary workspaces with synthetic rules/skills/commands a
 - **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
 - **Multi-Platform Status**: ClawHub `0.15.1` completed moderation with verdict **`CLEAN`** (`Latest`, `4,016` downloads).
 
-### `0.16.0` Candidate — Pretty/Markdown/SARIF 2.1.0 Output, Supply-Chain & Hidden-Unicode Doctor Audits & Composite GitHub Action (`2026-12-26`)
+### `0.16.0` Release — Pretty/Markdown/SARIF 2.1.0 Output, Supply-Chain & Hidden-Unicode Doctor Audits & Composite GitHub Action (`2026-12-26`, PR `#76`, tag `v0.16.0`)
+- **Immutable Release Commit**: `fba103fdfa7a41474f60d560318b373fa3839349` ([Release `v0.16.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.16.0))
+- **Cross-OS GitHub Actions CI + CodeQL (`PR #76`)**: **8/8 GREEN** (`238` deterministic offline tests across Ubuntu, macOS-26, Windows, Python 3.11–3.13 + CodeQL).
+- **Verified Deterministic Release Assets**:
+  - `agent-skills-setup-0.16.0.zip`: `sha256:cf8ab390e78ae30387a79e4de1c6624a4bf22cfd9fe40d85f4185ac2f25778a3`
+  - `skills-repo-v0.16.0-bundle.zip`: `sha256:4fc18443a501aeaea80d4a083da1608439c7eec8845a08cf7a07dce0148bcb5b`
+  - `SHA256SUMS`: `sha256:1b6bbb3e13843b1b54aaa9794088e8f91e0aa5f2fd45d7e0d731430d52419a19`
 - **Local Verification (`./validate-all.sh`)**: **238/238 tests OK** (zero `__pycache__`), covering `--format pretty|markdown|sarif`, `hidden_unicode_text`, `unpinned_package_exec`, and `action.yml` CodeQL-safe input binding.
 - **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
