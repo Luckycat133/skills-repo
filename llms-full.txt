@@ -4,7 +4,7 @@
 
 - **Repository**: https://github.com/Luckycat133/skills-repo
 - **Author**: Luckycat133
-- **Source version**: 0.15.1 (published tag [`v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1), immutable commit `1ab69d2b5d71891d7c8e323b0a52f628bd94a77e`; native client runtime matrix `not-run`)
+- **Source version**: 0.16.0 (published tag [`v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1), immutable commit `1ab69d2b5d71891d7c8e323b0a52f628bd94a77e`; native client runtime matrix `not-run`)
 - **License**: MIT
 - **Runtime Requirement**: Python 3.11+ standard library only (zero external packages; PEP 723 metadata)
 

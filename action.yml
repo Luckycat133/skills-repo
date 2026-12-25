@@ -1,0 +1,118 @@
+---
+name: action
+description: Reusable composite GitHub Action for Agent Skills Setup v0.16.0
+inputs:
+  command:
+    description: Subcommand to run (doctor or diff)
+    required: false
+    default: doctor
+  workspace:
+    description: Workspace directory to audit or diff
+    required: false
+    default: "."
+  profiles:
+    description: Comma-separated profile names or all
+    required: false
+    default: all
+  scope:
+    description: Scope to audit or diff (project, user, or all)
+    required: false
+    default: project
+  source:
+    description: Source profile for diff
+    required: false
+    default: ""
+  target:
+    description: Target profile(s) for diff
+    required: false
+    default: ""
+  format:
+    description: Output format (json, pretty, markdown, or sarif)
+    required: false
+    default: pretty
+  output-file:
+    description: Optional path to write report output
+    required: false
+    default: ""
+  fail-on-issues:
+    description: Exit non-zero on doctor error findings (true or false)
+    required: false
+    default: "true"
+  fail-on-drift:
+    description: Exit non-zero on diff drift (true or false)
+    required: false
+    default: "false"
+  python-version:
+    description: Python version for setup-python
+    required: false
+    default: "3.12"
+outputs:
+  exit-code:
+    description: Exit code returned by migrate_context.py
+    value: ${{ steps.run_check.outputs.exit_code }}
+  output-file:
+    description: Path to written report file if output-file was set
+    value: ${{ steps.run_check.outputs.output_file }}
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Run migrate_context.py
+      id: run_check
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        CMD_NAME: ${{ inputs.command }}
+        WORKSPACE_DIR: ${{ inputs.workspace }}
+        PROFILES: ${{ inputs.profiles }}
+        SCOPE: ${{ inputs.scope }}
+        SOURCE_PROFILE: ${{ inputs.source }}
+        TARGET_PROFILE: ${{ inputs.target }}
+        OUTPUT_FORMAT: ${{ inputs.format }}
+        OUTPUT_FILE: ${{ inputs.output-file }}
+        FAIL_ON_ISSUES: ${{ inputs.fail-on-issues }}
+        FAIL_ON_DRIFT: ${{ inputs.fail-on-drift }}
+        PYTHONUTF8: "1"
+        PYTHONDONTWRITEBYTECODE: "1"
+      run: |
+        set -euo pipefail
+        SCRIPT="${ACTION_PATH}/skills/agent-skills-setup/scripts/migrate_context.py"
+        ARGS=("$CMD_NAME" --workspace "$WORKSPACE_DIR" --scope "$SCOPE" --format "$OUTPUT_FORMAT")
+        if [[ "$CMD_NAME" == "doctor" ]]; then
+          ARGS+=(--profiles "$PROFILES")
+          if [[ "$FAIL_ON_ISSUES" == "true" ]]; then
+            ARGS+=(--fail-on-issues)
+          fi
+        elif [[ "$CMD_NAME" == "diff" ]]; then
+          ARGS+=(--source "$SOURCE_PROFILE" --target "$TARGET_PROFILE")
+          if [[ "$FAIL_ON_DRIFT" == "true" ]]; then
+            ARGS+=(--fail-on-drift)
+          fi
+        else
+          echo "Unsupported command: $CMD_NAME" >&2
+          exit 2
+        fi
+
+        if [[ "$OUTPUT_FILE" == *$'\n'* || "$OUTPUT_FILE" == *$'\r'* ]]; then
+          echo "Invalid output-file: newlines are not allowed" >&2
+          exit 2
+        fi
+
+        set +e
+        OUT=$(python -B "$SCRIPT" "${ARGS[@]}")
+        RC=$?
+        set -e
+
+        if [[ -n "$OUTPUT_FILE" ]]; then
+          mkdir -p "$(dirname "$OUTPUT_FILE")"
+          printf '%s\n' "$OUT" > "$OUTPUT_FILE"
+        else
+          printf '%s\n' "$OUT"
+        fi
+
+        echo "exit_code=${RC}" >> "$GITHUB_OUTPUT"
+        echo "output_file=${OUTPUT_FILE}" >> "$GITHUB_OUTPUT"
+        exit "$RC"

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0] — 2026-12-26
+
+- **Human-friendly terminal, Markdown & SARIF 2.1.0 output (`--format pretty|markdown|sarif`)**: Kept JSON as the default for agent callers while adding `--format pretty` (aligned ANSI terminal output with real millisecond timing and `--color`/`--no-color`/`NO_COLOR` support), `--format markdown` (ready for PR comments), and `--format sarif` (SARIF 2.1.0 for `doctor` so GitHub Code Scanning ingests findings natively; exits `2` on non-`doctor` subcommands).
+- **Supply-chain & invisible prompt-injection audits in `doctor`**: Added read-only `hidden_unicode_text` detection (catches Bidi overrides `U+202A–U+202E`, isolates `U+2066–U+2069`, zero-width stealth chars, and Unicode Tag smuggling `U+E0000–U+E007F` in rules and `SKILL.md` without false-positiving on leading UTF-8 BOM or CJK/emoji) and `unpinned_package_exec` detection (flags unpinned `npx`/`pnpx`/`pnpm dlx`/`bunx`/`uvx`/`pipx run` MCP servers without ever printing env/header secrets).
+- **Reusable composite GitHub Action (`action.yml`)**: Added a CodeQL-safe composite GitHub Action (`env:`-bound inputs, SHA-pinned `actions/setup-python`) so repositories can gate PRs on `doctor --fail-on-issues --format sarif` or `diff --fail-on-drift` in 6 lines of YAML.
+- **Visual README & live demo asset**: Added badges, CI Action quickstart, and an animated terminal demo (`docs/assets/demo.gif`) captured from real sub-150ms CLI runs.
+
 ## [0.15.1] — 2026-12-25
 
 - **`doctor` malformed-config coverage across settings and hooks (`skill-creator` Iteration 3/4)**: `_doctor_check_dangerous_permissions_and_hooks` now emits deduplicated `malformed_config` errors (guarded by `_is_contained_non_symlink`) when parsing broken JSON/JSONC/TOML in Claude Code (`settings.json`, `settings.local.json`), Codex (`config.toml`), Antigravity (`config.json`, `antigravity-cli/settings.json`, plugin `hooks.json`), inline settings hooks (`.gemini/settings.json`), and directory-based hooks (`.github/hooks/*.json`), instead of silently ignoring syntax errors.
