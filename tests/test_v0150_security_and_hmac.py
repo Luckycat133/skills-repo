@@ -174,6 +174,61 @@ class V0150SecurityAndHmacTests(WorkspaceTestCase):
         self.assertNotIn(canary_tok, c_red_txt)
         self.assertIn("${ACCESS_TOKEN}", c_red_txt)
 
+    def test_json_resource_url_query_credentials_detected_redacted_and_git_refused(self) -> None:
+        query_canary = "canary_query_tok_882211"
+        payload = json.dumps({
+            "version": 1,
+            "endpoint": f"https://api.example.test/v1?token={query_canary}",
+            "mirrors": [f"https://mirror.example.test/sync?api_key={query_canary}"],
+        }).encode("utf-8")
+        bundle = self._make_bundle(
+            tag="ag-manifest-url-query",
+            profile="antigravity",
+            scope="project",
+            category="manifests",
+            subkind="",
+            entry_id="plugins.json",
+            payload=payload,
+        )
+
+        # 1. Detected as secret + private 0600 mode
+        res = self.run_cli("import-device", "--input", str(bundle), "--target", "same", "--scope", "project")
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["actions"][0]["has_secrets"])
+        dst = self.work / ".agents/plugins.json"
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(dst.stat().st_mode), 0o600)
+
+        # 2. --redact-secrets replaces query credentials in both dict values and list URLs
+        work_red = self.root / "work-url-red"
+        work_red.mkdir()
+        res_red = self.run_cli(
+            "import-device", "--input", str(bundle), "--target", "same", "--scope", "project",
+            "--redact-secrets", workspace=work_red,
+        )
+        self.assertTrue(res_red["ok"])
+        self.assertFalse(res_red["actions"][0]["has_secrets"])
+        red_txt = (work_red / ".agents/plugins.json").read_text(encoding="utf-8")
+        self.assertNotIn(query_canary, red_txt)
+        self.assertIn("token=${TOKEN}", red_txt)
+        self.assertIn("api_key=${API_KEY}", red_txt)
+
+        # 3. Git-tracked destination refuses unredacted URL query credential
+        work_git = self.root / "work-url-git"
+        work_git.mkdir()
+        write_text_or_json(work_git / ".agents/plugins.json", {"version": 1})
+        subprocess.run(["git", "init", "-q"], cwd=work_git, check=True)
+        subprocess.run(["git", "config", "user.email", "test@example.test"], cwd=work_git, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=work_git, check=True)
+        subprocess.run(["git", "add", ".agents/plugins.json"], cwd=work_git, check=True)
+        (work_git / ".agents/plugins.json").unlink()
+        res_git = self.run_cli(
+            "import-device", "--input", str(bundle), "--target", "same", "--scope", "project",
+            workspace=work_git, code=2,
+        )
+        self.assertFalse(res_git["ok"])
+        self.assertEqual(res_git["error"], "git_tracked_secret_refusal")
+
     def test_ephemeral_hmac_fingerprints_resist_offline_low_entropy_guessing(self) -> None:
         low_entropy = "123456"
         unkeyed = hashlib.sha256(low_entropy.encode("utf-8")).hexdigest()[:8]

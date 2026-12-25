@@ -2038,6 +2038,10 @@ def _scan_and_redact_dict_secrets(obj: Any, *, prefix: str = "", redact: bool = 
             if isinstance(v, str) and is_secret_kv(str(k), v) and (SENSITIVE_KEY_RE.search(str(k)) or SECRET_VALUE_RE.search(v)):
                 secrets.append({"name": sk, "sha256_prefix": secret_fingerprint(v)})
                 out[k] = f"${{{_env_var_token(str(k))}}}" if redact else v
+            elif isinstance(v, str) and (u_res := inspect_url_secrets(v))[1]:
+                r_url, u_sec = u_res
+                secrets.extend({"name": f"{sk}:{u['name']}", "sha256_prefix": u["sha256_prefix"]} for u in u_sec)
+                out[k] = r_url if redact else v
             elif isinstance(v, (dict, list)):
                 out[k], ns = _scan_and_redact_dict_secrets(v, prefix=sk, redact=redact)
                 secrets.extend(ns)
@@ -2047,9 +2051,14 @@ def _scan_and_redact_dict_secrets(obj: Any, *, prefix: str = "", redact: bool = 
     if isinstance(obj, list):
         out_l: list[Any] = []
         for idx, item in enumerate(obj):
-            ni, ns = _scan_and_redact_dict_secrets(item, prefix=f"{prefix}[{idx}]", redact=redact)
-            secrets.extend(ns)
-            out_l.append(ni)
+            if isinstance(item, str) and (u_res := inspect_url_secrets(item))[1]:
+                r_url, u_sec = u_res
+                secrets.extend({"name": f"{prefix}[{idx}]:{u['name']}", "sha256_prefix": u["sha256_prefix"]} for u in u_sec)
+                out_l.append(r_url if redact else item)
+            else:
+                ni, ns = _scan_and_redact_dict_secrets(item, prefix=f"{prefix}[{idx}]", redact=redact)
+                secrets.extend(ns)
+                out_l.append(ni)
         return out_l, secrets
     return obj, secrets
 
@@ -2786,7 +2795,11 @@ def _document_has_secrets(doc: Any) -> bool:
         return any((SENSITIVE_KEY_RE.search(str(k)) and not _looks_like_placeholder(v)) or _document_has_secrets(v) for k, v in doc.items())
     if isinstance(doc, list):
         return any(_document_has_secrets(v) for v in doc)
-    return bool(isinstance(doc, str) and doc.strip() and SECRET_VALUE_RE.search(doc) and not _looks_like_placeholder(doc))
+    return bool(
+        isinstance(doc, str)
+        and doc.strip()
+        and ((SECRET_VALUE_RE.search(doc) and not _looks_like_placeholder(doc)) or bool(inspect_url_secrets(doc)[1]))
+    )
 
 
 SCRIPT_SECRET_ASSIGN_RE = re.compile(
