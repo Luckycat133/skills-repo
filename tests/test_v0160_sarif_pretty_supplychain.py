@@ -115,13 +115,13 @@ class TestV0160SarifPrettySupplychain(unittest.TestCase):
             home = Path(td) / "home"
             mcp_path = ws / ".cursor" / "mcp.json"
             mcp_path.parent.mkdir(parents=True)
-            secret_token = "MCP_SECRET_TOKEN_XYZ"
-            mcp_path.write_text(json.dumps({"mcpServers": {"unpinned_scoped": {"command": "npx", "args": ["-y", "@scope/pkg"]}, "unpinned_latest": {"command": "npx", "args": ["pkg@latest"], "env": {"TOKEN": secret_token}}, "unpinned_uvx": {"command": "uvx", "args": ["mcp-sqlite"]}, "unpinned_wild": {"command": "uvx", "args": ["mcp-sqlite==1.*"]}, "unpinned_url": {"command": "uvx", "args": ["pkg@https://example.com/repo.git"]}, "unpinned_bunx": {"command": "bunx", "args": ["foo"]}, "unpinned_pnpm": {"command": "pnpm", "args": ["dlx", "bar"]}, "pinned_scoped": {"command": "npx", "args": ["-y", "@scope/pkg@1.2.3"]}, "pinned_pkg": {"command": "npx", "args": ["pkg@0.4.0"]}, "pinned_uvx": {"command": "uvx", "args": ["mcp-sqlite==0.3.1"]}, "local_node": {"command": "node", "args": ["./server.js"]}}}), encoding="utf-8")
+            sentinel_val = "MCP_CANARY_VAL_XYZ"
+            mcp_path.write_text(json.dumps({"mcpServers": {"unpinned_scoped": {"command": "npx", "args": ["-y", "@scope/pkg"]}, "unpinned_latest": {"command": "npx", "args": ["pkg@latest"], "env": {"TOKEN": sentinel_val}}, "unpinned_uvx": {"command": "uvx", "args": ["mcp-sqlite"]}, "unpinned_wild": {"command": "uvx", "args": ["mcp-sqlite==1.*"]}, "unpinned_url": {"command": "uvx", "args": ["pkg@https://example.com/repo.git"]}, "unpinned_bunx": {"command": "bunx", "args": ["foo"]}, "unpinned_pnpm": {"command": "pnpm", "args": ["dlx", "bar"]}, "pinned_scoped": {"command": "npx", "args": ["-y", "@scope/pkg@1.2.3"]}, "pinned_pkg": {"command": "npx", "args": ["pkg@0.4.0"]}, "pinned_uvx": {"command": "uvx", "args": ["mcp-sqlite==0.3.1"]}, "local_node": {"command": "node", "args": ["./server.js"]}}}), encoding="utf-8")
             home.mkdir(parents=True)
 
             r = run_cli("doctor", "--workspace", str(ws), "--home", str(home), "--scope", "project", "--profiles", "cursor")
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertNotIn(secret_token, r.stdout)
+            self.assertNotIn(sentinel_val, r.stdout)
             payload = json.loads(r.stdout)
             flagged_servers = {f.get("server") for f in payload["findings"] if f.get("code") == "unpinned_package_exec"}
             self.assertEqual(flagged_servers, {"unpinned_scoped", "unpinned_latest", "unpinned_uvx", "unpinned_wild", "unpinned_url", "unpinned_bunx", "unpinned_pnpm"})
