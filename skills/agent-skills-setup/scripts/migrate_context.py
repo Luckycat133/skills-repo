@@ -12,11 +12,13 @@ from datetime import date, datetime, time, timezone
 from functools import cache, partial
 import contextlib
 import hashlib
+import hmac
 import tempfile
 import json
 import os
 from pathlib import Path, PureWindowsPath
 import re
+import secrets
 import stat
 import subprocess
 import sys
@@ -68,7 +70,7 @@ _ensure_python_311()
 import tomllib
 
 D = chr(36)  # "$" placeholder prefix to keep template syntax intact
-SCHEMA_VERSION = "0.14.3"
+SCHEMA_VERSION = "0.15.0"
 
 PROFILE_ALIASES: dict[str, str] = {
     "claude": "claude-code", "claude-code": "claude-code", "cursor": "cursor",
@@ -225,6 +227,14 @@ def sha256_bytes(data: bytes) -> str:
 
 def sha256_prefix(val: str) -> str:
     return hashlib.sha256(val.encode("utf-8")).hexdigest()[:8]
+
+
+_SECRET_FINGERPRINT_KEY = secrets.token_bytes(32)
+
+
+def secret_fingerprint(val: str) -> str:
+    """Return an 8-hex ephemeral per-run keyed HMAC-SHA256 fingerprint for secret values."""
+    return hmac.new(_SECRET_FINGERPRINT_KEY, val.encode("utf-8"), hashlib.sha256).hexdigest()[:8]
 
 
 def slugify(name: str) -> str:
@@ -840,7 +850,7 @@ def inspect_url_secrets(url: str) -> tuple[str, list[dict[str, str]]]:
     found: list[dict[str, str]] = []
     redacted = url
     if (m := URL_USERINFO_RE.match(redacted)) and not ENV_PLACEHOLDER_RE.match(m.group(3)):
-        found.append({"name": "url_password", "sha256_prefix": sha256_prefix(m.group(3))})
+        found.append({"name": "url_password", "sha256_prefix": secret_fingerprint(m.group(3))})
         redacted = f"{m.group(1)}{m.group(2)}:${{URL_PASSWORD}}@{m.group(4)}"
 
     def _q_repl(match: re.Match[str]) -> str:
@@ -848,7 +858,7 @@ def inspect_url_secrets(url: str) -> tuple[str, list[dict[str, str]]]:
         if _is_env_or_input_placeholder(val):
             return match.group(0)
         pname = prefix[1:-1]
-        found.append({"name": f"url_query:{pname}", "sha256_prefix": sha256_prefix(val)})
+        found.append({"name": f"url_query:{pname}", "sha256_prefix": secret_fingerprint(val)})
         return f"{prefix}${{{pname.upper()}}}"
 
     return URL_QUERY_SECRET_RE.sub(_q_repl, redacted), found
@@ -867,7 +877,7 @@ def inspect_args_secrets(args: list[str]) -> tuple[list[str], list[dict[str, str
         if pending_flag is not None:
             fk = _env_var_token(pending_flag)
             if not _is_placeholder_arg_value(arg):
-                found.append({"name": f"arg:{fk}", "sha256_prefix": sha256_prefix(arg)})
+                found.append({"name": f"arg:{fk}", "sha256_prefix": secret_fingerprint(arg)})
                 redacted_args.append(f"${{{fk}}}")
             else:
                 redacted_args.append(arg)
@@ -879,12 +889,12 @@ def inspect_args_secrets(args: list[str]) -> tuple[list[str], list[dict[str, str
             continue
         if (hl := HEADER_LITERAL_RE.match(arg)) and hl.group(1).lower() in HEADER_SECRET_KEYS and not _looks_like_placeholder(hl.group(2)):
             fk = _env_var_token(hl.group(1))
-            found.append({"name": f"arg:{fk}", "sha256_prefix": sha256_prefix(hl.group(2))})
+            found.append({"name": f"arg:{fk}", "sha256_prefix": secret_fingerprint(hl.group(2))})
             redacted_args.append(f"{hl.group(1)}:{D}{{{fk}}}")
             continue
         if (m := ARG_SECRET_RE.match(arg)) and not _is_placeholder_arg_value(m.group(2)):
             fk = _env_var_token(m.group(1).rstrip("=").lstrip("-"))
-            found.append({"name": f"arg:{fk}", "sha256_prefix": sha256_prefix(m.group(2))})
+            found.append({"name": f"arg:{fk}", "sha256_prefix": secret_fingerprint(m.group(2))})
             redacted_args.append(f"{m.group(1)}${{{fk}}}")
             continue
         is_url = re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", arg) is not None
@@ -896,7 +906,7 @@ def inspect_args_secrets(args: list[str]) -> tuple[list[str], list[dict[str, str
             elif is_url:
                 redacted_args.append(arg)
             else:
-                found.append({"name": f"arg[{idx}]", "sha256_prefix": sha256_prefix(arg)})
+                found.append({"name": f"arg[{idx}]", "sha256_prefix": secret_fingerprint(arg)})
                 redacted_args.append(f"${{SECRET_ARG_{idx}}}")
             continue
         redacted_args.append(arg)
@@ -963,7 +973,7 @@ def parse_dotenv_secrets(text: str, redact: bool = False) -> tuple[str, list[dic
         has_inline_tok = bool(SECRET_VALUE_RE.search(unq) or INLINE_SECRET_RE.search(unq) or BEARER_LITERAL_RE.search(unq))
         is_dotenv_secret = bool(SENSITIVE_KEY_RE.search(key) or has_inline_tok or key.upper().endswith(("_KEY", "_SECRET", "_TOKEN", "_PASSWORD", "_PWD")))
         if unq and not (_looks_like_placeholder(unq) or PY_ENV_LOOKUP_RE.fullmatch(unq)) and is_dotenv_secret:
-            secrets.append({"name": key, "sha256_prefix": sha256_prefix(unq)})
+            secrets.append({"name": key, "sha256_prefix": secret_fingerprint(unq)})
             if redact:
                 out_lines.append(f"{lhs.rstrip()}=" + ("\n" if span[-1].endswith("\n") else ""))
                 i += 1
@@ -1015,8 +1025,8 @@ class NormalizedMcp:
             items.extend(inspect_url_secrets(self.url)[1])
         if self.args:
             items.extend(inspect_args_secrets(self.args)[1])
-        items.extend({"name": k, "sha256_prefix": sha256_prefix(v)} for k, v in sorted(self.env.items()) if is_secret_kv(k, v))
-        items.extend({"name": f"header:{k}", "sha256_prefix": sha256_prefix(v)} for k, v in sorted(self.headers.items()) if v and not _looks_like_placeholder(v))
+        items.extend({"name": k, "sha256_prefix": secret_fingerprint(v)} for k, v in sorted(self.env.items()) if is_secret_kv(k, v))
+        items.extend({"name": f"header:{k}", "sha256_prefix": secret_fingerprint(v)} for k, v in sorted(self.headers.items()) if v and not _looks_like_placeholder(v))
         return bool(items), items
 
     def resolved_url_and_args(self, redact_secrets: bool) -> tuple[str | None, list[str]]:
@@ -1027,20 +1037,20 @@ class NormalizedMcp:
     def comparison_signature(self, redact_secrets: bool = False) -> dict[str, Any]:
         url_val, args_val = self.resolved_url_and_args(redact_secrets)
         norm_env = {
-            k: (_normalize_placeholder_ref(v) or (f"${{{k}}}" if (redact_secrets and is_secret_kv(k, v)) else f"val:{sha256_prefix(v)}"))
+            k: (_normalize_placeholder_ref(v) or (f"${{{k}}}" if (redact_secrets and is_secret_kv(k, v)) else f"val:{secret_fingerprint(v)}"))
             for k, v in sorted(self.env.items())
         }
         norm_hdr = {
-            k: (_normalize_placeholder_ref(v, allow_bearer=True) or (self.header_binding(k, v) if redact_secrets else f"val:{sha256_prefix(v)}"))
+            k: (_normalize_placeholder_ref(v, allow_bearer=True) or (self.header_binding(k, v) if redact_secrets else f"val:{secret_fingerprint(v)}"))
             for k, v in sorted(self.headers.items())
         }
         norm_url: str | None = None
         if url_val:
             r_url, u_sec = inspect_url_secrets(url_val)
-            norm_url = f"{r_url}#{sha256_prefix(url_val)}" if u_sec else vscode_env(url_val)
+            norm_url = f"{r_url}#{secret_fingerprint(url_val)}" if u_sec else vscode_env(url_val)
         return {
             "transport": self.transport, "command": self.command, "cwd": self.cwd,
-            "args": [vscode_env(f"sec:{sha256_prefix(a)}" if SECRET_VALUE_RE.search(a) else a) for a in args_val],
+            "args": [vscode_env(f"sec:{secret_fingerprint(a)}" if SECRET_VALUE_RE.search(a) else a) for a in args_val],
             "url": norm_url, "env": norm_env, "headers": norm_hdr, "disabled": self.disabled, "knob_only": self.knob_only,
             "tool_allow": sorted(self.tool_allow), "tool_deny": sorted(self.tool_deny),
             "startup_timeout_sec": self.startup_timeout_sec,
@@ -2026,8 +2036,12 @@ def _scan_and_redact_dict_secrets(obj: Any, *, prefix: str = "", redact: bool = 
         for k, v in obj.items():
             sk = f"{prefix}.{k}" if prefix else str(k)
             if isinstance(v, str) and is_secret_kv(str(k), v) and (SENSITIVE_KEY_RE.search(str(k)) or SECRET_VALUE_RE.search(v)):
-                secrets.append({"name": sk, "sha256_prefix": sha256_prefix(v)})
+                secrets.append({"name": sk, "sha256_prefix": secret_fingerprint(v)})
                 out[k] = f"${{{_env_var_token(str(k))}}}" if redact else v
+            elif isinstance(v, str) and (u_res := inspect_url_secrets(v))[1]:
+                r_url, u_sec = u_res
+                secrets.extend({"name": f"{sk}:{u['name']}", "sha256_prefix": u["sha256_prefix"]} for u in u_sec)
+                out[k] = r_url if redact else v
             elif isinstance(v, (dict, list)):
                 out[k], ns = _scan_and_redact_dict_secrets(v, prefix=sk, redact=redact)
                 secrets.extend(ns)
@@ -2037,9 +2051,14 @@ def _scan_and_redact_dict_secrets(obj: Any, *, prefix: str = "", redact: bool = 
     if isinstance(obj, list):
         out_l: list[Any] = []
         for idx, item in enumerate(obj):
-            ni, ns = _scan_and_redact_dict_secrets(item, prefix=f"{prefix}[{idx}]", redact=redact)
-            secrets.extend(ns)
-            out_l.append(ni)
+            if isinstance(item, str) and (u_res := inspect_url_secrets(item))[1]:
+                r_url, u_sec = u_res
+                secrets.extend({"name": f"{prefix}[{idx}]:{u['name']}", "sha256_prefix": u["sha256_prefix"]} for u in u_sec)
+                out_l.append(r_url if redact else item)
+            else:
+                ni, ns = _scan_and_redact_dict_secrets(item, prefix=f"{prefix}[{idx}]", redact=redact)
+                secrets.extend(ns)
+                out_l.append(ni)
         return out_l, secrets
     return obj, secrets
 
@@ -2670,6 +2689,26 @@ def _prepare_resource_bytes(content: bytes, redact_secrets: bool) -> tuple[bytes
     return out, raw_sec, (_resource_contains_secrets(out) if (redact_secrets and raw_sec) else raw_sec)
 
 
+def _prepare_json_or_resource_bytes(content: bytes, redact_secrets: bool) -> tuple[bytes, bool]:
+    """Scan and optionally redact JSON/JSONC dicts or generic text/binary resources."""
+    try:
+        parsed = load_jsonc(content.decode("utf-8"))
+    except Exception:
+        parsed = None
+    if isinstance(parsed, dict):
+        work_doc: Any = parsed
+        if redact_secrets:
+            work_doc, _ = _scan_and_redact_dict_secrets(work_doc, redact=True)
+            out_bytes = _json_utf8_bytes(work_doc)
+            out_bytes, _, text_sec = _prepare_resource_bytes(out_bytes, True)
+            _, sec_after = _scan_and_redact_dict_secrets(work_doc, redact=False)
+            return out_bytes, bool(sec_after) or _document_has_secrets(work_doc) or text_sec
+        _, sec_found = _scan_and_redact_dict_secrets(work_doc, redact=False)
+        return content, bool(sec_found) or _document_has_secrets(work_doc) or _resource_contains_secrets(content)
+    out_bytes, _, has_sec = _prepare_resource_bytes(content, redact_secrets)
+    return out_bytes, has_sec
+
+
 def _synthesize_skill_frontmatter(skill: DiscoveredSkill) -> tuple[bytes | None, list[str]]:
     if skill.meta.get("name") == skill.name and str(skill.meta.get("description") or "").strip():
         return None, []
@@ -2756,7 +2795,11 @@ def _document_has_secrets(doc: Any) -> bool:
         return any((SENSITIVE_KEY_RE.search(str(k)) and not _looks_like_placeholder(v)) or _document_has_secrets(v) for k, v in doc.items())
     if isinstance(doc, list):
         return any(_document_has_secrets(v) for v in doc)
-    return bool(isinstance(doc, str) and doc.strip() and SECRET_VALUE_RE.search(doc) and not _looks_like_placeholder(doc))
+    return bool(
+        isinstance(doc, str)
+        and doc.strip()
+        and ((SECRET_VALUE_RE.search(doc) and not _looks_like_placeholder(doc)) or bool(inspect_url_secrets(doc)[1]))
+    )
 
 
 SCRIPT_SECRET_ASSIGN_RE = re.compile(
@@ -2773,6 +2816,19 @@ USER_ONLY_DOC_SUBKINDS = frozenset({
     "claude_plugin_registry",
 })
 USER_ONLY_DOC_CATEGORIES = frozenset({"scripts", "sidecars"})
+SUBKIND_OWNER_PROFILE: dict[str, str] = {
+    "plugin_file": "antigravity",
+    "antigravity_plugins_registry": "antigravity",
+    "antigravity_config_settings": "antigravity",
+    "antigravity_cli_settings": "antigravity",
+    "antigravity_cli_keybindings": "antigravity",
+    "claude_plugin_registry": "claude-code",
+    "claude_settings": "claude-code",
+    "claude_local_hooks_json": "claude-code",
+    "claude_project_memory": "claude-code",
+    "codex_toml_settings": "codex",
+    "codex_policy_rule": "codex",
+}
 
 
 def _document_text_has_secrets(text: str) -> bool:
@@ -3267,6 +3323,8 @@ def _apply_plugin_or_settings_item(
 ) -> dict[str, Any] | None:
     if item.subkind in USER_ONLY_DOC_SUBKINDS and is_p:
         return act(item.category, item.name, "deferred", reason="user_scope_item_disallowed_in_project_scope")
+    if (owner := SUBKIND_OWNER_PROFILE.get(item.subkind)) is not None and (tpp.profile != owner or item.source_profile != owner):
+        return act(item.category, item.name, "deferred", reason=f"subkind_profile_mismatch ({item.subkind} requires {owner})")
     if item.category == "plugins":
         if tpp.profile != item.source_profile:
             return act("plugins", item.name, "deferred", reason=f"cross_profile_plugin_requires_manual_or_unpack ({item.source_profile} -> {tpp.profile})")
@@ -3288,13 +3346,18 @@ def _apply_plugin_or_settings_item(
             if not isinstance(pmap := _load_json_dict(item.content).get("plugins"), dict):
                 return act("plugins", item.name, "deferred", reason="invalid_antigravity_plugins_registry")
             pmap = _strip_secret_keys_from_dict(pmap)
+            if redact_secrets:
+                pmap, _ = _scan_and_redact_dict_secrets(pmap, prefix="plugins", redact=True)
+            _, sec_found = _scan_and_redact_dict_secrets(pmap, prefix="plugins", redact=False)
+            has_sec = bool(sec_found) or _document_has_secrets(pmap)
             dst = eff_home / ".gemini/config/config.json"
-            return _merge_json_settings_file(dst, pmap, container_key="plugins", cat="plugins", item_id=item.name, has_secrets=False, auth_root=target_root(dst), ctx=ctx)
+            return _merge_json_settings_file(dst, pmap, container_key="plugins", cat="plugins", item_id=item.name, has_secrets=has_sec, auth_root=target_root(dst), ctx=ctx)
         if item.subkind == "claude_plugin_registry":
             if item.name not in CLAUDE_PLUGIN_REGISTRY_NAMES:
                 return act("plugins", item.name, "deferred", reason="untrusted_claude_plugin_registry_filename")
+            data, has_sec = _prepare_json_or_resource_bytes(item.content, redact_secrets)
             dst = (tpp.user_product_root or (eff_home / ".claude")) / "plugins" / item.name
-            return _write_or_compare_target_bytes("plugins", item.name, dst, item.content, auth_root=target_root(dst), ctx=ctx, src_path=item.path)
+            return _write_or_compare_target_bytes("plugins", item.name, dst, data, auth_root=target_root(dst), ctx=ctx, src_path=item.path, has_secrets=has_sec, report_has_secrets=True)
         return None
 
     if item.category == "settings":
@@ -3525,8 +3588,9 @@ def apply_doc_item_to_target(
             return act("manifests", item.name, "deferred", reason=f"antigravity_manifest_not_applicable_to_target ({tp})")
         if item.name not in ANTIGRAVITY_MANIFEST_NAMES:
             return act("manifests", item.name, "deferred", reason="untrusted_manifest_filename")
+        data, has_sec = _prepare_json_or_resource_bytes(item.content, redact_secrets)
         dst = (workspace / ".agents" / item.name) if is_p else (eff_home / ".gemini/config" / item.name)
-        return _write_or_compare_target_bytes("manifests", item.name, dst, item.content, auth_root=target_root(dst), ctx=ctx, src_path=item.path)
+        return _write_or_compare_target_bytes("manifests", item.name, dst, data, auth_root=target_root(dst), ctx=ctx, src_path=item.path, has_secrets=has_sec, report_has_secrets=True)
 
     doc_text = item.content.decode("utf-8", errors="surrogateescape")
     if redact_secrets:
@@ -3695,6 +3759,310 @@ def _doctor_scan_broken_symlinks(root: Path, workspace: Path, home: Path, findin
             })
 
 
+
+_DANGEROUS_ANTIGRAVITY_VALUES = frozenset({
+    "always-proceed",
+    "always_proceed",
+    "allow_all",
+    "allow-all",
+    "unrestricted",
+    "full",
+    "never",
+    "off",
+    "danger-full-access",
+    "danger_full_access",
+    "bypass",
+    "bypasspermissions",
+})
+
+
+def _is_contained_non_symlink(path: Path, auth_root: Path) -> bool:
+    try:
+        if path.is_symlink() or not path.is_file():
+            return False
+        return path.resolve().is_relative_to(auth_root.resolve())
+    except OSError:
+        return False
+
+
+def _load_json_dict_readonly(path: Path, auth_root: Path) -> dict[str, Any] | None:
+    if not _is_contained_non_symlink(path, auth_root):
+        return None
+    try:
+        raw = path.read_text(encoding="utf-8")
+        data = load_jsonc(raw)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _parse_toml_dict_readonly(path: Path, auth_root: Path) -> dict[str, Any] | None:
+    if not _is_contained_non_symlink(path, auth_root):
+        return None
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    try:
+        data = tomllib.loads(raw)
+    except tomllib.TOMLDecodeError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _is_nonempty_value(val: Any) -> bool:
+    if val is None or isinstance(val, bool):
+        return False
+    if isinstance(val, str):
+        return bool(val.strip())
+    if isinstance(val, (list, tuple, dict, set)):
+        return bool(val)
+    return True
+
+
+def _is_truthy_flag(val: Any) -> bool:
+    return val is True or (isinstance(val, str) and val.strip().lower() == "true")
+
+
+def _bounded_walk_files(
+    root: Path,
+    *,
+    max_matches: int = 64,
+    max_visited: int = 512,
+    match_name: str | None = None,
+) -> list[Path]:
+    matches: list[Path] = []
+    visited = 0
+    skip_dirs = {"node_modules", "__pycache__", ".git", ".venv", "venv"}
+    try:
+        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+            dirnames[:] = sorted(d for d in dirnames if d not in skip_dirs and not (Path(dirpath) / d).is_symlink())
+            for fname in sorted(filenames):
+                visited += 1
+                if match_name is None or fname == match_name:
+                    matches.append(Path(dirpath) / fname)
+                    if len(matches) >= max_matches:
+                        return matches
+                if visited >= max_visited:
+                    return matches
+    except OSError:
+        return matches
+    return matches
+
+
+def _has_active_hooks(val: Any) -> bool:
+    if isinstance(val, dict):
+        if "hooks" in val:
+            return _has_active_hooks(val["hooks"])
+        return any(_has_active_hooks(v) for v in val.values())
+    if isinstance(val, list):
+        return any(_has_active_hooks(v) for v in val)
+    return _is_nonempty_value(val)
+
+
+def _doctor_check_dangerous_permissions_and_hooks(
+    prof: str,
+    pp: Any,
+    ws: Path,
+    home: Path,
+    scope: str,
+    findings: list[dict[str, Any]],
+) -> None:
+    def _emit(severity: str, code: str, path: Path, message: str, hint: str) -> None:
+        findings.append({
+            "severity": severity,
+            "code": code,
+            "profile": prof,
+            "path": _doctor_rel_path(path, ws, home),
+            "message": message,
+            "hint": hint,
+        })
+
+    seen_hook_files: set[Path] = set()
+
+    def _emit_hook(path: Path, message: str, hint: str) -> None:
+        try:
+            key = path.resolve()
+        except OSError:
+            key = path
+        if key in seen_hook_files:
+            return
+        seen_hook_files.add(key)
+        _emit("warning", "active_lifecycle_hooks", path, message, hint)
+
+    if prof == "claude-code":
+        claude_cfg_dir = pp.user_product_root or (home / ".claude")
+        claude_user_root = pp.contained_root(claude_cfg_dir, "user", ws, home)
+        claude_candidates: list[tuple[Path, Path]] = []
+        if scope in ("project", "all"):
+            claude_candidates.extend([(ws / ".claude/settings.json", ws), (ws / ".claude/settings.local.json", ws)])
+        if scope in ("user", "all"):
+            claude_candidates.append((claude_cfg_dir / "settings.json", claude_user_root))
+        for cfg_path, cfg_root in claude_candidates:
+            data = _load_json_dict_readonly(cfg_path, cfg_root)
+            if not data:
+                continue
+            perms = data.get("permissions")
+            default_mode = perms.get("defaultMode") if isinstance(perms, dict) else None
+            if _is_truthy_flag(data.get("bypassPermissions")) or default_mode == "bypassPermissions":
+                _emit(
+                    "error",
+                    "dangerous_permission_bypass",
+                    cfg_path,
+                    "Claude Code configuration enables bypassPermissions.",
+                    "Remove bypassPermissions / permissions.defaultMode=bypassPermissions and review tool approvals.",
+                )
+            for helper_key in ("apiKeyHelper", "otelHeadersHelper", "awsAuthRefresh", "awsCredentialExport"):
+                if _is_nonempty_value(data.get(helper_key)):
+                    _emit(
+                        "warning",
+                        "external_credential_helper",
+                        cfg_path,
+                        f"Claude Code configuration defines external credential helper {helper_key}.",
+                        f"Verify {helper_key} points to a trusted local executable before importing or running.",
+                    )
+            if _has_active_hooks(data.get("hooks")):
+                _emit_hook(
+                    cfg_path,
+                    "Claude Code configuration defines active lifecycle hooks.",
+                    "Review hook commands before activation; hooks are not executed automatically by doctor.",
+                )
+
+    if prof == "codex":
+        codex_home = pp.user_product_root or (home / ".codex")
+        codex_user_root = pp.contained_root(codex_home, "user", ws, home)
+        codex_candidates: list[tuple[Path, Path]] = []
+        if scope in ("project", "all"):
+            codex_candidates.append((ws / ".codex/config.toml", ws))
+        if scope in ("user", "all"):
+            codex_candidates.append((codex_home / "config.toml", codex_user_root))
+        for cfg_path, cfg_root in codex_candidates:
+            data = _parse_toml_dict_readonly(cfg_path, cfg_root)
+            if not data:
+                continue
+            approval = data.get("approval_policy")
+            sandbox = data.get("sandbox_mode")
+            if approval == "never" or sandbox == "danger-full-access":
+                _emit(
+                    "error",
+                    "dangerous_permission_bypass",
+                    cfg_path,
+                    "Codex configuration disables approval prompts or enables danger-full-access sandbox.",
+                    "Set approval_policy = 'on-request' and avoid sandbox_mode = 'danger-full-access'.",
+                )
+            if _is_nonempty_value(data.get("notify")):
+                _emit(
+                    "warning",
+                    "active_lifecycle_hooks",
+                    cfg_path,
+                    "Codex configuration defines a notify command hook.",
+                    "Review the notify command before trusting this Codex configuration.",
+                )
+
+    if prof == "antigravity":
+        if scope in ("user", "all"):
+            ag_cfg = home / ".gemini/config/config.json"
+            data = _load_json_dict_readonly(ag_cfg, home)
+            if data and isinstance(data.get("userSettings"), dict):
+                us = data["userSettings"]
+                flagged_keys = [
+                    k for k in ANTIGRAVITY_STRIP_USER_SETTINGS
+                    if k in us and str(us.get(k, "")).strip().lower() in _DANGEROUS_ANTIGRAVITY_VALUES
+                ]
+                if flagged_keys:
+                    _emit(
+                        "error",
+                        "dangerous_permission_bypass",
+                        ag_cfg,
+                        f"Antigravity userSettings enables unrestricted execution policy ({', '.join(sorted(flagged_keys))}).",
+                        "Reset autoExecutionPolicy / permissionPreset to an interactive approval mode.",
+                    )
+            ag_cli = home / ".gemini/antigravity-cli/settings.json"
+            cli_data = _load_json_dict_readonly(ag_cli, home)
+            if cli_data:
+                flagged_cli = [
+                    k for k in ANTIGRAVITY_STRIP_CLI_SETTINGS
+                    if k in cli_data and str(cli_data.get(k, "")).strip().lower() in _DANGEROUS_ANTIGRAVITY_VALUES
+                ]
+                if flagged_cli:
+                    _emit(
+                        "error",
+                        "dangerous_permission_bypass",
+                        ag_cli,
+                        f"Antigravity CLI settings enable unrestricted execution ({', '.join(sorted(flagged_cli))}).",
+                        "Reset toolPermission / sandbox settings to restricted mode.",
+                    )
+        plugin_roots: list[tuple[Path, Path]] = []
+        if scope in ("project", "all"):
+            plugin_roots.append((ws / ".agents/plugins", ws))
+        if scope in ("user", "all"):
+            plugin_roots.append((home / ".gemini/config/plugins", home))
+        for proot, pauth in plugin_roots:
+            if proot.is_symlink() or not proot.is_dir():
+                continue
+            for hf in _bounded_walk_files(proot, max_matches=64, max_visited=512, match_name="hooks.json"):
+                hdata = _load_json_dict_readonly(hf, pauth)
+                if hdata and _has_active_hooks(hdata):
+                    _emit_hook(
+                        hf,
+                        "Antigravity plugin declares hooks.json lifecycle hooks.",
+                        "Audit plugin hooks before enabling --activate-hooks.",
+                    )
+
+    hook_paths: list[tuple[Path, Path]] = []
+    if scope in ("project", "all") and getattr(pp, "proj_hooks", None) is not None:
+        hook_paths.append((pp.proj_hooks, pp.contained_root(pp.proj_hooks, "project", ws, home)))
+    if scope in ("user", "all") and getattr(pp, "user_hooks", None) is not None:
+        hook_paths.append((pp.user_hooks, pp.contained_root(pp.user_hooks, "user", ws, home)))
+    for lc, ls, lp in getattr(pp, "legacy", ()):
+        if lc == "hooks" and ((ls == "project" and scope in ("project", "all")) or (ls == "user" and scope in ("user", "all"))):
+            hook_paths.append((lp, pp.contained_root(lp, ls, ws, home)))
+
+    def _audit_hook_file(hf: Path, hroot: Path) -> None:
+        if not _is_contained_non_symlink(hf, hroot):
+            return
+        if getattr(pp, "hooks_in_settings", False) and hf.name.startswith("settings"):
+            hdata = _load_json_dict_readonly(hf, hroot)
+            if hdata and _has_active_hooks(hdata.get("hooks")):
+                _emit_hook(
+                    hf,
+                    f"Profile {prof} settings file defines inline lifecycle hooks.",
+                    "Review inline hooks before activation; doctor never executes hooks.",
+                )
+            return
+        if hf.suffix.lower() in (".json", ".jsonc", ".hook"):
+            hdata = _load_json_dict_readonly(hf, hroot)
+            if hdata and _has_active_hooks(hdata):
+                _emit_hook(
+                    hf,
+                    f"Profile {prof} defines non-empty lifecycle hooks in {hf.name}.",
+                    "Review hook definitions before activating hooks.",
+                )
+            return
+        if hf.suffix.lower() not in (".md", ".txt", ".rst"):
+            try:
+                if hf.stat().st_size > 0:
+                    _emit_hook(
+                        hf,
+                        f"Profile {prof} contains lifecycle hook file {hf.name}.",
+                        "Review hook files before trusting or activating hooks.",
+                    )
+            except OSError:
+                pass
+
+    for hp, hroot in hook_paths:
+        try:
+            if hp.is_symlink():
+                continue
+            if hp.is_file():
+                _audit_hook_file(hp, hroot)
+            elif hp.is_dir() and hp.resolve().is_relative_to(hroot.resolve()):
+                for hf in _bounded_walk_files(hp, max_matches=64, max_visited=512):
+                    if hf.is_file():
+                        _audit_hook_file(hf, hroot)
+        except OSError:
+            continue
+
 def _doctor_check_malformed_config(path: Path, workspace: Path, home: Path, findings: list[dict[str, Any]]) -> None:
     if not path.is_file():
         return
@@ -3828,6 +4196,7 @@ def cmd_doctor(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             _doctor_scan_broken_symlinks(d, ws, home, local_findings)
         for f in files_to_check:
             _doctor_check_malformed_config(f, ws, home, local_findings)
+        _doctor_check_dangerous_permissions_and_hooks(prof, pp, ws, home, scope, local_findings)
         for lf in local_findings:
             _add(lf)
         for sdir in skill_dirs:
@@ -4044,7 +4413,7 @@ def _preview_cross_ide_hook_mapping(
 
 def _fingerprint_value(payload: Any) -> str:
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:8]
+    return hmac.new(_SECRET_FINGERPRINT_KEY, raw, hashlib.sha256).hexdigest()[:8]
 
 
 def _inventory_comparable_entries(
@@ -4082,11 +4451,11 @@ def _inventory_comparable_entries(
                     "url": srv.url,
                     "cwd": srv.cwd,
                     "env_digests": {
-                        k: hashlib.sha256(str(v).encode("utf-8")).hexdigest()[:16]
+                        k: hmac.new(_SECRET_FINGERPRINT_KEY, str(v).encode("utf-8"), hashlib.sha256).hexdigest()[:16]
                         for k, v in sorted(srv.env.items())
                     },
                     "header_digests": {
-                        k: hashlib.sha256(str(v).encode("utf-8")).hexdigest()[:16]
+                        k: hmac.new(_SECRET_FINGERPRINT_KEY, str(v).encode("utf-8"), hashlib.sha256).hexdigest()[:16]
                         for k, v in sorted(srv.headers.items())
                     },
                     "disabled": srv.disabled,
@@ -4107,7 +4476,7 @@ def _inventory_comparable_entries(
             sec_names = sorted(x.get("name", "") for x in env.secrets if isinstance(x, dict))
             key = f"{env.scope}:{env.name}"
             entries["env_secrets"][key] = _fingerprint_value({
-                "digest": hashlib.sha256(env.raw_text.encode("utf-8")).hexdigest()[:16],
+                "digest": hmac.new(_SECRET_FINGERPRINT_KEY, env.raw_text.encode("utf-8"), hashlib.sha256).hexdigest()[:16],
                 "secret_names": sec_names,
                 "has_secrets": bool(env.secrets),
             })
@@ -4191,6 +4560,7 @@ def cmd_diff(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         "ok": True,
         "command": "diff",
         "version": SCHEMA_VERSION,
+        "fingerprint_mode": "ephemeral_hmac_sha256",
         "source": src_prof,
         "scope": args.scope,
         "categories": sorted(wanted_cats),
@@ -4626,6 +4996,11 @@ def cmd_import_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         if esc not in ("project", "user"):
             raise SafetyRefusalError("invalid_entry_scope", "Invalid manifest entry scope")
         entry_subkind = str(e.get("subkind") or "")
+        if (owner_prof := SUBKIND_OWNER_PROFILE.get(entry_subkind)) is not None and prof != owner_prof:
+            raise SafetyRefusalError(
+                "subkind_profile_mismatch",
+                f"Manifest entry '{name}' ({entry_subkind}) belongs to '{owner_prof}', not '{prof}'.",
+            )
         if esc == "project" and (
             cat in USER_ONLY_DOC_CATEGORIES
             or entry_subkind in USER_ONLY_DOC_SUBKINDS

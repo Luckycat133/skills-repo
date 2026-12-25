@@ -119,9 +119,10 @@ códigos de salida `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Versión de origen**: `0.14.3` (la etiqueta publicada sigue siendo [GitHub Release `v0.14.3`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.3),
+- **Versión de origen**: `0.15.0` (la etiqueta publicada sigue siendo [GitHub Release `v0.14.3`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.3),
   commit `4f879cd372767b84b8773a69d9298ac4b0fbcd83`). Comprueba la etiqueta, el SHA de
   commit y `SHA256SUMS` en GitHub Releases antes de instalar.
+- **Novedades de `0.15.0`**: Huellas de secretos con `HMAC-SHA256[:8]` efímero por ejecución (evita ataques de adivinación offline sobre secretos de baja entropía), validación estricta `SUBKIND_OWNER_PROFILE` al importar para impedir escritura cruzada entre IDEs, detección/redacción/`0600`/rechazo Git en manifiestos y registros de plugins, y auditoría `doctor` de permisos peligrosos y hooks.
 - **Novedades de `0.14.3`**: Huella de deriva MCP y `.env` completa sin fugas en `diff` (`command`, `args`, `url`, `cwd`, resúmenes por clave de `env`/`headers`, `disabled`, timeouts, `tool_allow`/`tool_deny` y resumen `.env`) para detectar cualquier cambio de endpoint, comando o restricción de herramientas.
 - **Novedades de `0.14.2`**: Aislamiento estricto de ámbito `project` frente a `user` al importar (impide que paquetes manipulados con ámbito `project` escriban ajustes globales o registros de plugins de Antigravity, registros de plugins de Claude, scripts, sidecars o memoria de usuario), listas blancas de nombres para ajustes/registros de Claude y limpieza de claves sensibles al importar registros de plugins de Antigravity.
 - **Novedades de `0.14.1`**: Descripción de disparo optimizada en `SKILL.md` (`doctor`/`diff` y límites negativos, validada con evaluación ciega de 20 consultas), lista blanca estricta de 4 archivos en `manifests` de Antigravity, puerta `--activate-hooks` para `hooks.json` en plugins y detección de secretos `KEY=...` con permisos privados `0700` en scripts auxiliares.

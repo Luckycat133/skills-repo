@@ -173,9 +173,12 @@ class MigrateTortureTests(WorkspaceTestCase):
         subprocess.run(["git", "-C", str(self.ws), "add", ".codex/config.toml"], check=True)
         subprocess.run(["git", "-C", str(self.ws), "commit", "-q", "-m", "init"], check=True)
 
-        ins_text = json.dumps(self.run_cli("inspect", "--profiles", "cursor"), ensure_ascii=False)
+        ins_payload = self.run_cli("inspect", "--profiles", "cursor")
+        ins_text = json.dumps(ins_payload, ensure_ascii=False)
         self.assertIn("url_query:token", ins_text)
-        self.assertIn(hashlib.sha256(token.encode("utf-8")).hexdigest()[:8], ins_text)
+        tok_fp = ins_payload["profiles"][0]["mcp"][0]["secrets"][0]["sha256_prefix"]
+        self.assertRegex(tok_fp, r"^[0-9a-f]{8}$")
+        self.assertNotEqual(tok_fp, hashlib.sha256(token.encode("utf-8")).hexdigest()[:8])
 
         refusal = self.run_cli("migrate", "--source", "cursor", "--target", "codex", "--scope", "project", "--strict-conflicts", code=2)
         self.assertEqual(refusal["error"], "git_tracked_secret_refusal")
@@ -414,7 +417,8 @@ class MigrateTortureTests(WorkspaceTestCase):
         self.assertIn("NODE_ENV=production\n", staged)
         env_entry = next(e for e in out["entries"] if e["category"] == "env_secrets")
         by_name = {s["name"]: s["sha256_prefix"] for s in env_entry["secrets"]}
-        self.assertEqual(by_name["API_KEY"], hashlib.sha256(canary_single.encode("utf-8")).hexdigest()[:8])
+        self.assertRegex(by_name["API_KEY"], r"^[0-9a-f]{8}$")
+        self.assertNotEqual(by_name["API_KEY"], hashlib.sha256(canary_single.encode("utf-8")).hexdigest()[:8])
         self.assertIn("APP_PAYLOAD", by_name)
 
     def test_noop_tightens_exposed_0644_secret_targets_and_checks_windows_acl(self) -> None:

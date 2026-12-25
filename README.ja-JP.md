@@ -104,8 +104,9 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **ソースバージョン**: `0.14.3`（公開済みタグは [GitHub Release `v0.14.3`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.3)、
+- **ソースバージョン**: `0.15.0`（公開済みタグは [GitHub Release `v0.14.3`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.14.3)、
   コミット `4f879cd372767b84b8773a69d9298ac4b0fbcd83`）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
+- **`0.15.0` の主な更新**: 機密指紋をプロセス一時鍵 `HMAC-SHA256[:8]` へ刷新（低エントロピー機密へのオフライン推測を防止）、インポート時の `SUBKIND_OWNER_PROFILE` 検証で別 IDE 設定への混入を拒否、Antigravity マニフェスト・プラグイン登録の機密検出・`--redact-secrets`・`0600`・Git 追跡拒否を統一し、`doctor` に読み取り専用の危険権限・フック監査を追加。
 - **`0.14.3` の主な更新**: `diff` の MCP・`.env` ドリフト指紋を全主要フィールド（`command`/`args`/`url`/`cwd`、キー別 `env`/`headers` ハッシュ、`disabled`、タイムアウト、`tool_allow`/`tool_deny`、`.env` 要約）へ拡張し、エンドポイント・コマンド・ツール制限変更の見逃しを防止。
 - **`0.14.2` の主な更新**: インポート時の project / user スコープ分離を厳格化（`project` スコープを装ったバンドルによるグローバル Antigravity 設定・プラグイン登録・Claude プラグイン登録・scripts・sidecars・ユーザー記憶への書き込みを拒否）、Claude 設定・プラグイン登録のファイル名許可リストを追加、Antigravity プラグイン登録インポート時の機密キー除外を強化。
 - **`0.14.1` の主な更新**: `skill-creator` 評価と 20 問トリガー盲検に基づき `SKILL.md` の description を最適化し、Antigravity `manifests` の 4 ファイル許可リスト化、プラグイン内 `hooks.json` への `--activate-hooks` ゲート追加、および補助スクリプト内のカスタム `KEY=...` 機密検出・`0700` 権限保護を強化。
