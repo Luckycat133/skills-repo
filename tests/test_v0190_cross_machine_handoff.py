@@ -251,9 +251,14 @@ class TestV0190CrossMachineHandoff(unittest.TestCase):
         for blob in (exp.stdout, exp.stderr, handoff_txt):
             self.assertNotIn(canary_val, blob)
             self.assertNotIn(cipher_input, blob)
-        self.assertIn(archive_sha, handoff_txt)
+        self.assertLessEqual(len(handoff_txt.splitlines()), 25)
+        self.assertNotIn(archive_sha, handoff_txt)
+        self.assertNotIn("--expected-sha256", handoff_txt)
+        self.assertNotIn("rev-parse HEAD", handoff_txt)
+        self.assertIn("agent-skills-setup", handoff_txt)
         self.assertIn("v0.19.0", handoff_txt)
         self.assertIn("--pre-backup-dir", handoff_txt)
+        self.assertIn("antigravity,trae-cn,claude-code", handoff_txt)
         self.assertIn("mini-mcp", handoff_txt)
 
         # Encrypted archive without decrypt value -> refused

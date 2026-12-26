@@ -50,6 +50,10 @@ When troubleshooting or auditing a workspace, run `doctor` first (it safely repo
    (non-1:1 rule triggers, restricted/TOML agents, hooks, incompatible commands), read the
    non-secret source plus [instructions.md](references/instructions.md) /
    [other-context.md](references/other-context.md) and adapt semantically yourself.
+6. **Receiving-machine handoff flow**: When given a short handoff prompt or transfer bundle,
+   preview with `--dry-run`, always snapshot existing target configs first with
+   `--pre-backup-dir` + `--backup-dir`, merge non-destructively without overwriting
+   conflicts, and run `doctor --scope user --summary` afterward.
 
 ## 2. Generic script primitives
 
