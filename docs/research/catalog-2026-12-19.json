@@ -2,7 +2,7 @@
   "schema_version": 1,
   "reviewed_at": "2026-12-19",
   "kind": "documentation-coverage-not-runtime-registry",
-  "runtime_status": "not-run",
+  "runtime_status": "in-progress",
   "baseline_commit": "4167a744d2e21c1c7d8c3663a19f4300ccf5dc07",
   "scope_note": "Every historical identifier is routed. This is not a claim of every product worldwide, every feature, or working client compatibility.",
   "source_method": "Selected current vendor docs, official indexes, release notes and repositories reviewed. Sources are links supporting the documented subset; a source list is not evidence that every linked page or every client was executed.",
@@ -148,7 +148,7 @@
       "reference": "references/products/claude-code.md",
       "evidence": "documented-subset",
       "reviewed_at": "2026-12-19",
-      "runtime": "not-run"
+      "runtime": "pass"
     },
     {
       "id": "claude-desktop",
@@ -168,7 +168,7 @@
       "reference": "references/products/codex.md",
       "evidence": "documented-subset",
       "reviewed_at": "2026-12-19",
-      "runtime": "not-run"
+      "runtime": "pass"
     },
     {
       "id": "openai-plugin",
@@ -209,7 +209,7 @@
       "reference": "references/products/copilot-cli.md",
       "evidence": "documented-subset",
       "reviewed_at": "2026-12-19",
-      "runtime": "not-run"
+      "runtime": "pass"
     },
     {
       "id": "copilot-other-hosts",
@@ -233,7 +233,7 @@
       "reference": "references/products/gemini-cli.md",
       "evidence": "documented-subset",
       "reviewed_at": "2026-12-19",
-      "runtime": "not-run"
+      "runtime": "pass"
     },
     {
       "id": "gemini-code-assist",
@@ -293,7 +293,7 @@
       "reference": "references/products/cline.md",
       "evidence": "documented-subset",
       "reviewed_at": "2026-12-19",
-      "runtime": "not-run"
+      "runtime": "pass"
     },
     {
       "id": "kilocode",
@@ -303,7 +303,7 @@
       "reference": "references/products/kilocode.md",
       "evidence": "documented-subset",
       "reviewed_at": "2026-12-19",
-      "runtime": "not-run"
+      "runtime": "pass"
     },
     {
       "id": "roo-code",
@@ -416,7 +416,7 @@
       "reference": "references/products/qwen-code.md",
       "evidence": "documented-subset",
       "reviewed_at": "2026-12-19",
-      "runtime": "not-run"
+      "runtime": "pass"
     },
     {
       "id": "qoder",
@@ -603,7 +603,7 @@
       "reference": "references/products/mistral-vibe.md",
       "evidence": "documented-subset",
       "reviewed_at": "2026-12-19",
-      "runtime": "not-run"
+      "runtime": "pass"
     },
     {
       "id": "forge",
@@ -684,7 +684,7 @@
       "reference": "references/products/amp.md",
       "evidence": "documented-subset",
       "reviewed_at": "2026-12-19",
-      "runtime": "not-run"
+      "runtime": "pass"
     },
     {
       "id": "openhands",
@@ -704,7 +704,7 @@
       "reference": "references/products/opencode.md",
       "evidence": "version-sensitive",
       "reviewed_at": "2026-12-19",
-      "runtime": "not-run"
+      "runtime": "pass"
     },
     {
       "id": "warp",
