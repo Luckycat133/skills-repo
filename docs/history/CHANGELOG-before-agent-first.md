@@ -23,7 +23,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 ### Validation
 
 - Add 12 public-entry regressions covering both entry paths, text/JSON output, and existing, new, or source-asset report paths. Preserve the surrounding source, destination, and workspace trees. Use an LF-only Bash hook and assert Python discovery selects the intended route on every platform.
-- Record 69 local suites and 32 independent macOS calls passed, along with the unchanged warning-bearing scanner verdict and analysis limits in the [candidate security review](docs/agent-skills-setup/verification/security-v0.10.2.md).
+- Record 69 local suites and 32 independent macOS calls passed, along with the unchanged warning-bearing scanner verdict and analysis limits in the candidate security review (`docs/agent-skills-setup/verification/security-v0.10.2.md`).
 
 ## [0.10.1] - 2026-10-03
 
@@ -42,7 +42,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 ### Upgrade notes
 
 - If signing-key generation fails, do not use its outputs. Inspect any reported paths before removing them; POSIX outputs are preserved for review. Successful generation and signing interfaces are unchanged.
-- Security scan findings and incomplete analysis remain visible in the [0.10.1 review](docs/agent-skills-setup/verification/security-v0.10.1.md).
+- Security scan findings and incomplete analysis remain visible in the 0.10.1 review (`docs/agent-skills-setup/verification/security-v0.10.1.md`).
 
 ## [0.10.0] - 2026-10-02
 
@@ -79,7 +79,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Upgrade notes
 
-- Review instruction/MCP losses and record acceptance before replaying automation that previously applied lossy items; `--yes` alone does not accept losses. See [migration safety](skills/agent-skills-setup/references/migration-safety.md).
+- Review instruction/MCP losses and record acceptance before replaying automation that previously applied lossy items; `--yes` alone does not accept losses. See `skills/agent-skills-setup/references/migration-safety.md`.
 - Replay saved restore plans with their original verified `--bundle`; changed manifest/object identities require a new reviewed plan. Older ACB bundles without permission metadata remain supported.
 - Use distinct output paths for plans, reports, manifests, and bundles. Paths overlapping sources, targets, the Registry, or each other now fail before writes.
 - Runtime and native IDE acceptance remain separate from file validation; cross-platform claims require actual CI/native evidence. GitHub installation examples pin the matching `v0.10.0` release tag.
@@ -226,7 +226,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
   - **AS1 (sensitive path literals)**: SKILL.md no longer names
     concrete user config paths in its always-loaded text; safeguards
     are described generically with details in
-    [references/mcp-migration.md](skills/agent-skills-setup/references/mcp-migration.md).
+    `skills/agent-skills-setup/references/mcp-migration.md`.
   - **--all-installed consent**: documented as a bulk operation whose
     detection table must be reviewed; all writes still require plan
     review plus `--yes`.

@@ -7,8 +7,11 @@ tools and devices. It is not a standalone migration platform. Read
 
 The publishable directory is `skills/agent-skills-setup/`. It contains concise
 instructions (`SKILL.md`), on-demand references (`references/`), templates (`assets/`),
-`LICENSE`, and one authorized zero-dependency Python 3.11+ stdlib helper script
-(`scripts/migrate_context.py`). Do not reintroduce the retired `.acb` archive engine,
+`LICENSE`, and the zero-dependency Python 3.11+ stdlib helper entry point
+`scripts/migrate_context.py` together with its active `mc_*.py` sibling modules
+(`scripts/mc_fs_safety.py`, `scripts/mc_parsers.py`, `scripts/mc_mcp_serialize.py`,
+`scripts/mc_discovery.py`, `scripts/mc_writers.py`, and `scripts/mc_workflows.py`,
+bundled by `scripts/package_skill.py` via `SIBLING_SCRIPT_REL_PATHS`). Do not reintroduce the retired `.acb` archive engine,
 signing/key service, SQLite transaction store, background sync daemon, auto-installer,
 telemetry, fake 90x90 compatibility matrix, or bulk self-copy.
 

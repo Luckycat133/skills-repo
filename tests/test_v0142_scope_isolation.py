@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-import sys
 import unittest
 
 from support import WorkspaceTestCase, load_script_module, write_text_or_json

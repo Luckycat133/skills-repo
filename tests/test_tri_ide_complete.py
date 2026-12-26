@@ -7,12 +7,11 @@ from pathlib import Path
 import re
 import stat
 import subprocess
-import sys
 import tempfile
 import tomllib
 import unittest
 
-from support import ROOT, SCRIPT, run_cli
+from support import SCRIPT, run_cli
 
 
 class TriIdeCompleteTests(unittest.TestCase):

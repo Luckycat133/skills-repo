@@ -6,7 +6,6 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
-import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
@@ -65,13 +64,14 @@ def detect_skill_version(source_root: Path = ROOT) -> str:
 
 
 def detect_git_commit(source_root: Path = ROOT) -> str:
+    resolved_root = source_root.resolve()
     result = subprocess.run(
-        ["git", "-C", str(source_root), "rev-parse", "HEAD"],
+        ["git", "-C", str(resolved_root), "rev-parse", "--verify", "HEAD^{commit}"],
         capture_output=True, text=True, check=False, timeout=10,
     )
     commit = result.stdout.strip()
     if result.returncode != 0 or not COMMIT_RE.fullmatch(commit):
-        raise ValueError(f"Could not determine 40-char git HEAD commit for {source_root}")
+        raise ValueError(f"Could not determine 40-char git HEAD commit for {resolved_root}")
     return commit
 
 
@@ -246,6 +246,9 @@ def build_release(
         raise ValueError("Output directory must be outside the Skill source")
     if output_dir.is_symlink():
         raise ValueError("Output directory cannot be a symlink")
+    resolved_output = output_dir.resolve(strict=False)
+    if resolved_output == skill_root or skill_root in resolved_output.parents:
+        raise ValueError("Output directory must be outside the Skill source")
     if output_dir.exists():
         if not output_dir.is_dir():
             raise ValueError("Output path exists and is not a directory")

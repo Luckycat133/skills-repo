@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from support import ROOT, SCRIPT, load_script_module, run_cli
+from support import load_script_module, run_cli
 
 
 class TraeCnAndSyncSkillsTests(unittest.TestCase):
@@ -251,66 +251,74 @@ class TraeCnAndSyncSkillsTests(unittest.TestCase):
         ):
             self.assertIn(p, profiles)
 
-        for prof in profiles:
-            with self.subTest(profile=prof), tempfile.TemporaryDirectory() as tmp:
-                base = Path(tmp)
-                ws1, home1 = base / "ws1", base / "home1"
-                ws2, home2 = base / "ws2", base / "home2"
-                ws1.mkdir()
-                home1.mkdir()
-                ws2.mkdir()
-                home2.mkdir()
+        import shutil
 
-                # Seed minimal Claude Code source project Skill, rule, MCP
-                (ws1 / "CLAUDE.md").write_text("Shared root note.\n", encoding="utf-8")
-                sk = ws1 / ".claude" / "skills" / "smoke-skill"
-                sk.mkdir(parents=True)
-                (sk / "SKILL.md").write_text(
-                    "---\nname: smoke-skill\ndescription: Smoke test skill.\n---\nFollow instructions.\n",
-                    encoding="utf-8",
-                )
-                (ws1 / ".mcp.json").write_text(
-                    json.dumps({"mcpServers": {"smoke-mcp": {"command": "npx", "args": ["-y", "smoke"]}}}),
-                    encoding="utf-8",
-                )
+        base = Path(tempfile.mkdtemp(prefix="smoke-profiles-"))
+        skill_src = (
+            "---\nname: smoke-skill\ndescription: Smoke test skill.\n---\nFollow instructions.\n"
+        )
+        mcp_src = json.dumps({"mcpServers": {"smoke-mcp": {"command": "npx", "args": ["-y", "smoke"]}}})
+        try:
+            for prof in profiles:
+                with self.subTest(profile=prof):
+                    pdir = base / prof
+                    ws1, home1 = pdir / "ws1", pdir / "home1"
+                    ws2, home2 = pdir / "ws2", pdir / "home2"
+                    sk = ws1 / ".claude" / "skills" / "smoke-skill"
+                    sk.mkdir(parents=True)
+                    home1.mkdir(parents=True)
+                    ws2.mkdir(parents=True)
+                    home2.mkdir(parents=True)
 
-                c_m, d_m, e_m = run_cli(
-                    "migrate", "--source", "claude-code", "--target", prof,
-                    "--workspace", str(ws1), "--home", str(home1),
-                    "--scope", "project", "--categories", "instructions,skills,mcp",
-                )
-                self.assertEqual(c_m, 0, f"{prof} migrate failed: {e_m}")
-                self.assertTrue(d_m["ok"])
-                self.assertEqual(d_m["conflicts"], [])
-                self.assertFalse((ws1 / ".migration-review").exists())
-                self.assertFalse((home1 / ".agent-skills-setup-backups").exists())
+                    # Seed minimal Claude Code source project Skill, rule, MCP
+                    (ws1 / "CLAUDE.md").write_text("Shared root note.\n", encoding="utf-8")
+                    (sk / "SKILL.md").write_text(skill_src, encoding="utf-8")
+                    (ws1 / ".mcp.json").write_text(mcp_src, encoding="utf-8")
 
-                c_i, d_i, e_i = run_cli(
-                    "inspect", "--profiles", prof, "--workspace", str(ws1), "--home", str(home1), "--summary",
-                )
-                self.assertEqual(c_i, 0, f"{prof} inspect failed: {e_i}")
-                self.assertTrue(d_i["ok"])
+                    c_m, d_m, e_m = run_cli(
+                        "migrate", "--source", "claude-code", "--target", prof,
+                        "--workspace", str(ws1), "--home", str(home1),
+                        "--scope", "project", "--categories", "instructions,skills,mcp",
+                    )
+                    self.assertEqual(c_m, 0, f"{prof} migrate failed: {e_m}")
+                    self.assertTrue(d_m["ok"])
+                    self.assertEqual(d_m["conflicts"], [])
+                    self.assertFalse((ws1 / ".migration-review").exists())
+                    self.assertFalse((home1 / ".agent-skills-setup-backups").exists())
 
-                bundle = base / f"bundle-{prof}"
-                c_ex, d_ex, e_ex = run_cli(
-                    "export-device", "--profiles", prof, "--workspace", str(ws1), "--home", str(home1),
-                    "--scope", "all", "--output", str(bundle),
-                )
-                self.assertEqual(c_ex, 0, f"{prof} export-device failed: {e_ex}")
-                self.assertTrue((bundle / "MIGRATION.md").is_file())
+                    c_i, d_i, e_i = run_cli(
+                        "inspect", "--profiles", prof, "--workspace", str(ws1), "--home", str(home1), "--summary",
+                    )
+                    self.assertEqual(c_i, 0, f"{prof} inspect failed: {e_i}")
+                    self.assertTrue(d_i["ok"])
 
-                c_im, d_im, e_im = run_cli(
-                    "import-device", "--input", str(bundle), "--target", "same",
-                    "--workspace", str(ws2), "--home", str(home2),
-                )
-                self.assertEqual(c_im, 0, f"{prof} import-device failed: {e_im}")
-                self.assertTrue(d_im["ok"])
-                self.assertEqual(d_im["conflicts"], [])
-                self.assertFalse((ws2 / ".migration-review").exists())
-                self.assertFalse((home2 / ".agent-skills-setup-backups").exists())
-                # Verify full-copy (zero symlinks anywhere under migrated targets)
-                for created in (*ws2.rglob("*"), *home2.rglob("*")):
-                    self.assertFalse(created.is_symlink(), f"Unexpected symlink created for {prof}: {created}")
+                    bundle = pdir / "bundle"
+                    c_ex, d_ex, e_ex = run_cli(
+                        "export-device", "--profiles", prof, "--workspace", str(ws1), "--home", str(home1),
+                        "--scope", "all", "--output", str(bundle),
+                    )
+                    self.assertEqual(c_ex, 0, f"{prof} export-device failed: {e_ex}")
+                    self.assertTrue((bundle / "MIGRATION.md").is_file())
+
+                    c_im, d_im, e_im = run_cli(
+                        "import-device", "--input", str(bundle), "--target", "same",
+                        "--workspace", str(ws2), "--home", str(home2),
+                    )
+                    self.assertEqual(c_im, 0, f"{prof} import-device failed: {e_im}")
+                    self.assertTrue(d_im["ok"])
+                    self.assertEqual(d_im["conflicts"], [])
+                    self.assertFalse((ws2 / ".migration-review").exists())
+                    self.assertFalse((home2 / ".agent-skills-setup-backups").exists())
+                    # Verify full-copy (zero symlinks anywhere under migrated targets)
+                    for root_dir in (ws2, home2):
+                        for dirpath, dirnames, filenames in os.walk(root_dir, followlinks=False):
+                            dp = Path(dirpath)
+                            self.assertFalse(dp.is_symlink(), f"Unexpected symlink dir for {prof}: {dp}")
+                            for name in (*dirnames, *filenames):
+                                entry = dp / name
+                                self.assertFalse(entry.is_symlink(), f"Unexpected symlink created for {prof}: {entry}")
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
 
     def test_strict_boundary_no_stray_dirs_and_agent_handoff(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

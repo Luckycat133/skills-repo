@@ -4,10 +4,12 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import stat
+import subprocess
 import tomllib
 import unittest
 
-from support import WorkspaceTestCase
+from support import WorkspaceTestCase, load_script_module
 
 
 class SecurityAndCliEdgeCaseTests(WorkspaceTestCase):
@@ -265,6 +267,63 @@ class SecurityAndCliEdgeCaseTests(WorkspaceTestCase):
         self.assertEqual(err_int["error"], "unsafe_backup_path")
         self.assertEqual(existing_claude.read_text(encoding="utf-8"), "# Original Claude instructions\n")
         self.assertEqual(list(real_sub.iterdir()), [])
+
+    def test_atomic_write_bytes_enforces_0600_and_rejects_symlink_dst(self) -> None:
+        mod = load_script_module()
+        dst = self.ws / "secret.env"
+        mod.atomic_write_bytes(dst, b"API_KEY=tok\n", mode=0o600, private_parent=True)
+        self.assertTrue(dst.is_file())
+        # POSIX file mode bits (0o600 / 0o700) are not enforceable on Windows:
+        # stat.S_IMODE reports 0o666 there regardless of the requested mode.
+        # atomic_write_bytes already applies the Windows ACL-based private path
+        # check instead (see _require_private_windows_path).
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(dst.stat().st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(self.ws.stat().st_mode), 0o700)
+
+        outside = self.root / "outside_secret.env"
+        outside.write_text("ORIGINAL", encoding="utf-8")
+        link_dst = self.ws / "linked_secret.env"
+        os.symlink(outside, link_dst)
+        with self.assertRaises(mod.SafetyRefusalError) as ctx:
+            mod.atomic_write_bytes(link_dst, b"OVERWRITE", mode=0o600)
+        self.assertEqual(ctx.exception.code, "symlink_escape")
+        with self.assertRaises(mod.SafetyRefusalError) as ctx_nr:
+            mod.atomic_write_bytes(link_dst, b"OVERWRITE", mode=0o600, no_replace=True)
+        self.assertEqual(ctx_nr.exception.code, "symlink_escape")
+        self.assertEqual(outside.read_text(encoding="utf-8"), "ORIGINAL")
+
+    def test_malformed_jsonc_and_dotenv_redaction_no_secret_leak(self) -> None:
+        mod = load_script_module()
+        secret_tok = "sk-live-secret-token-999999"
+        raw_env = f"OPENAI_API_KEY={secret_tok}\nAPP_ENV=prod\n"
+        redacted, found = mod.parse_dotenv_secrets(raw_env, redact=True)
+        self.assertNotIn(secret_tok, redacted)
+        self.assertEqual([s["name"] for s in found], ["OPENAI_API_KEY"])
+        self.assertEqual(mod.load_jsonc(""), {})
+        with self.assertRaises(json.JSONDecodeError):
+            mod.load_jsonc("{\n  \"broken\": [1, 2\n}")
+
+    def test_git_path_status_transitions_with_worktree_cache(self) -> None:
+        mod = load_script_module()
+        repo_dir = self.root / "git_cache_repo"
+        repo_dir.mkdir()
+        target = repo_dir / "notes.md"
+        target.write_text("hello\n", encoding="utf-8")
+
+        self.assertEqual(mod.git_path_status(target), "not-git")
+
+        subprocess.run(["git", "init", "-q", str(repo_dir)], check=True)
+        self.assertIsInstance(mod._GIT_WORKTREE_ROOT_CACHE, dict)
+        self.assertEqual(mod.git_path_status(target), "untracked-unignored")
+
+        subprocess.run(["git", "-C", str(repo_dir), "add", "notes.md"], check=True)
+        self.assertEqual(mod.git_path_status(target), "tracked")
+
+        (repo_dir / ".gitignore").write_text("*.log\n", encoding="utf-8")
+        ignored_target = repo_dir / "debug.log"
+        ignored_target.write_text("trace\n", encoding="utf-8")
+        self.assertEqual(mod.git_path_status(ignored_target), "ignored")
 
 
 if __name__ == "__main__":

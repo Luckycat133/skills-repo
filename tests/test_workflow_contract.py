@@ -1,9 +1,7 @@
 """Documentation/rubric contracts only, not model or native-client execution."""
 from __future__ import annotations
-import ast
 import json
 from pathlib import Path
-import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,8 +26,9 @@ class WorkflowContract(unittest.TestCase):
         import package_skill as package  # noqa: PLC0415
         admitted = {p.relative_to(SKILL).as_posix() for p in package.package_files()}
         self.assertIn("scripts/migrate_context.py", admitted)
-        self.assertEqual([p for p in admitted if p.endswith(".py")], ["scripts/migrate_context.py"])
-        guidance = admitted - {"scripts/migrate_context.py"}
+        expected_py = ["scripts/migrate_context.py", *sorted(package.SIBLING_SCRIPT_REL_PATHS)]
+        self.assertEqual(sorted(p for p in admitted if p.endswith(".py")), sorted(expected_py))
+        guidance = admitted - set(expected_py)
         for name in ("references/cli-workflow.md", "references/registry-v2.md"):
             self.assertIn(name, guidance)
         self.assertEqual(len([p for p in guidance if re.fullmatch(r"references/products/[^/]+\.md", p)]), 91)
