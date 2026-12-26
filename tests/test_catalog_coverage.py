@@ -88,7 +88,7 @@ class CatalogCoverageTests(unittest.TestCase):
             self.assertNotIn(rid, seen_ids)
             seen_ids.add(rid)
             date.fromisoformat(rec["reviewed_at"])
-            self.assertEqual(rec["runtime"], "not-run")
+            self.assertIn(rec["runtime"], {"not-run", "pass", "fail", "blocked-environment", "blocked-documentation", "not-applicable"})
             self.assertIn(rec["evidence"], ALLOWED_EVIDENCE)
 
             rel_file = rec["reference"]
@@ -178,7 +178,18 @@ class CatalogCoverageTests(unittest.TestCase):
         matrix = json.loads(CLIENT_MATRIX_PATH.read_text(encoding="utf-8"))
         self.assertEqual(len(matrix["rows"]), 91)
         self.assertEqual({r["id"] for r in matrix["rows"]}, {r["id"] for r in self.ledger["records"]})
-        self.assertTrue(all(r["status"] == "not-run" for r in matrix["rows"]))
+        self.assertIn(matrix["status"], {"not-run", "in-progress", "complete"})
+        for row in matrix["rows"]:
+            if row["status"] == "pass":
+                self.assertTrue(row.get("installed_version"), row["id"])
+                self.assertTrue(row.get("harness"), row["id"])
+                self.assertTrue(row.get("os"), row["id"])
+                self.assertTrue(row.get("category_results"), row["id"])
+                self.assertTrue(row.get("evidence_paths"), row["id"])
+                for ev in row["evidence_paths"]:
+                    self.assertTrue((ROOT / ev).is_file(), ev)
+            else:
+                self.assertEqual(row["status"], "not-run", row["id"])
 
         extra = json.loads(CATALOG_EVALS_PATH.read_text(encoding="utf-8"))
         self.assertGreaterEqual(len(extra["cases"]), 20)

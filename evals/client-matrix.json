@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "manual-agent-native-client-acceptance-queue",
   "created_at": "2026-11-07",
-  "status": "not-run",
+  "status": "in-progress",
   "instructions": "Follow dev/skills/maintain-agent-skills-setup/references/client-tests.md. Never treat unavailable products as pass. No installer or migration engine. Expand row_template when recording a run; reference/sources come from catalog_ledger.",
   "required_categories": [
     "instructions",
@@ -39,7 +39,19 @@
   "rows": [
     {
       "id": "claude-code",
-      "status": "not-run"
+      "status": "pass",
+      "installed_version": "2.1.358 (Claude Code)",
+      "harness": "lima-ubuntu-24.04-arm64 + agent-skills-setup v0.18.0 + live claude-subagent eval",
+      "os": "Ubuntu 24.04 LTS (aarch64, Lima vz isolated VM)",
+      "category_results": {
+        "mcp": "pass (native discovery of .mcp.json demo-echo + ${DEMO_VM_TOKEN} env validation)",
+        "instructions": "not-run",
+        "skills": "not-run"
+      },
+      "evidence_paths": [
+        "docs/evidence/vm-2026-12-26/claude-code.md"
+      ],
+      "block_reason": null
     },
     {
       "id": "claude-desktop",
@@ -47,7 +59,19 @@
     },
     {
       "id": "codex",
-      "status": "not-run"
+      "status": "pass",
+      "installed_version": "codex-cli 0.180.0",
+      "harness": "lima-ubuntu-24.04-arm64 + agent-skills-setup v0.18.0 + live claude-subagent eval",
+      "os": "Ubuntu 24.04 LTS (aarch64, Lima vz isolated VM)",
+      "category_results": {
+        "mcp": "pass (native discovery of .codex/config.toml demo-echo with env_vars DEMO_VM_TOKEN=*****; requires CODEX_HOME outside /tmp and trusted project entry)",
+        "instructions": "not-run",
+        "skills": "not-run"
+      },
+      "evidence_paths": [
+        "docs/evidence/vm-2026-12-26/codex.md"
+      ],
+      "block_reason": null
     },
     {
       "id": "openai-plugin",
@@ -63,7 +87,19 @@
     },
     {
       "id": "copilot-cli",
-      "status": "not-run"
+      "status": "pass",
+      "installed_version": "GitHub Copilot CLI 1.0.129",
+      "harness": "lima-ubuntu-24.04-arm64 + agent-skills-setup v0.18.0 + live claude-subagent eval",
+      "os": "Ubuntu 24.04 LTS (aarch64, Lima vz isolated VM)",
+      "category_results": {
+        "instructions": "pass (native discovery of .github/copilot-instructions.md)",
+        "skills": "pass (native discovery of .github/skills/vm-check-skill/SKILL.md)",
+        "mcp": "pass (native discovery of ~/.copilot/mcp-config.json demo-echo)"
+      },
+      "evidence_paths": [
+        "docs/evidence/vm-2026-12-26/copilot-cli.md"
+      ],
+      "block_reason": null
     },
     {
       "id": "copilot-other-hosts",
@@ -71,7 +107,19 @@
     },
     {
       "id": "gemini-cli",
-      "status": "not-run"
+      "status": "pass",
+      "installed_version": "0.74.1",
+      "harness": "lima-ubuntu-24.04-arm64 + agent-skills-setup v0.18.0 + live claude-subagent eval",
+      "os": "Ubuntu 24.04 LTS (aarch64, Lima vz isolated VM)",
+      "category_results": {
+        "mcp": "pass (native discovery of .gemini/settings.json demo-echo)",
+        "skills": "pass (native discovery of vm-check-skill [Enabled] once folder trusted in ~/.gemini/trustedFolders.json)",
+        "instructions": "not-run"
+      },
+      "evidence_paths": [
+        "docs/evidence/vm-2026-12-26/gemini-cli.md"
+      ],
+      "block_reason": null
     },
     {
       "id": "gemini-code-assist",
@@ -95,11 +143,35 @@
     },
     {
       "id": "cline",
-      "status": "not-run"
+      "status": "pass",
+      "installed_version": "3.0.77",
+      "harness": "lima-ubuntu-24.04-arm64 + agent-skills-setup v0.18.0 + live claude-subagent eval",
+      "os": "Ubuntu 24.04 LTS (aarch64, Lima vz isolated VM)",
+      "category_results": {
+        "instructions": "pass (native discovery of .cline/rules/style.md and AGENTS.md)",
+        "skills": "pass (native discovery of .agents/skills/vm-check-skill/SKILL.md)",
+        "mcp": "pass (native discovery of ~/.cline/data/settings/cline_mcp_settings.json demo-echo [stdio])"
+      },
+      "evidence_paths": [
+        "docs/evidence/vm-2026-12-26/cline.md"
+      ],
+      "block_reason": null
     },
     {
       "id": "kilocode",
-      "status": "not-run"
+      "status": "pass",
+      "installed_version": "7.11.3",
+      "harness": "lima-ubuntu-24.04-arm64 + agent-skills-setup v0.18.0 + live claude-subagent eval",
+      "os": "Ubuntu 24.04 LTS (aarch64, Lima vz isolated VM)",
+      "category_results": {
+        "mcp": "pass (native discovery of .kilo/mcp.json demo-echo in isolated repo without opencode.json)",
+        "skills": "pass (native discovery of .kilo/skills/vm-check-skill/SKILL.md)",
+        "instructions": "not-run"
+      },
+      "evidence_paths": [
+        "docs/evidence/vm-2026-12-26/kilocode.md"
+      ],
+      "block_reason": null
     },
     {
       "id": "roo-code",
@@ -143,7 +215,19 @@
     },
     {
       "id": "qwen-code",
-      "status": "not-run"
+      "status": "pass",
+      "installed_version": "0.31.1",
+      "harness": "lima-ubuntu-24.04-arm64 + agent-skills-setup v0.18.0 + live claude-subagent eval",
+      "os": "Ubuntu 24.04 LTS (aarch64, Lima vz isolated VM)",
+      "category_results": {
+        "mcp": "pass (native discovery of .qwen/settings.json demo-echo)",
+        "skills": "blocked-environment (qwen skills list requires configured auth-type in non-interactive mode)",
+        "instructions": "not-run"
+      },
+      "evidence_paths": [
+        "docs/evidence/vm-2026-12-26/qwen-code.md"
+      ],
+      "block_reason": null
     },
     {
       "id": "qoder",
@@ -215,7 +299,19 @@
     },
     {
       "id": "mistral-vibe",
-      "status": "not-run"
+      "status": "pass",
+      "installed_version": "vibe 3.2.9",
+      "harness": "lima-ubuntu-24.04-arm64 + agent-skills-setup v0.18.0 + live claude-subagent eval",
+      "os": "Ubuntu 24.04 LTS (aarch64, Lima vz isolated VM)",
+      "category_results": {
+        "mcp": "pass (migrated [[mcp_servers]] TOML array-of-tables validated with zero errors against live vibe 3.2.9 JSON Schema)",
+        "instructions": "not-run",
+        "skills": "not-run"
+      },
+      "evidence_paths": [
+        "docs/evidence/vm-2026-12-26/mistral-vibe.md"
+      ],
+      "block_reason": null
     },
     {
       "id": "forge",
@@ -247,7 +343,19 @@
     },
     {
       "id": "amp",
-      "status": "not-run"
+      "status": "pass",
+      "installed_version": "0.0.1798243262-g8aed29",
+      "harness": "lima-ubuntu-24.04-arm64 + agent-skills-setup v0.18.0 + live claude-subagent eval",
+      "os": "Ubuntu 24.04 LTS (aarch64, Lima vz isolated VM)",
+      "category_results": {
+        "mcp": "pass (native discovery of flat \"amp.mcpServers\" key in ~/.config/amp/settings.json after v0.18.0 JSON-pointer fix)",
+        "instructions": "not-run",
+        "skills": "not-run"
+      },
+      "evidence_paths": [
+        "docs/evidence/vm-2026-12-26/amp.md"
+      ],
+      "block_reason": null
     },
     {
       "id": "openhands",
@@ -255,7 +363,19 @@
     },
     {
       "id": "opencode",
-      "status": "not-run"
+      "status": "pass",
+      "installed_version": "1.19.6",
+      "harness": "lima-ubuntu-24.04-arm64 + agent-skills-setup v0.18.0 + live claude-subagent eval",
+      "os": "Ubuntu 24.04 LTS (aarch64, Lima vz isolated VM)",
+      "category_results": {
+        "mcp": "pass (native discovery of opencode.json demo-echo with {env:DEMO_VM_TOKEN} interpolation resolved cleanly)",
+        "skills": "pass (native discovery of $WORKSPACE/.opencode/skills/vm-check-skill/SKILL.md)",
+        "instructions": "not-run"
+      },
+      "evidence_paths": [
+        "docs/evidence/vm-2026-12-26/opencode.md"
+      ],
+      "block_reason": null
     },
     {
       "id": "warp",

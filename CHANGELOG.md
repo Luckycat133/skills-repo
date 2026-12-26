@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.18.0] — 2026-12-26
+
+- **Real-VM 10-client native runtime fixes (Ubuntu 24.04 ARM64 Lima lab + live `claude-subagent` eval)**:
+  - **Amp (`amp 0.0.1798243262`)**: Fixed `~/.config/amp/settings.json` MCP key path from nested `{"amp": {"mcpServers": ...}}` to native flat dotted key `"/amp.mcpServers"` (`{"amp.mcpServers": ...}`), with legacy nested fallback read so real `amp mcp list` natively discovers migrated servers.
+  - **OpenCode (`opencode 1.19.6`)**: Switched redacted MCP `environment`/`headers` placeholders to OpenCode's native `{env:VAR}` syntax (since OpenCode does not substitute shell-style `${VAR}`) and updated placeholder recognition so `{env:VAR}` round-trips without secret misclassification.
+  - **Mistral Vibe (`vibe 3.2.9`)**: Implemented native `[[mcp_servers]]` TOML array-of-tables read/write (`mcp_style = "vibe_toml"`, `name`/`transport`/`command`/`args`/`[mcp_servers.env]`/`url`/`[mcp_servers.auth]`) matching `vibe config schema` instead of Codex's `[mcp_servers.<name>]` map.
+- **Agent verification UX & real `evals/client-matrix.json` evidence**: Added a verified non-interactive native discovery command cheatsheet in `skills/agent-skills-setup/references/verification.md` (covering `cline config rules|skills|mcp`, `codex` `CODEX_HOME` outside `/tmp`, `gemini` folder trust, `opencode`/`kilocode` `debug config`, `copilot` CLI, `amp`, and `vibe config schema`), and recorded 10 live VM-verified client rows with redacted evidence under `docs/evidence/vm-2026-12-26/` (leaving the remaining 81 desktop GUI / unverified rows honestly `not-run`).
+- **Homebrew Tap & PyPI OIDC Trusted Publishing**: Added `.github/workflows/publish.yml` (SHA-pinned OIDC `pypa/gh-action-pypi-publish` with `environment: pypi`), upgraded `pyproject.toml` to PEP 639 (`license = "MIT"`, zero `setuptools` warnings), and documented `brew install luckycat133/tap/agent-skills-setup`.
+
 ## [0.17.0] — 2026-12-26
 
 - **Zero-clone 1-command CLI (`pyproject.toml`) & native `pre-commit` hook (`.pre-commit-hooks.yaml`)**: Added zero-dependency PEP 621 packaging (`agent-skills-setup` console script mapped directly to `skills/agent-skills-setup/scripts/migrate_context.py` with zero duplicated code or runtime deps) so teams can run `uvx --from git+https://github.com/Luckycat133/skills-repo@<tag> agent-skills-setup doctor --workspace . --format pretty` or drop `agent-skills-setup-doctor` straight into `.pre-commit-config.yaml`.

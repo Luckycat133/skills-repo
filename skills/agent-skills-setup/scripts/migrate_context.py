@@ -71,7 +71,7 @@ _ensure_python_311()
 import tomllib
 
 D = chr(36)  # "$" placeholder prefix to keep template syntax intact
-SCHEMA_VERSION = "0.17.0"
+SCHEMA_VERSION = "0.18.0"
 
 PROFILE_ALIASES: dict[str, str] = {
     "claude": "claude-code", "claude-code": "claude-code", "cursor": "cursor",
@@ -124,14 +124,14 @@ SENSITIVE_KEY_RE = re.compile(
 SECRET_VALUE_RE = re.compile(
     r"(?:^sk-[A-Za-z0-9_-]{8,}|^gh[pousr]_[A-Za-z0-9_]{8,}|^github_pat_[A-Za-z0-9_]{10,}|"
     r"^xox[baprs]-[A-Za-z0-9-]{8,}|^AIza[0-9A-Za-z_-]{16,}|^AKIA[0-9A-Z]{12,}|"
-    r"^Bearer\s+(?!\$\{)\S+|[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:[^/\s@]+@)"
+    r"^Bearer\s+(?!\$\{|\{env:[A-Za-z_][A-Za-z0-9_]*\})\S+|[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:[^/\s@]+@)"
 )
 PY_ENV_LOOKUP_RE = re.compile(
     r"""os\.(?:environ\[(['"])[A-Za-z_][A-Za-z0-9_]*\1\]|(?:getenv|environ\.get)\((['"])[A-Za-z_][A-Za-z0-9_]*\2\))"""
 )
-ENV_PLACEHOLDER_RE = re.compile(r"^\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}$")
+ENV_PLACEHOLDER_RE = re.compile(r"^(?:\$\{(?:env:)?|\{env:)([A-Za-z_][A-Za-z0-9_]*)\}$")
 INPUT_PLACEHOLDER_RE = re.compile(r"^\$\{input:([A-Za-z0-9_.-]+)\}$")
-BEARER_ENV_RE = re.compile(r"^Bearer\s+\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}$", re.IGNORECASE)
+BEARER_ENV_RE = re.compile(r"^Bearer\s+(?:\$\{(?:env:)?|\{env:)([A-Za-z_][A-Za-z0-9_]*)\}$", re.IGNORECASE)
 URL_USERINFO_RE = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s:@]+):([^/\s@]+)@(.*)$")
 URL_QUERY_SECRET_RE = re.compile(r"([?&](?:token|api_key|apikey|key|secret|password|access_token)=)([^&#\s]+)", re.IGNORECASE)
 ARG_SECRET_FLAG_RE = re.compile(r"--?(?:api[-_]?key|token|secret|password|auth[-_]?token|authorization|auth|header|headers)", re.IGNORECASE)
@@ -150,7 +150,7 @@ INLINE_SECRET_RE = re.compile(
     r"github_pat_[A-Za-z0-9_]{10,}|xox[baprs]-[A-Za-z0-9-]{8,}|"
     r"AIza[0-9A-Za-z_-]{16,}|AKIA[0-9A-Z]{12,})(?![A-Za-z0-9_-])"
 )
-BEARER_LITERAL_RE = re.compile(r"\bBearer\s+(?!" + re.escape(D + "{") + r")[^\s'\"\x60]+")
+BEARER_LITERAL_RE = re.compile(r"\bBearer\s+(?!" + re.escape(D + "{") + r"|\{env:[A-Za-z_][A-Za-z0-9_]*\})[^\s'\"\x60]+")
 SECTION_RE = re.compile(
     r"<!-- agent-skills-setup:begin id=([A-Za-z0-9_.:-]+) sha256=([0-9a-f]+) -->\n"
     r"(.*?)<!-- agent-skills-setup:end id=\1 -->\n?",
@@ -821,15 +821,17 @@ def _looks_like_placeholder(v: Any) -> bool:
     return isinstance(v, str) and bool(_is_env_or_input_placeholder(v) or BEARER_ENV_RE.match(v))
 
 
-def _format_env_ref(var_name: str, *, vscode: bool = False) -> str:
+def _format_env_ref(var_name: str, *, vscode: bool = False, opencode: bool = False) -> str:
+    if opencode:
+        return f"{{env:{var_name}}}"
     return f"${{env:{var_name}}}" if vscode else f"${{{var_name}}}"
 
 
-def _normalize_placeholder_ref(value: str, *, vscode: bool = False, allow_bearer: bool = False) -> str | None:
+def _normalize_placeholder_ref(value: str, *, vscode: bool = False, opencode: bool = False, allow_bearer: bool = False) -> str | None:
     if allow_bearer and (bm := BEARER_ENV_RE.match(value)):
-        return f"Bearer {_format_env_ref(bm.group(1), vscode=vscode)}"
+        return f"Bearer {_format_env_ref(bm.group(1), vscode=vscode, opencode=opencode)}"
     if em := ENV_PLACEHOLDER_RE.match(value):
-        return _format_env_ref(em.group(1), vscode=vscode)
+        return _format_env_ref(em.group(1), vscode=vscode, opencode=opencode)
     return None
 
 
@@ -1111,8 +1113,8 @@ def normalize_mcp_entry(name: str, raw: dict[str, Any], source_style: str = "mcp
         headers={str(k): (_normalize_placeholder_ref(str(v), allow_bearer=True) or str(v)) for k, v in (raw.get("headers") or {}).items()},
         disabled=disabled, timeout=raw.get("timeout") if raw.get("timeout") is not None else raw.get("timeoutSeconds"),
         startup_timeout_sec=raw.get("startup_timeout_sec"), tool_timeout_sec=raw.get("tool_timeout_sec"),
-        tool_allow=[str(x) for x in (raw.get("includeTools") or raw.get("enabledTools") or raw.get("allowedTools") or [])],
-        tool_deny=[str(x) for x in (raw.get("excludeTools") or raw.get("disabledTools") or [])],
+        tool_allow=[str(x) for x in (raw.get("includeTools") or raw.get("enabledTools") or raw.get("allowedTools") or raw.get("enabled_tools") or [])],
+        tool_deny=[str(x) for x in (raw.get("excludeTools") or raw.get("disabledTools") or raw.get("disabled_tools") or [])],
         stripped_grants=grants, knob_only=not cmd and not url and any(k in raw for k in ("enabled", "disabled", "exposeTools")),
     )
 
@@ -1122,7 +1124,15 @@ class UnrepresentableMcpServer(Exception):
 
 
 def vscode_env(value: str) -> str:
-    return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", r"${env:\1}", value)
+    return re.sub(r"(?:\$\{(?:env:)?|\{env:)([A-Za-z_][A-Za-z0-9_]*)\}", r"${env:\1}", value)
+
+
+def standard_env(value: str) -> str:
+    return re.sub(r"(?:\$\{env:|\{env:)([A-Za-z_][A-Za-z0-9_]*)\}", r"${\1}", value)
+
+
+def opencode_env(value: str) -> str:
+    return re.sub(r"\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}", r"{env:\1}", value)
 
 
 def _serialize_zed_mcp_entry(srv: NormalizedMcp, url: str | None, args: list[str], env_out: dict[str, str], hdr_out: dict[str, str]) -> dict[str, Any]:
@@ -1161,31 +1171,38 @@ def serialize_mcp_for_json_style(srv: NormalizedMcp, target_style: str, redact_s
         notes.append("Pi knob-only override lacks command/url; preserved enabled flag only")
 
     vs = target_style == "vscode"
+    oc = target_style == "opencode"
     url, args = srv.resolved_url_and_args(redact_secrets)
     if vs:
         args = [vscode_env(arg) for arg in args]
         url = vscode_env(url) if url else url
+    elif oc:
+        args = [opencode_env(arg) for arg in args]
+        url = opencode_env(url) if url else url
+    else:
+        args = [standard_env(arg) for arg in args]
+        url = standard_env(url) if url else url
 
     env_out: dict[str, str] = {}
     for k, v in srv.env.items():
-        if ref := _normalize_placeholder_ref(v, vscode=vs):
+        if ref := _normalize_placeholder_ref(v, vscode=vs, opencode=oc):
             env_out[k] = ref
         elif INPUT_PLACEHOLDER_RE.match(v):
             if not vs:
                 notes.append(f"VS Code ${{input:...}} in '{k}' requires rebinding on {target_style}")
             env_out[k] = v
         elif redact_secrets and is_secret_kv(k, v):
-            env_out[k] = _format_env_ref(k, vscode=vs)
+            env_out[k] = _format_env_ref(k, vscode=vs, opencode=oc)
         else:
             env_out[k] = v
 
     hdr_out: dict[str, str] = {}
     for k, v in srv.headers.items():
-        if ref := _normalize_placeholder_ref(v, vscode=vs, allow_bearer=True):
+        if ref := _normalize_placeholder_ref(v, vscode=vs, opencode=oc, allow_bearer=True):
             hdr_out[k] = ref
         elif redact_secrets and "${input:" not in v:
             binding = srv.header_binding(k, v)
-            hdr_out[k] = vscode_env(binding) if vs else binding
+            hdr_out[k] = vscode_env(binding) if vs else (opencode_env(binding) if oc else binding)
         else:
             hdr_out[k] = v
 
@@ -1249,6 +1266,111 @@ def toml_str(val: str) -> str:
 
 def toml_key(key: str) -> str:
     return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else toml_str(key)
+
+
+def render_vibe_toml_server_block(srv: NormalizedMcp, redact_secrets: bool, key_path: str = "mcp_servers") -> tuple[str | None, list[str], bool]:
+    """Render a Mistral Vibe 3.x [[mcp_servers]] array-of-tables TOML entry."""
+    notes = [f"Excluded non-portable grants: {', '.join(sorted(srv.stripped_grants))}"] if srv.stripped_grants else []
+    if srv.knob_only:
+        notes.append(f"Deferred knob-only MCP entry '{srv.name}': Mistral Vibe requires command or url")
+        return None, notes, False
+    if srv.url and srv.transport == "sse":
+        notes.append(f"Deferred SSE MCP entry '{srv.name}': Mistral Vibe schema supports stdio, http, and streamable-http")
+        return None, notes, False
+    if srv.tool_allow:
+        notes.append(f"Deferred MCP entry '{srv.name}': Mistral Vibe schema cannot preserve tool allowlists (only disabled_tools)")
+        return None, notes, False
+
+    arr_name = ".".join(toml_key(k) for k in split_key_path(key_path or "mcp_servers"))
+    url, args = srv.resolved_url_and_args(redact_secrets)
+    has_lit = not redact_secrets and bool((srv.url and inspect_url_secrets(srv.url)[1]) or (srv.args and inspect_args_secrets(srv.args)[1]))
+    transport = ("http" if srv.transport == "http" else "streamable-http") if url else "stdio"
+
+    lines = [
+        f"[[{arr_name}]]",
+        f"name = {toml_str(srv.name)}",
+        f"transport = {toml_str(transport)}",
+    ]
+    if url:
+        lines.append(f"url = {toml_str(url)}")
+    else:
+        if not srv.command:
+            notes.append(f"Deferred stdio MCP entry '{srv.name}': missing command")
+            return None, notes, False
+        lines.append(f"command = {toml_str(srv.command)}")
+        if args:
+            lines.append(f"args = [{', '.join(toml_str(a) for a in args)}]")
+        if srv.cwd:
+            lines.append(f"cwd = {toml_str(srv.cwd)}")
+    if srv.disabled:
+        lines.append("disabled = true")
+    for key in ("startup_timeout_sec", "tool_timeout_sec"):
+        value = getattr(srv, key)
+        if key == "tool_timeout_sec" and value is None:
+            value = srv.timeout
+        if value is not None:
+            if type(value) not in (int, float) or not 0 < value < float("inf"):
+                return None, [f"Invalid {key}"], False
+            lines.append(f"{key} = {value}")
+    if srv.tool_deny:
+        lines.append(f"disabled_tools = [{', '.join(toml_str(x) for x in srv.tool_deny)}]")
+
+    if not url and srv.env:
+        env_out: dict[str, str] = {}
+        for k, v in srv.env.items():
+            if ref := _normalize_placeholder_ref(v):
+                env_out[k] = ref
+            elif INPUT_PLACEHOLDER_RE.match(v):
+                env_out[k] = v
+                notes.append(f"input_placeholder_requires_rebinding: '{k}' in '{srv.name}'")
+            elif redact_secrets and is_secret_kv(k, v):
+                env_out[k] = _format_env_ref(k)
+            else:
+                env_out[k] = v
+                has_lit = has_lit or is_secret_kv(k, v)
+        if env_out:
+            lines.append("")
+            lines.append(f"[{arr_name}.env]")
+            for k, v in env_out.items():
+                lines.append(f"{toml_key(k)} = {toml_str(v)}")
+
+    if url and srv.headers:
+        api_key_env: str | None = None
+        api_key_is_bearer = True
+        extra_hdrs: dict[str, str] = {}
+        for hk, hv in srv.headers.items():
+            bm, em = BEARER_ENV_RE.match(hv), ENV_PLACEHOLDER_RE.match(hv)
+            if hk.lower() == "authorization" and bm:
+                api_key_env = bm.group(1)
+                api_key_is_bearer = True
+            elif hk.lower() == "authorization" and em:
+                api_key_env = em.group(1)
+                api_key_is_bearer = False
+            elif hk.lower() == "authorization" and redact_secrets and "${input:" not in hv:
+                binding = srv.header_binding(hk, hv)
+                bm2 = BEARER_ENV_RE.match(binding)
+                em2 = ENV_PLACEHOLDER_RE.match(binding)
+                api_key_is_bearer = bool(bm2)
+                api_key_env = (bm2 or em2).group(1) if (bm2 or em2) else _env_var_token(f"{srv.name}_API_KEY")
+            elif redact_secrets and "${input:" not in hv:
+                extra_hdrs[hk] = srv.header_binding(hk, hv)
+            else:
+                extra_hdrs[hk] = hv
+                has_lit = has_lit or is_secret_kv(hk, hv)
+        if api_key_env:
+            lines.append("")
+            lines.append(f"[{arr_name}.auth]")
+            lines.append('type = "static"')
+            lines.append(f"api_key_env = {toml_str(api_key_env)}")
+            if not api_key_is_bearer:
+                lines.append('api_key_format = "{token}"')
+        if extra_hdrs:
+            lines.append("")
+            lines.append(f"[{arr_name}.headers]")
+            for k, v in extra_hdrs.items():
+                lines.append(f"{toml_key(k)} = {toml_str(v)}")
+
+    return "\n".join(lines) + "\n", notes, has_lit
 
 
 def render_codex_toml_server_block(srv: NormalizedMcp, redact_secrets: bool, key_path: str = "mcp_servers") -> tuple[str | None, list[str], bool]:
@@ -1465,7 +1587,7 @@ _STATIC_PROFILE_SPECS: dict[str, dict[str, Any]] = {
     "augment-code": dict(pdir=".augment", udir=".augment", prules=True, urules=True, pskills=True, uskills=True, pcmds=True, ucmds=True, pagents=True, pmcp="settings.json", umcp="settings.json", legacy=[("instructions", "project", ".augment-guidelines")], rule_glob_style="globs_md", user_rules_always_apply=True),
     "factory-droid": dict(pdir=".factory", udir=".factory", pdoc="AGENTS.md", pskills=True, uskills=True, pcmds=True, ucmds=True, pagents="droids", uagents="droids", phooks="hooks.json", uhooks="hooks.json", pmcp="mcp.json", umcp="mcp.json", legacy=[("skills", "project", ".agents/skills"), ("skills", "user", ".agents/skills")]),
     "continue": dict(pdir=".continue", prules=True, pcmds="prompts", rule_glob_style="globs_md", rule_model_style="desc_md"),
-    "amp": dict(pdir=".agents", udir=".config/amp", pdoc="AGENTS.md", pskills=True, uskills=("home", ".config/agents/skills"), umcp="settings.json", umcp_key="amp.mcpServers", legacy=[("skills", "project", ".claude/skills")]),
+    "amp": dict(pdir=".agents", udir=".config/amp", pdoc="AGENTS.md", pskills=True, uskills=("home", ".config/agents/skills"), umcp="settings.json", umcp_key="/amp.mcpServers", legacy=[("skills", "project", ".claude/skills")]),
     "goose": dict(pdir=".goose", udir=".config/goose", pdoc=".goosehints", udoc=".goosehints", pskills=True, legacy=[("skills", "project", ".agents/skills")]),
     "devin": dict(pdir=".devin", udir=".config/devin", pdoc="AGENTS.md", udoc="AGENTS.md", prules=True, pskills=True, uskills=True, pmcp="mcp_config.json"),
     "warp": dict(pdir=".agents", udir=".agents", pdoc="AGENTS.md", pskills=True, uskills=True, pmcp=("ws", ".warp/.mcp.json"), umcp=("home", ".warp/.mcp.json"), legacy=[("instructions", "project", "WARP.md"), ("skills", "project", ".warp/skills")]),
@@ -1473,7 +1595,7 @@ _STATIC_PROFILE_SPECS: dict[str, dict[str, Any]] = {
     "aider": dict(pdoc="CONVENTIONS.md"),
     "comate": dict(pdir=".comate", udir=".comate", prules=True, urules=True, pskills=True, uskills=True, pagents=True, uagents=True, rule_glob_style="globs_md", rule_model_style="desc_md"),
     "minimax-code": dict(pdir=".minimax", udir=".minimax", pdoc="AGENTS.md", udoc="AGENTS.md", pskills=True, uskills=True, pmcp="mcp.json", umcp="mcp.json"),
-    "mistral-vibe": dict(pdir=".vibe", udir=".vibe", pdoc="AGENTS.md", pskills=True, uskills=True, pagents=True, uagents=True, pmcp="config.toml", umcp="config.toml", mcp_key="mcp_servers", mcp_style="codex_toml", legacy=[("skills", "project", ".agents/skills")]),
+    "mistral-vibe": dict(pdir=".vibe", udir=".vibe", pdoc="AGENTS.md", pskills=True, uskills=True, pagents=True, uagents=True, pmcp="config.toml", umcp="config.toml", mcp_key="mcp_servers", mcp_style="vibe_toml", legacy=[("skills", "project", ".agents/skills")]),
     "crush": dict(pdir=".crush", udir=".config/crush", pdoc="AGENTS.md", pskills=True, uskills=True, pmcp=("ws", "crush.json"), umcp="crush.json", mcp_key="mcp", mcp_style="opencode", legacy=[("instructions", "project", "CRUSH.md"), ("mcp", "project", ".crush.json")]),
     "forge": dict(pdir=".forge", udir=".forge", pdoc="AGENTS.md", pskills=True, uskills=True, pcmds=True, pagents=True),
     "codely": dict(pdir=".codely-cli", udir=".codely-cli", pdoc="CODELY.md", pskills=True, uskills=True, pcmds=True, pagents=True, pmcp="mcp.json", umcp="mcp.json"),
@@ -1914,6 +2036,41 @@ def _discover_skills_in_dir(
     return found
 
 
+def _vibe_raw_entry_to_norm_dict(item: dict[str, Any]) -> dict[str, Any]:
+    out = dict(item)
+    auth = item.get("auth")
+    if isinstance(auth, dict) and auth.get("type") == "static" and isinstance(auth.get("api_key_env"), str):
+        hdrs = dict(out.get("headers") or {}) if isinstance(out.get("headers"), dict) else {}
+        hdr_name = str(auth.get("api_key_header") or "Authorization")
+        hdr_fmt = str(auth.get("api_key_format") or "Bearer {token}")
+        hdrs.setdefault(hdr_name, hdr_fmt.replace("{token}", f"${{{auth['api_key_env']}}}"))
+        out["headers"] = hdrs
+    if isinstance(item.get("command"), list) and item["command"]:
+        out["command"] = str(item["command"][0])
+        tail = [str(x) for x in item["command"][1:]]
+        existing_args = [str(x) for x in (item.get("args") or [])]
+        out["args"] = tail + existing_args
+    return out
+
+
+def _extract_toml_mcp_entries(doc: dict[str, Any], key_path: str) -> dict[str, NormalizedMcp]:
+    cur: Any = doc
+    for part in split_key_path(key_path or "mcp_servers"):
+        if not isinstance(cur, dict) or part not in cur:
+            return {}
+        cur = cur[part]
+    if isinstance(cur, list):
+        out: dict[str, NormalizedMcp] = {}
+        for item in cur:
+            if isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip():
+                sname = item["name"].strip()
+                out[sname] = normalize_mcp_entry(sname, _vibe_raw_entry_to_norm_dict(item), "vibe_toml")
+        return out
+    if isinstance(cur, dict):
+        return {str(k): normalize_mcp_entry(str(k), v, "codex_toml") for k, v in cur.items() if isinstance(v, dict)}
+    return {}
+
+
 def read_mcp_file(path: Path, key_path: str, style: str, fmt: str = "auto") -> dict[str, NormalizedMcp]:
     if not path.exists() or not path.is_file():
         return {}
@@ -1922,8 +2079,7 @@ def read_mcp_file(path: Path, key_path: str, style: str, fmt: str = "auto") -> d
         return {}
     afmt = ("toml" if path.suffix.lower() == ".toml" else "jsonc") if fmt == "auto" else fmt
     if afmt == "toml":
-        raw_s = get_nested_dict(tomllib.loads(text), split_key_path(key_path or "mcp_servers"))
-        return {str(k): normalize_mcp_entry(str(k), v, "codex_toml") for k, v in raw_s.items() if isinstance(v, dict)}
+        return _extract_toml_mcp_entries(tomllib.loads(text), key_path or "mcp_servers")
     doc = load_jsonc(text)
     if not isinstance(doc, dict):
         return {}
@@ -1932,6 +2088,8 @@ def read_mcp_file(path: Path, key_path: str, style: str, fmt: str = "auto") -> d
         raw_s = mv["servers"] if (isinstance(mv, dict) and isinstance(mv.get("servers"), dict)) else (mv if isinstance(mv, dict) else {})
     else:
         raw_s = get_nested_dict(doc, split_key_path(key_path))
+        if not raw_s and key_path == "/amp.mcpServers":
+            raw_s = get_nested_dict(doc, ["amp", "mcpServers"])
     return {str(k): normalize_mcp_entry(str(k), v, style) for k, v in raw_s.items() if isinstance(v, dict)}
 
 
@@ -2794,9 +2952,40 @@ def apply_skill_to_target(
     )
 
 
+_ENV_VAR_NAME_FIELDS = frozenset({"api_key_env", "bearer_token_env_var", "env_vars", "env_http_headers"})
+_ENV_VAR_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _is_env_var_name_ref(key: str, val: Any) -> bool:
+    kl = key.lower()
+    if kl == "api_key_format":
+        return isinstance(val, str) and "{token}" in val and not SECRET_VALUE_RE.search(val)
+    if kl == "api_key_header":
+        return isinstance(val, str) and bool(re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", val))
+    if kl not in _ENV_VAR_NAME_FIELDS:
+        return False
+    if isinstance(val, str):
+        return bool(_ENV_VAR_IDENT_RE.fullmatch(val))
+    if isinstance(val, list):
+        return all(isinstance(x, str) and bool(_ENV_VAR_IDENT_RE.fullmatch(x)) for x in val)
+    if isinstance(val, dict):
+        return all(isinstance(x, str) and bool(_ENV_VAR_IDENT_RE.fullmatch(x)) for x in val.values())
+    return False
+
+
 def _document_has_secrets(doc: Any) -> bool:
     if isinstance(doc, dict):
-        return any((SENSITIVE_KEY_RE.search(str(k)) and not _looks_like_placeholder(v)) or _document_has_secrets(v) for k, v in doc.items())
+        for k, v in doc.items():
+            ks = str(k)
+            if _is_env_var_name_ref(ks, v):
+                continue
+            if isinstance(v, (dict, list)):
+                if _document_has_secrets(v):
+                    return True
+            else:
+                if (SENSITIVE_KEY_RE.search(ks) and not _looks_like_placeholder(v)) or _document_has_secrets(v):
+                    return True
+        return False
     if isinstance(doc, list):
         return any(_document_has_secrets(v) for v in doc)
     return bool(
@@ -2954,6 +3143,7 @@ def _compare_existing_mcp_server(srv: NormalizedMcp, existing_map: dict[str, Nor
 
 def _apply_mcp_servers_toml(
     incoming: list[NormalizedMcp], *, dst_path: Path, dst_key_path: str,
+    dst_style: str = "codex_toml",
     redact_secrets: bool, allow_git_tracked_secrets: bool, auth_root: Path | None,
     backups: BackupManager, warnings: list[dict[str, Any]], dry_run: bool,
 ) -> list[dict[str, Any]]:
@@ -2962,8 +3152,16 @@ def _apply_mcp_servers_toml(
             raise SafetyRefusalError("invalid_mcp_key_path", "TOML MCP destination must name a table")
         ex_text = dst_path.read_text(encoding="utf-8") if dst_path.exists() else ""
         ex_doc = tomllib.loads(ex_text) if ex_text.strip() else {}
-        raw_s = get_nested_dict(ex_doc, split_key_path(dst_key_path or "mcp_servers"))
-        existing_map = {str(k): normalize_mcp_entry(str(k), v, "codex_toml") for k, v in raw_s.items() if isinstance(v, dict)}
+        cur_node: Any = ex_doc
+        for part in split_key_path(dst_key_path or "mcp_servers"):
+            if isinstance(cur_node, dict) and part in cur_node:
+                cur_node = cur_node[part]
+            else:
+                cur_node = None
+                break
+        if (dst_style == "vibe_toml" and isinstance(cur_node, dict)) or (dst_style != "vibe_toml" and isinstance(cur_node, list)):
+            return [act("mcp", srv.name, "conflict", dst_path, reason="incompatible_toml_mcp_layout") for srv in incoming]
+        existing_map = _extract_toml_mcp_entries(ex_doc, dst_key_path or "mcp_servers")
         any_sec = any(es.secret_summary()[0] for es in existing_map.values()) or _document_has_secrets(ex_doc)
         results, blocks = [], []
         for srv in incoming:
@@ -2971,9 +3169,12 @@ def _apply_mcp_servers_toml(
                 results.append(existing_res)
                 continue
             hs, sl = srv.secret_summary()
-            blk, notes, lit_out = render_codex_toml_server_block(srv, redact_secrets=redact_secrets, key_path=dst_key_path)
+            if dst_style == "vibe_toml":
+                blk, notes, lit_out = render_vibe_toml_server_block(srv, redact_secrets=redact_secrets, key_path=dst_key_path)
+            else:
+                blk, notes, lit_out = render_codex_toml_server_block(srv, redact_secrets=redact_secrets, key_path=dst_key_path)
             if blk is None:
-                results.append(act("mcp", srv.name, "deferred", dst_path, reason="; ".join(notes) or "unrepresentable_in_codex_toml", has_secrets=hs, secrets=sl))
+                results.append(act("mcp", srv.name, "deferred", dst_path, reason="; ".join(notes) or f"unrepresentable_in_{dst_style}", has_secrets=hs, secrets=sl))
                 continue
             blocks.append(blk)
             any_sec = any_sec or lit_out
@@ -3096,7 +3297,7 @@ def apply_mcp_servers_to_file(
 
     afmt = ("toml" if dst_path.suffix.lower() == ".toml" else "json") if dst_fmt == "auto" else dst_fmt
     common_kw = dict(dst_path=dst_path, dst_key_path=dst_key_path, redact_secrets=redact_secrets, allow_git_tracked_secrets=allow_git_tracked_secrets, auth_root=auth_root, backups=backups, warnings=warnings, dry_run=dry_run)
-    results.extend(_apply_mcp_servers_toml(incoming, **common_kw) if afmt == "toml" else
+    results.extend(_apply_mcp_servers_toml(incoming, dst_style=dst_style, **common_kw) if afmt == "toml" else
                    _apply_mcp_servers_json(incoming, dst_style=dst_style,
                                            preserve_target_shapes=preserve_json_target_shapes, **common_kw))
     return results
@@ -5648,7 +5849,7 @@ def cmd_import_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
 def infer_mcp_style_from_key(key_path: str, fmt: str, path: Path) -> str:
     if fmt == "toml" or path.suffix.lower() == ".toml":
-        return "codex_toml"
+        return "vibe_toml" if ".vibe" in path.parts else "codex_toml"
     parts = split_key_path(key_path)
     leaf = parts[-1] if parts else ""
     if parts == ["mcp", "servers"] or leaf == "mcp" or "opencode" in path.name:

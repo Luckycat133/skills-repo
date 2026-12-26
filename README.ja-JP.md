@@ -117,6 +117,7 @@ bash validate-all.sh
 ```
 
 - **`0.17.0` の主な更新**: ゼロ依存 `pyproject.toml`（`uvx` による 1 コマンド実行）とネイティブ [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml) フックを追加。`doctor` に `remote_shell_pipe` 検出（`curl|sh`、`wget|bash`、`iwr|iex`）、`--fail-on {error,warning}`、`--ignore-code`、ゼロ機密ベースライン（`--write-baseline`/`--baseline`、`action.yml` 入力対応）を追加し、`src/auth.ts` 等のソースファイル誤検出を解消。
+- **`0.18.0` 候補の主な更新**: 独立 Ubuntu 24.04 ARM64 VM 上の 10 種の最新 CLI 実機検証で判明した 3 件のスキーマ差異（Amp のフラット `"amp.mcpServers"`、OpenCode の `{env:VAR}` 記法、Mistral Vibe の `[[mcp_servers]]` 配列テーブル）を修正し、`evals/client-matrix.json` に 10 件の実機証跡を記録（残り 81 件は `not-run` 維持）。Homebrew Tap（`brew install luckycat133/tap/agent-skills-setup`）と PyPI OIDC 公開ワークフロー（`.github/workflows/publish.yml`）を追加。
 - **公開済みバージョン**: `0.17.0`（[GitHub Release `v0.17.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0)、
   コミット `f5ad96b18ab91e889ce505bf3bbe892591646fc8`）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
 - **`0.15.1` の主な更新**:`doctor` 監査対象の設定・フックファイルにおける重複排除済み `malformed_config` 検出を追加、`plugin_file` / `claude_plugin_registry` の `--redact-secrets` 時に JSON 対応の URL/ヘッダ伏字と `0600`/`0700` 権限維持を徹底し、`SKILL.md` のトリガー記述を最適化（20 問ブラインド評価 100%）。

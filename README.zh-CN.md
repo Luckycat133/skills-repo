@@ -116,6 +116,7 @@ bash validate-all.sh
 ```
 
 - **`0.17.0` 核心更新**：新增零依赖 `pyproject.toml`（支持 `uvx` 一行直跑 `agent-skills-setup`）与原生 [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml) 本地预提交门禁；`doctor` 新增远端管道执行审计（`remote_shell_pipe`，拦截 hooks/MCP/`.vscode/tasks.json` 中的 `curl|sh`、`wget|bash`、`iwr|iex`）、`--fail-on {error,warning}`、`--ignore-code` 与零密钥基线（`--write-baseline`/`--baseline`，同步支持 `action.yml`），并收紧 `git_tracked_secret` 判定避免对 `src/auth.ts`、`tests/test_secrets.py` 等源码/测试文件误报。
+- **`0.18.0` 候选更新**：基于独立 Ubuntu 24.04 ARM64 虚拟机对 10 款真实 CLI 实测修复 3 项原生协议偏差（Amp 平铺 `"amp.mcpServers"` 键、OpenCode `{env:VAR}` 占位符语法、Mistral Vibe `[[mcp_servers]]` 表数组），在 `verification.md` 补齐原生发现命令表、向 `evals/client-matrix.json` 写入 10 条真实虚拟机实测证据（其余 81 条仍诚实标注 `not-run`），上线 Homebrew Tap（`brew install luckycat133/tap/agent-skills-setup`）并新增 PyPI OIDC 自动发布工作流（`.github/workflows/publish.yml`）。
 - **已发布版本**：`0.17.0`（[GitHub Release `v0.17.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0)，
   提交 `f5ad96b18ab91e889ce505bf3bbe892591646fc8`）。安装前请核对官方发布标签、提交 SHA 与 `SHA256SUMS`。
 - **`0.16.0` 核心更新**：新增人类友好终端与 CI 输出格式 `--format pretty`（毫秒级耗时与对齐彩色视图）、`--format markdown`（PR 评论表）与 `doctor --format sarif`（SARIF 2.1.0 直接对接 GitHub Code Scanning）；`doctor` 新增不可见 Unicode/Bidi/Tag 隐藏注入检测（`hidden_unicode_text`）与未锁版本 `npx`/`uvx`/`bunx` MCP 供应链审计（`unpinned_package_exec`）；新增可复用复合 GitHub Action（[`action.yml`](action.yml)）与实测高速演示动图（`docs/assets/demo.gif`）。

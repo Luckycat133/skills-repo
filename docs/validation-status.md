@@ -2,7 +2,7 @@
 
 Research date: 2026-11-07 (full 91-product audit & independent review: 2026-12-19). Agent-first baseline:
 `2a65abed5cd0e80aeca2413dd1d183c01deabf42`.
-Current source version: `0.17.0` (55 built-in profiles, 91 standalone product references including `deepseek-harness`, 10 CLI subcommands including `diff`, `doctor`, and `list-profiles`, plus `pyproject.toml` `uvx` CLI packaging and `.pre-commit-hooks.yaml`). The checks below are historical evidence snapshots, not a validation run for this version or a native-client certification.
+Current source version: `0.18.0` (55 built-in profiles, 91 standalone product references including `deepseek-harness`, 10 CLI subcommands including `diff`, `doctor`, and `list-profiles`, plus `pyproject.toml` `uvx` CLI packaging, `.pre-commit-hooks.yaml`, Homebrew Tap, and PyPI OIDC workflow). The checks below are historical evidence snapshots, not a validation run for this version or a native-client certification.
 
 | Level | Status |
 | --- | --- |
@@ -204,3 +204,9 @@ Executed in isolated temporary workspaces with synthetic rules/skills/commands a
 - **Live Remote Verification**: `uvx --from git+https://github.com/Luckycat133/skills-repo@v0.17.0 --no-cache agent-skills-setup doctor --workspace . --scope project --format pretty --fail-on-issues` verified **HEALTHY in 98ms (exit 0)**.
 - **Multi-Platform Status**: ClawHub `0.16.0` `CLEAN` (`4,048` downloads); `0.17.0` submitted.
 - **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
+
+### `0.18.0` Candidate — Real-VM 10-Client Native Runtime Verification, Schema Fixes, Homebrew Tap & PyPI OIDC (`2026-12-26`)
+- **Isolated VM Native Verification (`agent-ide-lab`, Ubuntu 24.04 ARM64 Lima `vz`)**: Verified 10 real installed 2026-12-26 CLI clients live (`claude 2.1.358`, `codex 0.180.0`, `gemini 0.74.1`, `opencode 1.19.6`, `qwen 0.31.1`, `copilot 1.0.129`, `cline 3.0.77`, `kilocode 7.11.3`, `amp 0.0.1798243262`, `vibe 3.2.9`), plus a live `claude-subagent` end-to-end evaluation run with zero secret leaks.
+- **Schema Fixes Verified Live**: Amp flat `"amp.mcpServers"` JSON pointer, OpenCode `{env:VAR}` placeholder syntax, and Mistral Vibe `[[mcp_servers]]` TOML array-of-tables.
+- **Client Matrix (`evals/client-matrix.json`)**: `in-progress` — 10 CLI clients recorded `pass` with redacted evidence under `docs/evidence/vm-2026-12-26/`; remaining 81 desktop GUI / unverified rows honestly remain `not-run`.
+- **Distribution**: Homebrew Tap (`brew install luckycat133/tap/agent-skills-setup`, live `brew test` passed) + PyPI OIDC workflow (`.github/workflows/publish.yml`) + PEP 639 `pyproject.toml`.

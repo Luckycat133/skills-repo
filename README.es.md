@@ -132,6 +132,7 @@ bash validate-all.sh
 ```
 
 - **Novedades de `0.17.0`**: Añade empaquetado sin dependencias `pyproject.toml` (CLI de 1 comando con `uvx`) y hook nativo [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml); añade detección `remote_shell_pipe` (`curl|sh`, `wget|bash`, `iwr|iex`), `--fail-on {error,warning}`, `--ignore-code` y líneas base sin secretos (`--write-baseline`/`--baseline` y soporte en `action.yml`), además de evitar falsos positivos en archivos de código como `src/auth.ts`.
+- **Candidato `0.18.0`**: Corrige 3 desajustes reales detectados en VM Ubuntu 24.04 ARM64 frente a 10 CLI reales (clave plana `"amp.mcpServers"`, sintaxis `{env:VAR}` en OpenCode y tablas `[[mcp_servers]]` en Mistral Vibe), registra 10 filas verificadas en `evals/client-matrix.json` (81 filas siguen en `not-run`), añade instalación por Homebrew Tap (`brew install luckycat133/tap/agent-skills-setup`) y flujo OIDC de PyPI (`.github/workflows/publish.yml`).
 - **Versión publicada**: `0.17.0` ([GitHub Release `v0.17.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0),
   commit `f5ad96b18ab91e889ce505bf3bbe892591646fc8`). Comprueba la etiqueta, el SHA de
   commit y `SHA256SUMS` en GitHub Releases antes de instalar.

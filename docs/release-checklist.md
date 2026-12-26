@@ -14,7 +14,7 @@ CodeQL checks passed; built and double-verified live via
   - **GitHub Discussions (`Announcements`)**: `https://github.com/Luckycat133/skills-repo/discussions/50` (LIVE).
   - **`skills.sh`**: `https://www.skills.sh/luckycat133/skills-repo/agent-skills-setup` — soft-404 / not yet indexed directly on `skills.sh` (returns HTTP 200 with a Next.js 404 body; downstream `clawhub.ai` mirror is indexed).
 
-Target candidate: **`0.17.0`** (preserving the published `v0.16.0` and earlier records below).
+Target candidate: **`0.18.0`** (preserving the published `v0.17.0` and earlier records below).
 
 Prior release: `v0.11.4` (`c9e6bfd93f58baf9275afd354c3fe6d2ec482476`, PR `#46`,
 `13/13` CI green, Draft PR `#45` closed as superseded).
