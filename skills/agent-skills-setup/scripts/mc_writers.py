@@ -856,7 +856,7 @@ def _compare_existing_mcp_server(srv: NormalizedMcp, existing_map: dict[str, Nor
     if srv.name not in existing_map:
         return None
     hs, sl = srv.secret_summary()
-    same = existing_map[srv.name].comparison_signature() == srv.comparison_signature(redact_secrets=redact_secrets)
+    same = existing_map[srv.name].comparison_signature(redact_secrets=redact_secrets) == srv.comparison_signature(redact_secrets=redact_secrets)
     return act("mcp", srv.name, "noop" if same else "conflict", dst_path, reason=None if same else "existing_target_server_differs", has_secrets=hs and (not redact_secrets if same else True), secrets=sl)
 
 
