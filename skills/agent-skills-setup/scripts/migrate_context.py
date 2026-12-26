@@ -5958,29 +5958,6 @@ def _arg_contains_secret(arg: str) -> bool:
     )
 
 
-def _shell_dquote_escape_portable(path_str: str) -> str:
-    """Escape characters unsafe inside Bash double quotes while keeping leading $HOME/ expandable."""
-    prefix = ""
-    body = path_str
-    if body.startswith("$HOME/"):
-        prefix = "$HOME/"
-        body = body[len("$HOME/"):]
-    escaped = body.replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`").replace("$", "\\$")
-    return prefix + escaped
-
-
-_PROFILE_SKILL_INSTALL_DIRS: dict[str, str] = {
-    "antigravity": "$HOME/.gemini/config/skills/agent-skills-setup",
-    "claude-code": "$HOME/.claude/skills/agent-skills-setup",
-    "trae-cn": "$HOME/.trae-cn/skills/agent-skills-setup",
-    "trae": "$HOME/.trae/skills/agent-skills-setup",
-    "cursor": "$HOME/.cursor/skills/agent-skills-setup",
-    "codex": "$HOME/.codex/skills/agent-skills-setup",
-    "gemini-cli": "$HOME/.gemini/skills/agent-skills-setup",
-    "windsurf": "$HOME/.codeium/windsurf/skills/agent-skills-setup",
-}
-
-
 def _render_handoff_prompt(
     *,
     invs: list[ProfileInventory],
@@ -5995,105 +5972,23 @@ def _render_handoff_prompt(
     machine_path_hits: list[dict[str, str]],
 ) -> bytes:
     prof_csv = ",".join(i.profile for i in invs) or "all"
-    target_input = bundle_ref
-    target_input_sh = _shell_dquote_escape_portable(target_input)
     archive_name = archive_path.name if archive_path is not None else Path(bundle_ref).name
-    sha_flag = f' --expected-sha256 "{archive_sha256}"' if archive_sha256 else ""
-    dec_flag = ' --decrypt-passphrase-env AGENT_SKILLS_PASSPHRASE' if encrypted else ""
     cat_summary = ", ".join(f"{k}={v}" for k, v in sorted(by_cat.items())) or "none"
-    skill_dsts = list(dict.fromkeys(
-        _PROFILE_SKILL_INSTALL_DIRS.get(i.profile, "$HOME/.agents/skills/agent-skills-setup")
-        for i in invs
-    )) or ["$HOME/.agents/skills/agent-skills-setup"]
-    primary_skill_dir = skill_dsts[0]
-    skill_dst_list = " ".join(f'"{d}"' for d in skill_dsts)
+    enc_note = "encrypted (passphrase supplied out-of-band, never printed)" if encrypted else "plain 0700/0600 bundle"
+    secret_note = "redacted" if redact_secrets else "out-of-band 0600"
 
     lines = [
-        "# Cross-Machine Context Migration Handoff Prompt (`agent-skills-setup`)",
-        "",
-        "> **Zero-secret descriptor**: This file contains **no raw secret values and no decryption passphrase**.",
-        "> Open or paste this prompt in **Antigravity**, **Claude Code**, **Trae / Trae CN**, **Cursor**, **Codex**, or any compatible AI coding app on the destination machine to auto-install `agent-skills-setup`, verify the bundle, snapshot existing configs, and import with **zero data loss**.",
-        "",
-        "## Agent Instruction (Paste / Run on Destination Machine)",
-        "",
-        f"Migrate my AI coding configs for `{prof_csv}` (`scope: {scope}`) from the transfer bundle `{archive_name}` onto this machine using the **`agent-skills-setup`** skill (v`{SCHEMA_VERSION}`).",
-        "",
-        "### Strict Safety Rules",
-        "1. **Zero data loss on this machine**: NEVER overwrite or delete existing configs on this machine. Always pass `--pre-backup-dir` (snapshots this machine's existing configs into `0700`/`0600` BEFORE modifying anything) AND `--backup-dir` (per-file rollback backups).",
-        "2. **Full copy by value**: Never create symlinks when installing the skill or importing configs.",
-        "3. **Zero secret exposure**: Never print, `cat`, or echo secret files (`.env*`, `mcp_config.json`, `mcp.json`, credentials) or the decryption passphrase in chat, stdout, or logs.",
-        "4. **Non-destructive conflict isolation**: Keep default non-destructive merging; report any `conflict` or `agent_handoff` items (such as hooks or differing `settings.json` keys) clearly so existing local choices stay intact.",
-        "",
-        "## Transfer Metadata",
-        "",
-        f"- **Tool version**: `agent-skills-setup` `v{SCHEMA_VERSION}`",
-        f"- **Profiles**: `{prof_csv}`",
-        f"- **Scope**: `{scope}`",
-        f"- **Exported items**: `{len(entries)}` ({cat_summary})",
-        f"- **Bundle / Archive**: `{archive_name}` (`{target_input}`)",
-        f"- **Archive SHA-256**: `{archive_sha256 or 'plain-folder (verified via manifest.json)'}`",
-        f"- **Encryption**: `{'AES-256-CBC PBKDF2-200000 (passphrase supplied out-of-band)' if encrypted else 'none (plain 0700/0600 bundle)'}`",
-        f"- **Secret policy**: `{'redacted (--redact-secrets)' if redact_secrets else 'out-of-band in 0600 files (not present in this prompt)'}`",
-        "",
-        "## Step 1 — Auto-Install & Verify `agent-skills-setup` (`v" + SCHEMA_VERSION + "`)",
-        "",
-        "Check whether `agent-skills-setup` (`v" + SCHEMA_VERSION + "`+) is already available; if not, install it automatically (full copy, no symlinks) and verify the release commit SHA against the official GitHub Releases record for `Luckycat133/skills-repo` (`v" + SCHEMA_VERSION + "`):",
-        "",
-        "```bash",
-        "# Option A (macOS Homebrew Tap — recommended):",
-        "brew install luckycat133/tap/agent-skills-setup && agent-skills-setup --help >/dev/null",
-        "",
-        "# Option B (Pinned GitHub release tag — verify commit SHA against GitHub Releases before copying):",
-        f'TMP_REPO="$(mktemp -d)" && git clone --depth 1 --branch "v{SCHEMA_VERSION}" https://github.com/Luckycat133/skills-repo.git "$TMP_REPO/skills-repo"',
-        'git -C "$TMP_REPO/skills-repo" rev-parse HEAD  # verify against official GitHub Release v' + SCHEMA_VERSION,
-        f"for DST in {skill_dst_list}; do",
-        '  mkdir -p "$(dirname "$DST")" && rm -rf "$DST" && cp -R "$TMP_REPO/skills-repo/skills/agent-skills-setup" "$DST"',
-        'done',
-        'rm -rf "$TMP_REPO"',
-        f'python3 -B "{primary_skill_dir}/scripts/migrate_context.py" list-profiles --search antigravity',
-        "```",
-        "",
-        "## Step 2 — Dry-Run Preview & Integrity Verification",
-        "",
-        "Locate the transfer bundle on this machine (e.g. synced via iCloud Drive at `~/Library/Mobile Documents/com~apple~CloudDocs/agent-skills-transfer/" + archive_name + "` or the local path where you copied it). " + (
-            "Export the decryption passphrase out-of-band into `AGENT_SKILLS_PASSPHRASE` (or store it in a temporary `0600` file and pass `--decrypt-passphrase-file`, deleting that key file immediately after import)."
-            if encrypted else
-            "Run `--dry-run` first to verify integrity and preview every action without modifying files."
-        ),
-        "",
-        "```bash",
-        f'BUNDLE="{target_input_sh}"  # adjust if synced to a different path on this machine',
-        'TS="$(date -u +%Y%m%dT%H%M%SZ)"',
-        'PRE_BAK="$HOME/pre-migration-snapshot-$TS"',
-        'FILE_BAK="$HOME/migration-file-backups-$TS"',
-        f'SKILL_PY="{primary_skill_dir}/scripts/migrate_context.py"',
-        "",
-        "# Preview (zero writes; verifies archive SHA-256 + every file in manifest.json):",
-        f'python3 -B "$SKILL_PY" import-device --input "$BUNDLE"{sha_flag}{dec_flag} --target same --profiles "{prof_csv}" --scope "{scope}" --pre-backup-dir "$PRE_BAK" --backup-dir "$FILE_BAK" --dry-run --format pretty',
-        "```",
-        "",
-        "## Step 3 — Execute Zero-Data-Loss Import",
-        "",
-        "```bash",
-        "# Automatically snapshots this machine's existing configs into $PRE_BAK BEFORE touching any file:",
-        f'python3 -B "$SKILL_PY" import-device --input "$BUNDLE"{sha_flag}{dec_flag} --target same --profiles "{prof_csv}" --scope "{scope}" --pre-backup-dir "$PRE_BAK" --backup-dir "$FILE_BAK" --format pretty',
-        "# Only add --activate-hooks after reviewing the dry-run agent_handoff hook/plugin list.",
-        "```",
-        "",
-        "After import:",
-        "- Confirm `$PRE_BAK/manifest.json` was written (full rollback snapshot of this machine's original configs).",
-        "- Summarize migrated counts, any `conflict` items (existing local configs preserved untouched), and any `agent_handoff` items (hooks/plugins requiring explicit activation).",
-        "- Run `doctor --scope user --summary` to confirm all target JSON/TOML/SKILL.md configs are healthy.",
+        f"# Handoff: {archive_name} (`{bundle_ref}`)",
+        f"- Profiles: `{prof_csv}` | Scope: `{scope}` | Items: `{len(entries)}` ({cat_summary}) | {enc_note} | Secrets: {secret_note}",
+        f"- Install/use **`agent-skills-setup`** from `Luckycat133/skills-repo` (`v{SCHEMA_VERSION}+`, full copy, no symlinks).",
+        "- Preview with `--dry-run`, then snapshot existing target configs with `--pre-backup-dir` (plus `--backup-dir` for file backups) before importing.",
+        "- Merge non-destructively without overwriting conflicts; never print secrets or passphrases.",
+        "- Summarize imported counts, conflicts, `agent_handoff` hooks, and run `doctor --scope user --summary`.",
     ]
     if machine_path_hits:
-        lines.extend([
-            "",
-            "## Machine-Path Portability Notice",
-            "",
-            f"{len(machine_path_hits)} exported item(s) reference the source machine's home directory path in non-secret fields. Verify paths on the destination machine if the macOS username differs:",
-            "",
-            *[f"- `{h['profile']}` / `{h['category']}` / `{h['id']}`" for h in machine_path_hits],
-        ])
+        lines.append("- Machine-path hits (verify paths on destination):"
+        )
+        lines.extend(f"  - `{h['profile']}` / `{h['category']}` / `{h['id']}`" for h in machine_path_hits)
     lines.append("")
     return "\n".join(lines).encode("utf-8")
 
