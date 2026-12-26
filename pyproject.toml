@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-skills-setup"
-version = "0.18.0"
+version = "0.19.0"
 description = "Read-only security doctor (SARIF 2.1.0), diff & zero-leak migration for 90+ AI coding IDEs/CLIs"
 readme = "README.md"
 license = "MIT"

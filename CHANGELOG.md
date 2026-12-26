@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.0] — 2026-12-26
+
+- **Fixed false-positive `CLAUDE.md` export/migration deferral on Markdown code spans**: `rule_deferral` now strips fenced code blocks (` ``` ` / `~~~`) and inline backtick code spans (`` `@AGENTS.md` ``, `` `npm i @scope/pkg` ``) before checking for Claude `@path` imports — matching Claude Code's documented `@import` semantics so real `CLAUDE.md` files mentioning `@` inside code spans export cleanly while genuine unquoted `@docs/policy.md` imports still defer safely.
+- **Single-file deterministic archives & OpenSSL PBKDF2 AES-256-CBC encryption (`export-device` / `import-device`)**: Added `--archive <path>`, `--encrypt-passphrase-env <VAR>`, and `--encrypt-passphrase-file <path>` to `export-device` (deterministic `0600` `.tar.gz` or `.tar.gz.enc` encrypted via stdin pipe with zero passphrase exposure in argv/stdout/logs, omitting loose folders when `--output` is unset), and native `.tar.gz`/`.tar.gz.enc` input support with `--expected-sha256`, `--decrypt-passphrase-env`/`--decrypt-passphrase-file`, and strict pre-extraction tar-slip/symlink/hardlink/device/size-limit validation in `import-device`.
+- **Automatic zero-data-loss target snapshot before import (`--pre-backup-dir`)**: Added `--pre-backup-dir <dir>` to `import-device` so the destination machine's existing configs for all affected profiles are automatically snapshotted into a `0700`/`0600` verified bundle (`manifest.json` + `MIGRATION.md`) BEFORE modifying any target file.
+- **Self-bootstrapping zero-secret handoff descriptor (`--handoff-prompt` / `HANDOFF-PROMPT.md`)**: Added `--handoff-prompt <path>` (and automatic in-bundle `HANDOFF-PROMPT.md`) with zero raw secrets/passphrases, pinned `agent-skills-setup` install commands, exact `archive_sha256`, machine-path portability warnings (item IDs only), and 2-phase `--dry-run` + `--pre-backup-dir` restore instructions.
+
 ## [0.18.0] — 2026-12-26
 
 - **Real-VM 10-client native runtime fixes (Ubuntu 24.04 ARM64 Lima lab + live `claude-subagent` eval)**:
