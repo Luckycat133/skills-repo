@@ -240,7 +240,7 @@ def sha256_bytes(data: bytes) -> str:
 
 
 def sha256_prefix(val: str) -> str:
-    return hashlib.sha256(val.encode("utf-8")).hexdigest()[:8]
+    return secret_fingerprint(val)
 
 
 _SECRET_FINGERPRINT_KEY = secrets.token_bytes(32)
