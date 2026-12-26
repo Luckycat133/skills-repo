@@ -3,19 +3,19 @@ name: agent-skills-setup
 description: >-
   Audits, diffs, migrates, exports, restores, or syncs AI coding IDE/CLI context —
   rules, Agent Skills, MCP servers, prompts, commands, workflows, agents, hooks,
-  plugins, portable settings, user-authored memory, and `.env` secrets — across 90+ tools or machines
-  via full-file copy, `--redact-secrets` placeholder redaction, and out-of-band
-  `0700`/`0600` secret handling without exposing values to LLM context. Always use when
-  moving/backing up IDE setups, restoring scoped transfer bundles, checking cross-IDE
-  config drift (`diff`), auditing workspaces for Git-tracked `.env`/MCP/manifest
-  secrets, dangerous permission bypasses (`bypassPermissions`, `danger-full-access`),
-  credential helpers (`apiKeyHelper`), unreviewed IDE lifecycle hooks, broken symlinks,
-  malformed JSON/TOML, or invalid `SKILL.md` (`doctor`), or adapting/syncing existing
-  IDE configs (not for building new MCP servers, rewriting Git history, authoring new
-  Skills, or writing fresh `AGENTS.md`/rules from scratch).
+  plugins, portable settings, user-authored memory, and `.env` secrets — across 90+ tools
+  or machines via full-file copy, encrypted transfer archives + handoff prompts,
+  `--redact-secrets`, and `0700`/`0600` secret handling without exposing values to LLM
+  context. Always use when moving/backing up IDE setups across computers, restoring
+  bundles with pre-import snapshots, checking config drift (`diff`), auditing workspaces
+  for Git-tracked `.env`/MCP/manifest secrets, dangerous permissions (`bypassPermissions`,
+  `danger-full-access`), credential helpers (`apiKeyHelper`), unreviewed hooks, broken
+  symlinks, malformed JSON/TOML, or invalid `SKILL.md` (`doctor`), or adapting/syncing IDE
+  configs (not for building new MCP servers, rewriting Git history, authoring new Skills,
+  or writing fresh `AGENTS.md`/rules from scratch).
 license: MIT
 metadata:
-  version: "0.18.0"
+  version: "0.19.0"
 ---
 
 # Migrate AI Coding Context Safely
@@ -60,8 +60,8 @@ When troubleshooting or auditing a workspace, run `doctor` first (it safely repo
 | **Doctor diagnostics (read-only)** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" doctor --workspace . --scope all --summary` (`--fail-on-issues`, `--format pretty|markdown|sarif`) |
 | **Diff profiles (read-only)** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" diff --source <src> --target <dst> --workspace . --scope all` (`--fail-on-drift`) |
 | **Migrate declarative profiles** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" migrate --source <src> --target <dst> --workspace . --scope all` |
-| **Export computer** (`--output` optional) | `python3 "<SKILL_DIR>/scripts/migrate_context.py" export-device --profiles all --scope all --workspace . --output ~/context-transfer` |
-| **Restore computer** (`--profiles`/`--categories` scope restore) | `python3 "<SKILL_DIR>/scripts/migrate_context.py" import-device --input ~/context-transfer --target same --profiles <list> --workspace .` |
+| **Export computer** (folder or `--archive` + `--encrypt-passphrase-env` + `--handoff-prompt`) | `python3 "<SKILL_DIR>/scripts/migrate_context.py" export-device --profiles all --scope all --workspace . --output ~/context-transfer` |
+| **Restore computer** (folder/`.tar.gz`/`.tar.gz.enc`; `--pre-backup-dir` snapshots target first) | `python3 "<SKILL_DIR>/scripts/migrate_context.py" import-device --input ~/context-transfer --target same --profiles <list> --pre-backup-dir ~/pre-snapshot --workspace .` |
 | **Generic copy any Skill folder** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" sync-skills --src-dir <dir> --dst-dir <dir>` (or `--src-profile <p>`) |
 | **Generic patch any MCP map** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" patch-mcp --src-file <f> --src-key-path <k> --dst-file <f> --dst-key-path <k>` |
 | **Generic full-copy files/dirs** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" copy-files --src <file_or_dir> --dst <file_or_dir>` |

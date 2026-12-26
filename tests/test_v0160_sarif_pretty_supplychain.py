@@ -78,7 +78,7 @@ class TestV0160SarifPrettySupplychain(unittest.TestCase):
             self.assertIn("json.schemastore.org/sarif-2.1.0.json", data["$schema"])
             run_obj = data["runs"][0]
             self.assertEqual(run_obj["tool"]["driver"]["name"], "agent-skills-setup")
-            self.assertEqual(run_obj["tool"]["driver"]["version"], "0.18.0")
+            self.assertEqual(run_obj["tool"]["driver"]["version"], "0.19.0")
             self.assertTrue(any(res["ruleId"] == "hidden_unicode_text" and res["level"] == "error" for res in run_obj["results"]))
 
             bad = run_cli("diff", "--source", "cursor", "--target", "claude-code", "--workspace", str(ws), "--home", str(home), "--format", "sarif")
