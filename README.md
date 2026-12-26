@@ -116,9 +116,16 @@ built-in profiles, compose the 3 generic primitives directly: `sync-skills`,
 `patch-mcp`, and `copy-files` (run `migrate_context.py --help` for full syntax and
 exit codes `0`/`2`/`3`).
 
-## CI Gate, Pre-Commit & 1-Command `uvx`
+## CI Gate, Pre-Commit, Homebrew & 1-Command `uvx`
 
-Run the read-only security doctor in 1 command with zero clone or dependencies (`uvx`, available in `v0.17.0+`):
+Install via Homebrew Tap (macOS / Linux):
+
+```bash
+brew install luckycat133/tap/agent-skills-setup
+agent-skills-setup doctor --workspace . --scope project --format pretty
+```
+
+Or run in 1 command with zero clone or dependencies (`uvx`, available in `v0.17.0+`):
 
 ```bash
 uvx --from git+https://github.com/Luckycat133/skills-repo@v0.17.0 agent-skills-setup doctor --workspace . --scope project --format pretty
@@ -166,6 +173,7 @@ bash validate-all.sh
 ```
 
 - **What `0.17.0` adds**: Adds zero-dependency `pyproject.toml` (`uvx` 1-command CLI) and native [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml), read-only `remote_shell_pipe` detection (`curl|sh`, `wget|bash`, `iwr|iex`) across IDE hooks/MCP/`.vscode/tasks.json`, `--fail-on {error,warning}` / `--ignore-code` / zero-secret `--write-baseline` & `--baseline` (and matching `action.yml` inputs), and tighter `_doctor_is_secret_bearing_file` precision so source/doc files like `src/auth.ts` or `tests/test_secrets.py` never false-positive.
+- **Source candidate (`0.18.0`)**: Fixes 3 real client schema mismatches discovered via live Ubuntu VM testing across 10 installed 2026-12-26 AI coding CLIs (Amp flat `"amp.mcpServers"` key, OpenCode `{env:VAR}` redaction syntax, Mistral Vibe `[[mcp_servers]]` TOML array-of-tables), adds verified non-interactive discovery commands to `verification.md`, records 10 real VM-verified client rows in `evals/client-matrix.json` (81 rows remain `not-run`), adds Homebrew Tap install (`brew install luckycat133/tap/agent-skills-setup`), and adds SHA-pinned PyPI OIDC Trusted Publishing (`.github/workflows/publish.yml`) with PEP 639 `pyproject.toml`.
 - **Published version**: `0.17.0` ([GitHub Release `v0.17.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0),
   commit `f5ad96b18ab91e889ce505bf3bbe892591646fc8`). Verify the tag, commit SHA, and
   `SHA256SUMS` on GitHub Releases before installing.
