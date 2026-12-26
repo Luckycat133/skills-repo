@@ -67,18 +67,18 @@ agente anfitrión (por ejemplo `.claude/skills/agent-skills-setup`,
 `dev/`, `evals/`, `docs/` y `tests/` son solo para el mantenimiento del repositorio.
 
 El siguiente ejemplo instala la última versión estable publicada
-(https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0).
+(https://github.com/Luckycat133/skills-repo/releases/tag/v0.18.0).
 Comprueba siempre el SHA completo contra el registro oficial de GitHub Releases antes de copiar el Skill:
 
 ```bash
-git clone --depth 1 --branch v0.17.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.17.0 &&
-  test "$(git -C /tmp/skills-repo-v0.17.0 rev-parse HEAD)" = "f5ad96b18ab91e889ce505bf3bbe892591646fc8" &&
-  cp -R /tmp/skills-repo-v0.17.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.17.0
+git clone --depth 1 --branch v0.18.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.18.0 &&
+  test "$(git -C /tmp/skills-repo-v0.18.0 rev-parse HEAD)" = "1de3bf28287f51b7d9f55cf6805bc45dc0acd006" &&
+  cp -R /tmp/skills-repo-v0.18.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.18.0
 ```
 
-**Alternativa para Windows / ZIP de lanzamiento**: Descarga `agent-skills-setup-0.17.0.zip`
-y `SHA256SUMS` desde [GitHub Release `v0.17.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0),
+**Alternativa para Windows / ZIP de lanzamiento**: Descarga `agent-skills-setup-0.18.0.zip`
+y `SHA256SUMS` desde [GitHub Release `v0.18.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.18.0),
 comprueba el hash con `Get-FileHash -Algorithm SHA256` (PowerShell) o `sha256sum -c`, y
 extrae `agent-skills-setup/` en el directorio de Skills de tu cliente.
 
@@ -132,9 +132,9 @@ bash validate-all.sh
 ```
 
 - **Novedades de `0.17.0`**: Añade empaquetado sin dependencias `pyproject.toml` (CLI de 1 comando con `uvx`) y hook nativo [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml); añade detección `remote_shell_pipe` (`curl|sh`, `wget|bash`, `iwr|iex`), `--fail-on {error,warning}`, `--ignore-code` y líneas base sin secretos (`--write-baseline`/`--baseline` y soporte en `action.yml`), además de evitar falsos positivos en archivos de código como `src/auth.ts`.
-- **Candidato `0.18.0`**: Corrige 3 desajustes reales detectados en VM Ubuntu 24.04 ARM64 frente a 10 CLI reales (clave plana `"amp.mcpServers"`, sintaxis `{env:VAR}` en OpenCode y tablas `[[mcp_servers]]` en Mistral Vibe), registra 10 filas verificadas en `evals/client-matrix.json` (81 filas siguen en `not-run`), añade instalación por Homebrew Tap (`brew install luckycat133/tap/agent-skills-setup`) y flujo OIDC de PyPI (`.github/workflows/publish.yml`).
-- **Versión publicada**: `0.17.0` ([GitHub Release `v0.17.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0),
-  commit `f5ad96b18ab91e889ce505bf3bbe892591646fc8`). Comprueba la etiqueta, el SHA de
+- **Novedades de `0.18.0`**: Corrige 3 desajustes reales detectados en VM Ubuntu 24.04 ARM64 frente a 10 CLI reales (clave plana `"amp.mcpServers"`, sintaxis `{env:VAR}` en OpenCode y tablas `[[mcp_servers]]` en Mistral Vibe), registra 10 filas verificadas en `evals/client-matrix.json` (81 filas siguen en `not-run`), añade instalación por Homebrew Tap (`brew install luckycat133/tap/agent-skills-setup`) y flujo OIDC de PyPI (`.github/workflows/publish.yml`).
+- **Versión publicada**: `0.18.0` ([GitHub Release `v0.18.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.18.0),
+  commit `1de3bf28287f51b7d9f55cf6805bc45dc0acd006`). Comprueba la etiqueta, el SHA de
   commit y `SHA256SUMS` en GitHub Releases antes de instalar.
 - **Novedades de `0.16.0`**: Salida legible `--format pretty` (tiempos en ms y color ANSI), `--format markdown` y `doctor --format sarif` (SARIF 2.1.0 para GitHub Code Scanning); auditorías de cadena de suministro e inyección oculta (`hidden_unicode_text` y `unpinned_package_exec`); GitHub Action compuesta ([`action.yml`](action.yml)); y demo animada real (`docs/assets/demo.gif`).
 - **Añadido en `0.15.1`**: Detección deduplicada de `malformed_config` en archivos de configuración y hooks auditados por `doctor`, redacción JSON de credenciales en URL/encabezados con permisos `0600`/`0700` preservados para `plugin_file` y `claude_plugin_registry` bajo `--redact-secrets`, y descripción de activación optimizada en `SKILL.md` (100% precisión y exhaustividad en 20 consultas).

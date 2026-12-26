@@ -4,7 +4,7 @@
 
 - **Repository**: https://github.com/Luckycat133/skills-repo
 - **Author**: Luckycat133
-- **Source version**: 0.18.0 (published tag [`v0.17.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0), immutable commit `f5ad96b18ab91e889ce505bf3bbe892591646fc8`; native client runtime matrix `in-progress`: 10 CLIs verified live in Ubuntu VM, 81 rows `not-run`)
+- **Source version**: 0.18.0 (published tag [`v0.18.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.18.0), immutable commit `1de3bf28287f51b7d9f55cf6805bc45dc0acd006`; native client runtime matrix `in-progress`: 10 CLIs verified live in Ubuntu VM, 81 rows `not-run`)
 - **License**: MIT
 - **Runtime Requirement**: Python 3.11+ standard library only (zero external packages; PEP 723 metadata)
 
@@ -48,13 +48,13 @@ All operations run via `python3 "<SKILL_DIR>/scripts/migrate_context.py" <subcom
 
 ## 3. Installation & Usage
 
-Install the latest reviewed stable release (https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0) after verifying its immutable commit SHA against the official GitHub Releases record (on Windows, download `agent-skills-setup-0.17.0.zip` + `SHA256SUMS` from GitHub Releases and verify with `Get-FileHash -Algorithm SHA256`):
+Install the latest reviewed stable release (https://github.com/Luckycat133/skills-repo/releases/tag/v0.18.0) after verifying its immutable commit SHA against the official GitHub Releases record (on Windows, download `agent-skills-setup-0.18.0.zip` + `SHA256SUMS` from GitHub Releases and verify with `Get-FileHash -Algorithm SHA256`):
 
 ```bash
-git clone --depth 1 --branch v0.17.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.17.0 &&
-  test "$(git -C /tmp/skills-repo-v0.17.0 rev-parse HEAD)" = "f5ad96b18ab91e889ce505bf3bbe892591646fc8" &&
-  cp -R /tmp/skills-repo-v0.17.0/skills/agent-skills-setup /path/to/your-skills-dir/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.17.0
+git clone --depth 1 --branch v0.18.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.18.0 &&
+  test "$(git -C /tmp/skills-repo-v0.18.0 rev-parse HEAD)" = "1de3bf28287f51b7d9f55cf6805bc45dc0acd006" &&
+  cp -R /tmp/skills-repo-v0.18.0/skills/agent-skills-setup /path/to/your-skills-dir/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.18.0
 ```
 
 ### Natural Language Prompts
