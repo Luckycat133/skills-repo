@@ -57,18 +57,18 @@ MCP サーバー定義、プロンプト、スラッシュコマンド、ワー�
 `.cursor/skills/agent-skills-setup`、`.agents/skills/agent-skills-setup`）へ **`skills/agent-skills-setup/` のみ**
 を配置してください。`dev/`、`evals/`、`docs/`、`tests/` はリポジトリ管理専用です。
 
-以下は最新の公開済み安定版（[**`v0.16.0`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.18.0)）を
+以下は最新の公開済み安定版（[**`v0.19.0`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.19.0)）を
 インストールする例です。配置前に必ず公式 GitHub Releases 記録と完全なコミット SHA を照合してください：
 
 ```bash
-git clone --depth 1 --branch v0.18.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.18.0 &&
-  test "$(git -C /tmp/skills-repo-v0.18.0 rev-parse HEAD)" = "1de3bf28287f51b7d9f55cf6805bc45dc0acd006" &&
-  cp -R /tmp/skills-repo-v0.18.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.18.0
+git clone --depth 1 --branch v0.19.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.19.0 &&
+  test "$(git -C /tmp/skills-repo-v0.19.0 rev-parse HEAD)" = "11dcc5e576e63d260fd4e77d3419ab606e7bd017" &&
+  cp -R /tmp/skills-repo-v0.19.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.19.0
 ```
 
-**Windows / Release ZIP での導入**: [GitHub Release `v0.18.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.18.0)
-から `agent-skills-setup-0.18.0.zip` と `SHA256SUMS` をダウンロードし、`Get-FileHash -Algorithm SHA256`
+**Windows / Release ZIP での導入**: [GitHub Release `v0.19.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.19.0)
+から `agent-skills-setup-0.19.0.zip` と `SHA256SUMS` をダウンロードし、`Get-FileHash -Algorithm SHA256`
 （PowerShell）または `sha256sum -c` で検証後、`agent-skills-setup/` をクライアントの Skills ディレクトリへ展開してください。
 
 配置先はご利用のクライアントに合わせて変更してください（例: `~/.claude/skills/agent-skills-setup`、
@@ -119,8 +119,8 @@ bash validate-all.sh
 - **`0.17.0` の主な更新**: ゼロ依存 `pyproject.toml`（`uvx` による 1 コマンド実行）とネイティブ [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml) フックを追加。`doctor` に `remote_shell_pipe` 検出（`curl|sh`、`wget|bash`、`iwr|iex`）、`--fail-on {error,warning}`、`--ignore-code`、ゼロ機密ベースライン（`--write-baseline`/`--baseline`、`action.yml` 入力対応）を追加し、`src/auth.ts` 等のソースファイル誤検出を解消。
 - **`0.19.0` の主な更新**: 線形時間の CommonMark スキャナーにより `CLAUDE.md` のインラインコード/コードブロック内での `@import` 誤判定を修正。単一ファイル `.tar.gz` および OpenSSL PBKDF2 AES-256-CBC `.tar.gz.enc` 暗号化アーカイブ（`--archive` / `--encrypt-passphrase-*` / `--expected-sha256` / `--decrypt-passphrase-*`）、インポート前の移行先自動スナップショット（`--pre-backup-dir`）、シークレット非含有の自己ブートストラップ引き継ぎプロンプト（`--handoff-prompt` / `HANDOFF-PROMPT.md`）を追加。
 - **`0.18.0` の主な更新**: 独立 Ubuntu 24.04 ARM64 VM 上の 10 種の最新 CLI 実機検証で判明した 3 件のスキーマ差異（Amp のフラット `"amp.mcpServers"`、OpenCode の `{env:VAR}` 記法、Mistral Vibe の `[[mcp_servers]]` 配列テーブル）を修正し、`evals/client-matrix.json` に 10 件の実機証跡を記録（残り 81 件は `not-run` 維持）。Homebrew Tap（`brew install luckycat133/tap/agent-skills-setup`）と PyPI OIDC 公開ワークフロー（`.github/workflows/publish.yml`）を追加。
-- **公開済みバージョン**: `0.18.0`（[GitHub Release `v0.18.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.18.0)、
-  コミット `1de3bf28287f51b7d9f55cf6805bc45dc0acd006`）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
+- **公開済みバージョン**: `0.19.0`（[GitHub Release `v0.19.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.19.0)、
+  コミット `11dcc5e576e63d260fd4e77d3419ab606e7bd017`）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
 - **`0.15.1` の主な更新**:`doctor` 監査対象の設定・フックファイルにおける重複排除済み `malformed_config` 検出を追加、`plugin_file` / `claude_plugin_registry` の `--redact-secrets` 時に JSON 対応の URL/ヘッダ伏字と `0600`/`0700` 権限維持を徹底し、`SKILL.md` のトリガー記述を最適化（20 問ブラインド評価 100%）。
 - **`0.15.0` の更新**: 機密指紋をプロセス一時鍵 `HMAC-SHA256[:8]` へ刷新（低エントロピー機密へのオフライン推測を防止）、インポート時の `SUBKIND_OWNER_PROFILE` 検証で別 IDE 設定への混入を拒否、Antigravity マニフェスト・プラグイン登録の機密検出・`--redact-secrets`・`0600`・Git 追跡拒否を統一し、`doctor` に読み取り専用の危険権限・フック監査を追加。
 - **`0.14.3` の主な更新**: `diff` の MCP・`.env` ドリフト指紋を全主要フィールド（`command`/`args`/`url`/`cwd`、キー別 `env`/`headers` ハッシュ、`disabled`、タイムアウト、`tool_allow`/`tool_deny`、`.env` 要約）へ拡張し、エンドポイント・コマンド・ツール制限変更の見逃しを防止。

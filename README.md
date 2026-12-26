@@ -68,18 +68,18 @@ directory (for example `.claude/skills/agent-skills-setup`,
 directories `dev/`, `evals/`, `docs/`, and `tests/` stay repository-only.
 
 The example below installs the latest published stable release
-(https://github.com/Luckycat133/skills-repo/releases/tag/v0.18.0). Always
+([GitHub Release `v0.19.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.19.0)). Always
 verify the full commit SHA against the official GitHub Releases record before copying the Skill:
 
 ```bash
-git clone --depth 1 --branch v0.18.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.18.0 &&
-  test "$(git -C /tmp/skills-repo-v0.18.0 rev-parse HEAD)" = "1de3bf28287f51b7d9f55cf6805bc45dc0acd006" &&
-  cp -R /tmp/skills-repo-v0.18.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.18.0
+git clone --depth 1 --branch v0.19.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.19.0 &&
+  test "$(git -C /tmp/skills-repo-v0.19.0 rev-parse HEAD)" = "11dcc5e576e63d260fd4e77d3419ab606e7bd017" &&
+  cp -R /tmp/skills-repo-v0.19.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.19.0
 ```
 
-**Windows / Release-ZIP alternative**: Download `agent-skills-setup-0.18.0.zip` and
-`SHA256SUMS` from [GitHub Release `v0.18.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.18.0),
+**Windows / Release-ZIP alternative**: Download `agent-skills-setup-0.19.0.zip` and
+`SHA256SUMS` from [GitHub Release `v0.19.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.19.0),
 verify the digest with `Get-FileHash -Algorithm SHA256` (PowerShell) or `sha256sum -c`,
 and extract `agent-skills-setup/` into your client's Skills directory.
 
@@ -175,8 +175,8 @@ bash validate-all.sh
 - **What `0.17.0` added**: Adds zero-dependency `pyproject.toml` (`uvx` 1-command CLI) and native [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml), read-only `remote_shell_pipe` detection (`curl|sh`, `wget|bash`, `iwr|iex`) across IDE hooks/MCP/`.vscode/tasks.json`, `--fail-on {error,warning}` / `--ignore-code` / zero-secret `--write-baseline` & `--baseline` (and matching `action.yml` inputs), and tighter `_doctor_is_secret_bearing_file` precision so source/doc files like `src/auth.ts` or `tests/test_secrets.py` never false-positive.
 - **What `0.19.0` adds**: Fixes false-positive `CLAUDE.md` `@import` deferrals on Markdown code spans/fenced blocks via a linear-time CommonMark scanner, adds deterministic `0600` single-file `.tar.gz` and OpenSSL PBKDF2 AES-256-CBC `.tar.gz.enc` encrypted archives (`--archive`, `--encrypt-passphrase-env`/`--encrypt-passphrase-file`) with anti-tar-slip/anti-gzip-bomb extraction (`--expected-sha256`, `--decrypt-passphrase-*`), adds zero-data-loss automatic pre-import target snapshots (`--pre-backup-dir`), and adds zero-secret self-bootstrapping `HANDOFF-PROMPT.md` descriptors (`--handoff-prompt`).
 - **What `0.18.0` adds**: Fixes 3 real client schema mismatches discovered via live Ubuntu VM testing across 10 installed 2026-12-26 AI coding CLIs (Amp flat `"amp.mcpServers"` key, OpenCode `{env:VAR}` redaction syntax, Mistral Vibe `[[mcp_servers]]` TOML array-of-tables), adds verified non-interactive discovery commands to `verification.md`, records 10 real VM-verified client rows in `evals/client-matrix.json` (81 rows remain `not-run`), adds Homebrew Tap install (`brew install luckycat133/tap/agent-skills-setup`), and adds SHA-pinned PyPI OIDC Trusted Publishing (`.github/workflows/publish.yml`) with PEP 639 `pyproject.toml`.
-- **Published version**: `0.18.0` ([GitHub Release `v0.18.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.18.0),
-  commit `1de3bf28287f51b7d9f55cf6805bc45dc0acd006`). Verify the tag, commit SHA, and
+- **Published version**: `0.19.0` ([GitHub Release `v0.19.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.19.0),
+  commit `11dcc5e576e63d260fd4e77d3419ab606e7bd017`). Verify the tag, commit SHA, and
   `SHA256SUMS` on GitHub Releases before installing.
 - **What `0.16.0` added**: Human-friendly `--format pretty` (colored terminal output with millisecond timing), `--format markdown` (PR comment tables), and `--format sarif` (SARIF 2.1.0 for GitHub Code Scanning); read-only `doctor` supply-chain & injection checks (`hidden_unicode_text` for Bidi/zero-width/Unicode Tag smuggling in rules/`SKILL.md` and `unpinned_package_exec` for unpinned `npx`/`uvx`/`bunx` MCP servers); reusable composite GitHub Action ([`action.yml`](action.yml)); and live terminal demo (`docs/assets/demo.gif`).
 - **What `0.15.1` added**: Deduplicated `malformed_config` detection on audited settings/hook files in `doctor`, JSON-aware URL-query/header secret redaction and `0600`/`0700` private permissions on `plugin_file` and `claude_plugin_registry` restores under `--redact-secrets`, and optimized `SKILL.md` trigger description (`100%` precision & recall across 20 blind trigger queries).
