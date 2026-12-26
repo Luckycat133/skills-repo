@@ -15,7 +15,7 @@ description: >-
   Skills, or writing fresh `AGENTS.md`/rules from scratch).
 license: MIT
 metadata:
-  version: "0.15.1"
+  version: "0.17.0"
 ---
 
 # Migrate AI Coding Context Safely
@@ -57,7 +57,7 @@ When troubleshooting or auditing a workspace, run `doctor` first (it safely repo
 | --- | --- |
 | **List built-in profiles** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" list-profiles` (also `inspect --list-profiles`) |
 | **Inspect inventory** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" inspect --workspace . --profiles all --summary` |
-| **Doctor diagnostics (read-only)** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" doctor --workspace . --scope all --summary` (`--fail-on-issues`) |
+| **Doctor diagnostics (read-only)** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" doctor --workspace . --scope all --summary` (`--fail-on-issues`, `--format pretty|markdown|sarif`) |
 | **Diff profiles (read-only)** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" diff --source <src> --target <dst> --workspace . --scope all` (`--fail-on-drift`) |
 | **Migrate declarative profiles** | `python3 "<SKILL_DIR>/scripts/migrate_context.py" migrate --source <src> --target <dst> --workspace . --scope all` |
 | **Export computer** (`--output` optional) | `python3 "<SKILL_DIR>/scripts/migrate_context.py" export-device --profiles all --scope all --workspace . --output ~/context-transfer` |

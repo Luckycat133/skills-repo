@@ -1,6 +1,17 @@
 # Agent Skills Setup
 
+[![CI](https://github.com/Luckycat133/skills-repo/actions/workflows/validate.yml/badge.svg)](https://github.com/Luckycat133/skills-repo/actions/workflows/validate.yml)
+[![CodeQL](https://github.com/Luckycat133/skills-repo/actions/workflows/codeql.yml/badge.svg)](https://github.com/Luckycat133/skills-repo/actions/workflows/codeql.yml)
+[![Release](https://img.shields.io/github/v/release/Luckycat133/skills-repo)](https://github.com/Luckycat133/skills-repo/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Python 3.11+ stdlib](https://img.shields.io/badge/Python-3.11%2B%20stdlib%20only-3776ab.svg)](skills/agent-skills-setup/scripts/migrate_context.py)
+[![ClawHub](https://img.shields.io/badge/ClawHub-agent--skills--setup-0ea5e9.svg)](https://clawhub.ai/luckycat133/agent-skills-setup)
+
 [中文](README.zh-CN.md) · [日本語](README.ja-JP.md) · [Español](README.es.md)
+
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="agent-skills-setup v0.17.0 live terminal demo: read-only security doctor, zero-leak HMAC diff, and redacted full-file migration in under 300ms total" width="880" />
+</p>
 
 `agent-skills-setup` is a portable [Agent Skill](https://agentskills.io/specification)
 for existing AI coding agents. It helps an agent migrate, convert, sync, or transfer
@@ -57,18 +68,18 @@ directory (for example `.claude/skills/agent-skills-setup`,
 directories `dev/`, `evals/`, `docs/`, and `tests/` stay repository-only.
 
 The example below installs the latest published stable release
-(https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1). Always
+(https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0). Always
 verify the full commit SHA against the official GitHub Releases record before copying the Skill:
 
 ```bash
-git clone --depth 1 --branch v0.15.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.15.1 &&
-  test "$(git -C /tmp/skills-repo-v0.15.1 rev-parse HEAD)" = "1ab69d2b5d71891d7c8e323b0a52f628bd94a77e" &&
-  cp -R /tmp/skills-repo-v0.15.1/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.15.1
+git clone --depth 1 --branch v0.17.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.17.0 &&
+  test "$(git -C /tmp/skills-repo-v0.17.0 rev-parse HEAD)" = "f5ad96b18ab91e889ce505bf3bbe892591646fc8" &&
+  cp -R /tmp/skills-repo-v0.17.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.17.0
 ```
 
-**Windows / Release-ZIP alternative**: Download `agent-skills-setup-0.15.1.zip` and
-`SHA256SUMS` from [GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1),
+**Windows / Release-ZIP alternative**: Download `agent-skills-setup-0.17.0.zip` and
+`SHA256SUMS` from [GitHub Release `v0.17.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0),
 verify the digest with `Get-FileHash -Algorithm SHA256` (PowerShell) or `sha256sum -c`,
 and extract `agent-skills-setup/` into your client's Skills directory.
 
@@ -105,6 +116,39 @@ built-in profiles, compose the 3 generic primitives directly: `sync-skills`,
 `patch-mcp`, and `copy-files` (run `migrate_context.py --help` for full syntax and
 exit codes `0`/`2`/`3`).
 
+## CI Gate, Pre-Commit & 1-Command `uvx`
+
+Run the read-only security doctor in 1 command with zero clone or dependencies (`uvx`, available in `v0.17.0+`):
+
+```bash
+uvx --from git+https://github.com/Luckycat133/skills-repo@v0.17.0 agent-skills-setup doctor --workspace . --scope project --format pretty
+```
+
+Or add the native [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml) hook (`v0.17.0+`) to `.pre-commit-config.yaml`:
+
+```yaml
+repos:
+  - repo: https://github.com/Luckycat133/skills-repo
+    rev: v0.17.0
+    hooks:
+      - id: agent-skills-setup-doctor
+```
+
+Drop [`action.yml`](action.yml) into any GitHub Actions workflow to fail PRs on dangerous AI IDE configs (`bypassPermissions`, `danger-full-access`, `apiKeyHelper`, unreviewed hooks, hidden Unicode injections, unpinned `npx`/`uvx` MCP servers, `curl|sh` remote shell pipes, or Git-tracked `.env` secrets) and upload SARIF 2.1.0 findings directly to GitHub Code Scanning (`fail-on`, `ignore-code`, and `baseline` inputs require `v0.17.0+`):
+
+```yaml
+- uses: Luckycat133/skills-repo@v0.17.0
+  with:
+    command: doctor
+    scope: project
+    format: sarif
+    output-file: agent-skills-doctor.sarif
+    fail-on: error
+    # optional: baseline: .agent-skills-baseline.json
+```
+
+Human-friendly terminal and PR views are built in (`--format pretty` with millisecond timing, `--format markdown` for PR tables), and `--write-baseline` / `--baseline` / `--ignore-code` let existing repos adopt `doctor` incrementally with zero-secret SHA-256 fingerprints while keeping JSON as the default for agents.
+
 ## Troubleshooting & Safety Refusals
 
 | Symptom / Code | Cause & Safe Fix |
@@ -121,10 +165,12 @@ exit codes `0`/`2`/`3`).
 bash validate-all.sh
 ```
 
-- **Published version**: `0.15.1` ([GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1),
-  commit `1ab69d2b5d71891d7c8e323b0a52f628bd94a77e`). Verify the tag, commit SHA, and
+- **What `0.17.0` adds**: Adds zero-dependency `pyproject.toml` (`uvx` 1-command CLI) and native [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml), read-only `remote_shell_pipe` detection (`curl|sh`, `wget|bash`, `iwr|iex`) across IDE hooks/MCP/`.vscode/tasks.json`, `--fail-on {error,warning}` / `--ignore-code` / zero-secret `--write-baseline` & `--baseline` (and matching `action.yml` inputs), and tighter `_doctor_is_secret_bearing_file` precision so source/doc files like `src/auth.ts` or `tests/test_secrets.py` never false-positive.
+- **Published version**: `0.17.0` ([GitHub Release `v0.17.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0),
+  commit `f5ad96b18ab91e889ce505bf3bbe892591646fc8`). Verify the tag, commit SHA, and
   `SHA256SUMS` on GitHub Releases before installing.
-- **What `0.15.1` adds**: Deduplicated `malformed_config` detection on audited settings/hook files in `doctor`, JSON-aware URL-query/header secret redaction and `0600`/`0700` private permissions on `plugin_file` and `claude_plugin_registry` restores under `--redact-secrets`, and optimized `SKILL.md` trigger description (`100%` precision & recall across 20 blind trigger queries).
+- **What `0.16.0` added**: Human-friendly `--format pretty` (colored terminal output with millisecond timing), `--format markdown` (PR comment tables), and `--format sarif` (SARIF 2.1.0 for GitHub Code Scanning); read-only `doctor` supply-chain & injection checks (`hidden_unicode_text` for Bidi/zero-width/Unicode Tag smuggling in rules/`SKILL.md` and `unpinned_package_exec` for unpinned `npx`/`uvx`/`bunx` MCP servers); reusable composite GitHub Action ([`action.yml`](action.yml)); and live terminal demo (`docs/assets/demo.gif`).
+- **What `0.15.1` added**: Deduplicated `malformed_config` detection on audited settings/hook files in `doctor`, JSON-aware URL-query/header secret redaction and `0600`/`0700` private permissions on `plugin_file` and `claude_plugin_registry` restores under `--redact-secrets`, and optimized `SKILL.md` trigger description (`100%` precision & recall across 20 blind trigger queries).
 - **What `0.15.0` added**: Process-ephemeral keyed `HMAC-SHA256[:8]` secret fingerprints (resisting offline guessing against low-entropy secrets in stdout/transcripts), strict `SUBKIND_OWNER_PROFILE` enforcement blocking cross-IDE subkind smuggling on import, full secret detection, `--redact-secrets`, `0600` mode, and Git-tracked refusal on Antigravity manifests and plugin registries, plus read-only `doctor` privilege-escalation and lifecycle-hook auditing.
 - **What `0.14.3` added**: Full zero-leak MCP & `.env` drift fingerprinting in `diff` (hashes `command`, `args`, `url`, `cwd`, per-key `env`/`headers` digests, `disabled`, timeouts, `tool_allow`/`tool_deny`, and `.env` content digests so endpoint, command, or tool-restriction changes are never missed).
 - **What `0.14.2` added**: Strict project-vs-user scope isolation on import (blocks crafted project-scoped bundles from writing global Antigravity settings/plugin registries, Claude plugin registries, scripts, sidecars, or user memory), filename allowlists on Claude settings/plugin registries, and import-side secret stripping on Antigravity plugin registries.

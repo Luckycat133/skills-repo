@@ -14,7 +14,7 @@ CodeQL checks passed; built and double-verified live via
   - **GitHub Discussions (`Announcements`)**: `https://github.com/Luckycat133/skills-repo/discussions/50` (LIVE).
   - **`skills.sh`**: `https://www.skills.sh/luckycat133/skills-repo/agent-skills-setup` — soft-404 / not yet indexed directly on `skills.sh` (returns HTTP 200 with a Next.js 404 body; downstream `clawhub.ai` mirror is indexed).
 
-Target candidate: **`0.13.0`** (preserving the published `v0.12.0` and `v0.11.5` records above).
+Target candidate: **`0.17.0`** (preserving the published `v0.16.0` and earlier records below).
 
 Prior release: `v0.11.4` (`c9e6bfd93f58baf9275afd354c3fe6d2ec482476`, PR `#46`,
 `13/13` CI green, Draft PR `#45` closed as superseded).
@@ -89,4 +89,8 @@ authorization to publish.
 
 - Published **`v0.15.0`** (`2026-12-25`, PR `#70` 8/8 CI + CodeQL green, commit `bd25e1df2208cdd840f0ec6604884a512708eb51`, [GitHub Release](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.0), ClawHub `0.15.0` `CLEAN` / `Latest`): `agent-skills-setup-0.15.0.zip` `sha256:777f05d88b96f52004403f0d08a50017bd9a5b97d3ea8742058ee9202cdccc82`, `skills-repo-v0.15.0-bundle.zip` `sha256:369281d35f64ce138f9089b5197483fe51f16fcb8f2774be588d8b3826a7a0e3`, `SHA256SUMS` `sha256:6b0201d52f4d48c56f0726f1aa7891f622848fc62de7b0ed839c1672696b9420`.
 
-- Published **`v0.15.1`** (`2026-12-25`, PR `#73` + PR `#74` 8/8 CI + CodeQL green, commit `1ab69d2b5d71891d7c8e323b0a52f628bd94a77e`, [GitHub Release](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1), ClawHub `0.15.1` submitted): `agent-skills-setup-0.15.1.zip` `sha256:b63e114059156289bf1200a3be256454aa78256db8dc7fdb2e6ddd2bc519b807`, `skills-repo-v0.15.1-bundle.zip` `sha256:1a25de88540191560753d4d5a82ac0cc2015341c993ff175654a14535e7ced09`, `SHA256SUMS` `sha256:c671018b326e11ff4929938df6ccf16b37fde85286d712bae159c06df4e0e5fc`.
+- Published **`v0.15.1`** (`2026-12-25`, PR `#73` + PR `#74` 8/8 CI + CodeQL green, commit `1ab69d2b5d71891d7c8e323b0a52f628bd94a77e`, [GitHub Release](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1), ClawHub `0.15.1` `CLEAN` / `Latest`): `agent-skills-setup-0.15.1.zip` `sha256:b63e114059156289bf1200a3be256454aa78256db8dc7fdb2e6ddd2bc519b807`, `skills-repo-v0.15.1-bundle.zip` `sha256:1a25de88540191560753d4d5a82ac0cc2015341c993ff175654a14535e7ced09`, `SHA256SUMS` `sha256:c671018b326e11ff4929938df6ccf16b37fde85286d712bae159c06df4e0e5fc`.
+
+- Published **`v0.16.0`** (`2026-12-26`, PR `#76` 8/8 CI + CodeQL green, commit `fba103fdfa7a41474f60d560318b373fa3839349`, [GitHub Release](https://github.com/Luckycat133/skills-repo/releases/tag/v0.16.0), ClawHub `0.16.0` `CLEAN` / `Latest`): `agent-skills-setup-0.16.0.zip` `sha256:cf8ab390e78ae30387a79e4de1c6624a4bf22cfd9fe40d85f4185ac2f25778a3`, `skills-repo-v0.16.0-bundle.zip` `sha256:4fc18443a501aeaea80d4a083da1608439c7eec8845a08cf7a07dce0148bcb5b`, `SHA256SUMS` `sha256:1b6bbb3e13843b1b54aaa9794088e8f91e0aa5f2fd45d7e0d731430d52419a19`.
+
+- Published **`v0.17.0`** (`2026-12-26`, PR `#78` 8/8 CI + CodeQL green, commit `f5ad96b18ab91e889ce505bf3bbe892591646fc8`, [GitHub Release](https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0), ClawHub `0.17.0` submitted): `agent-skills-setup-0.17.0.zip` `sha256:dfa3e91201fac144cc17c1814e9a905a1213a4ae738b5e8959087b5b11dbba8f`, `skills-repo-v0.17.0-bundle.zip` `sha256:fb3ab6c022a91ee68f6df7b416bc783a9506ba8f58e04a28777b5d769205c687`, `SHA256SUMS` `sha256:87d134db7198ab663fd1a3b004a746bf57e1d4ec88214e5b567d4533beb4da86`.

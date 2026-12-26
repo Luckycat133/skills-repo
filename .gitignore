@@ -5,6 +5,7 @@ __pycache__/
 .venv/
 dist/
 build/
+*.egg-info/
 *.zip
 .DS_Store
 .migration-review/

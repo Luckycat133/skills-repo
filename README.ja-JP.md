@@ -1,5 +1,17 @@
 # Agent Skills Setup
 
+[![CI](https://github.com/Luckycat133/skills-repo/actions/workflows/validate.yml/badge.svg)](https://github.com/Luckycat133/skills-repo/actions/workflows/validate.yml)
+[![CodeQL](https://github.com/Luckycat133/skills-repo/actions/workflows/codeql.yml/badge.svg)](https://github.com/Luckycat133/skills-repo/actions/workflows/codeql.yml)
+[![Release](https://img.shields.io/github/v/release/Luckycat133/skills-repo)](https://github.com/Luckycat133/skills-repo/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Python 3.11+ stdlib](https://img.shields.io/badge/Python-3.11%2B%20stdlib%20only-3776ab.svg)](skills/agent-skills-setup/scripts/migrate_context.py)
+[![ClawHub](https://img.shields.io/badge/ClawHub-agent--skills--setup-0ea5e9.svg)](https://clawhub.ai/luckycat133/agent-skills-setup)
+
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="agent-skills-setup v0.16.0 live terminal demo: read-only security doctor, zero-leak HMAC diff, and redacted full-file migration in under 300ms total" width="880" />
+</p>
+
+
 [English](README.md) · [中文](README.zh-CN.md) · [Español](README.es.md)
 
 `agent-skills-setup` は既存の AI コーディングエージェント向けの移植可能な
@@ -45,18 +57,18 @@ MCP サーバー定義、プロンプト、スラッシュコマンド、ワー�
 `.cursor/skills/agent-skills-setup`、`.agents/skills/agent-skills-setup`）へ **`skills/agent-skills-setup/` のみ**
 を配置してください。`dev/`、`evals/`、`docs/`、`tests/` はリポジトリ管理専用です。
 
-以下は最新の公開済み安定版（[**`v0.15.1`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1)）を
+以下は最新の公開済み安定版（[**`v0.16.0`**](https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0)）を
 インストールする例です。配置前に必ず公式 GitHub Releases 記録と完全なコミット SHA を照合してください：
 
 ```bash
-git clone --depth 1 --branch v0.15.1 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.15.1 &&
-  test "$(git -C /tmp/skills-repo-v0.15.1 rev-parse HEAD)" = "1ab69d2b5d71891d7c8e323b0a52f628bd94a77e" &&
-  cp -R /tmp/skills-repo-v0.15.1/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
-  rm -rf /tmp/skills-repo-v0.15.1
+git clone --depth 1 --branch v0.17.0 https://github.com/Luckycat133/skills-repo.git /tmp/skills-repo-v0.17.0 &&
+  test "$(git -C /tmp/skills-repo-v0.17.0 rev-parse HEAD)" = "f5ad96b18ab91e889ce505bf3bbe892591646fc8" &&
+  cp -R /tmp/skills-repo-v0.17.0/skills/agent-skills-setup .agents/skills/agent-skills-setup &&
+  rm -rf /tmp/skills-repo-v0.17.0
 ```
 
-**Windows / Release ZIP での導入**: [GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1)
-から `agent-skills-setup-0.15.1.zip` と `SHA256SUMS` をダウンロードし、`Get-FileHash -Algorithm SHA256`
+**Windows / Release ZIP での導入**: [GitHub Release `v0.17.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0)
+から `agent-skills-setup-0.17.0.zip` と `SHA256SUMS` をダウンロードし、`Get-FileHash -Algorithm SHA256`
 （PowerShell）または `sha256sum -c` で検証後、`agent-skills-setup/` をクライアントの Skills ディレクトリへ展開してください。
 
 配置先はご利用のクライアントに合わせて変更してください（例: `~/.claude/skills/agent-skills-setup`、
@@ -104,8 +116,9 @@ python3 skills/agent-skills-setup/scripts/migrate_context.py import-device --inp
 bash validate-all.sh
 ```
 
-- **公開済みバージョン**: `0.15.1`（[GitHub Release `v0.15.1`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.15.1)、
-  コミット `1ab69d2b5d71891d7c8e323b0a52f628bd94a77e`）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
+- **`0.17.0` の主な更新**: ゼロ依存 `pyproject.toml`（`uvx` による 1 コマンド実行）とネイティブ [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml) フックを追加。`doctor` に `remote_shell_pipe` 検出（`curl|sh`、`wget|bash`、`iwr|iex`）、`--fail-on {error,warning}`、`--ignore-code`、ゼロ機密ベースライン（`--write-baseline`/`--baseline`、`action.yml` 入力対応）を追加し、`src/auth.ts` 等のソースファイル誤検出を解消。
+- **公開済みバージョン**: `0.17.0`（[GitHub Release `v0.17.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0)、
+  コミット `f5ad96b18ab91e889ce505bf3bbe892591646fc8`）。インストール前に公式 GitHub Releases でリリースタグ、コミット SHA、`SHA256SUMS` を確認してください。
 - **`0.15.1` の主な更新**:`doctor` 監査対象の設定・フックファイルにおける重複排除済み `malformed_config` 検出を追加、`plugin_file` / `claude_plugin_registry` の `--redact-secrets` 時に JSON 対応の URL/ヘッダ伏字と `0600`/`0700` 権限維持を徹底し、`SKILL.md` のトリガー記述を最適化（20 問ブラインド評価 100%）。
 - **`0.15.0` の更新**: 機密指紋をプロセス一時鍵 `HMAC-SHA256[:8]` へ刷新（低エントロピー機密へのオフライン推測を防止）、インポート時の `SUBKIND_OWNER_PROFILE` 検証で別 IDE 設定への混入を拒否、Antigravity マニフェスト・プラグイン登録の機密検出・`--redact-secrets`・`0600`・Git 追跡拒否を統一し、`doctor` に読み取り専用の危険権限・フック監査を追加。
 - **`0.14.3` の主な更新**: `diff` の MCP・`.env` ドリフト指紋を全主要フィールド（`command`/`args`/`url`/`cwd`、キー別 `env`/`headers` ハッシュ、`disabled`、タイムアウト、`tool_allow`/`tool_deny`、`.env` 要約）へ拡張し、エンドポイント・コマンド・ツール制限変更の見逃しを防止。

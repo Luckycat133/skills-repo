@@ -2,7 +2,7 @@
 
 Research date: 2026-11-07 (full 91-product audit & independent review: 2026-12-19). Agent-first baseline:
 `2a65abed5cd0e80aeca2413dd1d183c01deabf42`.
-Current source version: `0.15.0` (55 built-in profiles, 91 standalone product references including `deepseek-harness`, 10 CLI subcommands including `diff`, `doctor`, and `list-profiles`). The checks below are historical evidence snapshots, not a validation run for this version or a native-client certification.
+Current source version: `0.17.0` (55 built-in profiles, 91 standalone product references including `deepseek-harness`, 10 CLI subcommands including `diff`, `doctor`, and `list-profiles`, plus `pyproject.toml` `uvx` CLI packaging and `.pre-commit-hooks.yaml`). The checks below are historical evidence snapshots, not a validation run for this version or a native-client certification.
 
 | Level | Status |
 | --- | --- |
@@ -181,4 +181,26 @@ Executed in isolated temporary workspaces with synthetic rules/skills/commands a
   - `SHA256SUMS`: `sha256:c671018b326e11ff4929938df6ccf16b37fde85286d712bae159c06df4e0e5fc`
 - **Cross-OS GitHub Actions CI + CodeQL (`PR #73`)**: **8/8 GREEN** (`233` deterministic offline tests across Ubuntu, macOS-26, Windows, Python 3.11–3.13 + CodeQL; zero `__pycache__`).
 - **`skill-creator` Iteration 3 -> Iteration 4**: Fixed 3 defects surfaced by end-to-end evals — deduplicated `malformed_config` detection on audited settings/hooks (Eval-6 `106.4s -> 93.3s`), JSON-aware URL/header secret redaction + `0600`/`0700` private permissions on `plugin_file`/`claude_plugin_registry` (Eval-7 `329.5s -> 268.9s`), and `SKILL.md` frontmatter trigger description (`<= 1,024` chars, 20-query blind trigger routing `100%` precision / `100%` recall / `F1 = 1.000`).
+- **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
+- **Multi-Platform Status**: ClawHub `0.15.1` completed moderation with verdict **`CLEAN`** (`Latest`, `4,016` downloads).
+
+### `0.16.0` Release — Pretty/Markdown/SARIF 2.1.0 Output, Supply-Chain & Hidden-Unicode Doctor Audits & Composite GitHub Action (`2026-12-26`, PR `#76`, tag `v0.16.0`)
+- **Immutable Release Commit**: `fba103fdfa7a41474f60d560318b373fa3839349` ([Release `v0.16.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.16.0))
+- **Cross-OS GitHub Actions CI + CodeQL (`PR #76`)**: **8/8 GREEN** (`238` deterministic offline tests across Ubuntu, macOS-26, Windows, Python 3.11–3.13 + CodeQL).
+- **Verified Deterministic Release Assets**:
+  - `agent-skills-setup-0.16.0.zip`: `sha256:cf8ab390e78ae30387a79e4de1c6624a4bf22cfd9fe40d85f4185ac2f25778a3`
+  - `skills-repo-v0.16.0-bundle.zip`: `sha256:4fc18443a501aeaea80d4a083da1608439c7eec8845a08cf7a07dce0148bcb5b`
+  - `SHA256SUMS`: `sha256:1b6bbb3e13843b1b54aaa9794088e8f91e0aa5f2fd45d7e0d731430d52419a19`
+- **Local Verification (`./validate-all.sh`)**: **238/238 tests OK** (zero `__pycache__`), covering `--format pretty|markdown|sarif`, `hidden_unicode_text`, `unpinned_package_exec`, and `action.yml` CodeQL-safe input binding.
+- **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
+
+### `0.17.0` Release — Zero-Clone `uvx` CLI, Pre-Commit Hook, `remote_shell_pipe`, Baselines & Secret-File Precision (`2026-12-26`, PR `#78`, tag `v0.17.0`)
+- **Immutable Release Commit**: `f5ad96b18ab91e889ce505bf3bbe892591646fc8` ([Release `v0.17.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0))
+- **Cross-OS GitHub Actions CI + CodeQL (`PR #78`)**: **8/8 GREEN** (`246` deterministic offline tests across Ubuntu, macOS-26, Windows, Python 3.11–3.13 + CodeQL).
+- **Verified Deterministic Release Assets**:
+  - `agent-skills-setup-0.17.0.zip`: `sha256:dfa3e91201fac144cc17c1814e9a905a1213a4ae738b5e8959087b5b11dbba8f`
+  - `skills-repo-v0.17.0-bundle.zip`: `sha256:fb3ab6c022a91ee68f6df7b416bc783a9506ba8f58e04a28777b5d769205c687`
+  - `SHA256SUMS`: `sha256:87d134db7198ab663fd1a3b004a746bf57e1d4ec88214e5b567d4533beb4da86`
+- **Live Remote Verification**: `uvx --from git+https://github.com/Luckycat133/skills-repo@v0.17.0 --no-cache agent-skills-setup doctor --workspace . --scope project --format pretty --fail-on-issues` verified **HEALTHY in 98ms (exit 0)**.
+- **Multi-Platform Status**: ClawHub `0.16.0` `CLEAN` (`4,048` downloads); `0.17.0` submitted.
 - **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).

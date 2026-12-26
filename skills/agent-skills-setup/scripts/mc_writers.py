@@ -572,6 +572,86 @@ def _first_summary_line(body: str, fallback: str) -> str:
     return cand[:160].strip() if cand else fallback
 
 
+ANTIGRAVITY_BUILTIN_AGENTS = frozenset({"self", "browser", "research", "image-generator"})
+CLAUDE_TO_ANTIGRAVITY_TOOLS: dict[str, list[str]] = {
+    "Read": ["read_file"], "Glob": ["read_file"], "Grep": ["read_file"],
+    "Edit": ["edit_file"], "MultiEdit": ["edit_file"], "Write": ["write_file"],
+    "Bash": ["run_command", "manage_task"], "WebSearch": ["search_web"], "WebFetch": ["search_web"],
+}
+ANTIGRAVITY_TO_CLAUDE_TOOLS: dict[str, list[str]] = {
+    "read_file": ["Read"], "view_file": ["Read"], "grep_search": ["Grep"], "find_by_name": ["Glob"],
+    "edit_file": ["Edit"], "replace_file_content": ["Edit"], "multi_replace_file_content": ["Edit"],
+    "write_file": ["Write"], "write_to_file": ["Write"], "run_command": ["Bash"],
+    "search_web": ["WebSearch"], "read_url_content": ["WebFetch"],
+}
+AGENT_UNREPRESENTABLE_KEYS = frozenset({
+    "isolation", "permissionMode", "context", "disallowedTools", "maxTurns",
+    "hooks", "mcpServers", "skills", "commandExecutionPolicy", "toolsSettings",
+})
+
+
+def _map_agent_tools(src_tools: list[str], mapping: dict[str, list[str]]) -> tuple[list[str], list[str]]:
+    mapped, unmapped = [], []
+    for tool in src_tools:
+        if tool in mapping:
+            mapped.extend(t for t in mapping[tool] if t not in mapped)
+        else:
+            unmapped.append(tool)
+    return mapped, unmapped
+
+
+def _translate_agent_markdown(doc_text: str, item_name: str, src_profile: str, dst_profile: str) -> tuple[str, list[str], list[str]]:
+    meta, body = parse_frontmatter(doc_text)
+    notes: list[str] = []
+    lossy = [f"unrepresentable_agent_key:{k}" for k in sorted(AGENT_UNREPRESENTABLE_KEYS) if k in meta]
+    stem = Path(item_name).parent.name if (Path(item_name).name == "agent.md" and "/" in item_name) else Path(item_name).stem
+    name = str(meta.get("name") or stem).strip() or slugify(stem)
+    desc = str(meta.get("description") or "").strip() or _first_summary_line(body, f"Subagent {name}")
+    raw_tools = meta.get("tools")
+    src_tools = (
+        [str(x).strip() for x in raw_tools if str(x).strip()] if isinstance(raw_tools, list)
+        else ([x.strip() for x in re.split(r"[,\s]+", raw_tools.strip()) if x.strip()] if isinstance(raw_tools, str) and raw_tools.strip() else [])
+    )
+    model = str(meta.get("model") or "").strip().lower()
+
+    if dst_profile == "antigravity":
+        if name in ANTIGRAVITY_BUILTIN_AGENTS:
+            name = f"{src_profile.split('-')[0]}-{name}"
+            notes.append(f"Prefixed agent name '{name}' to avoid Antigravity built-in collision")
+        out_meta: dict[str, Any] = {"name": name, "description": desc, "subagent": True, "mainAgent": False}
+        if src_profile == "claude-code":
+            if not src_tools:
+                out_meta["tools"] = ["read_file", "edit_file", "write_file", "run_command", "manage_task", "search_web"]
+            else:
+                mapped, unmapped = _map_agent_tools(src_tools, CLAUDE_TO_ANTIGRAVITY_TOOLS)
+                out_meta["tools"] = mapped or ["read_file"]
+                if unmapped:
+                    lossy.append(f"unmapped_tools:{','.join(unmapped)}")
+            if "haiku" in model or "opus" in model:
+                out_meta["model"] = "flash" if "haiku" in model else "pro"
+            if meta.get("color"):
+                notes.append("Dropped Claude-specific color field")
+        elif src_tools:
+            out_meta["tools"] = src_tools
+        return render_frontmatter(out_meta, body), notes, lossy
+
+    out_meta = {"name": name, "description": desc}
+    if dst_profile == "claude-code":
+        if src_profile == "antigravity" and src_tools:
+            mapped_c, unmapped_c = _map_agent_tools(src_tools, ANTIGRAVITY_TO_CLAUDE_TOOLS)
+            if mapped_c:
+                out_meta["tools"] = mapped_c
+            if unmapped_c:
+                lossy.append(f"unmapped_tools:{','.join(unmapped_c)}")
+        elif src_tools:
+            out_meta["tools"] = src_tools
+        if model in ("flash", "pro"):
+            out_meta["model"] = "haiku" if model == "flash" else "opus"
+    elif meta.get("tools"):
+        notes.append("Preserved agent prompt; verify tool names for target harness")
+    return render_frontmatter(out_meta, body), notes, lossy
+
+
 def _synthesize_skill_frontmatter(skill: DiscoveredSkill) -> tuple[bytes | None, list[str]]:
     if skill.meta.get("name") == skill.name and str(skill.meta.get("description") or "").strip():
         return None, []
