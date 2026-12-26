@@ -20,7 +20,6 @@ import json
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
-import secrets
 import shutil
 import stat
 import subprocess
@@ -81,7 +80,10 @@ if _SCRIPT_DIR not in sys.path:
 from mc_fs_safety import (  # noqa: E402, F401
     SafetyRefusalError,
     _GIT_WORKTREE_ROOT_CACHE,
+    _SECRET_FINGERPRINT_KEY,
     atomic_write_bytes,
+    secret_fingerprint as _fs_secret_fingerprint,
+    sha256_prefix as _fs_sha256_prefix,
 )
 from mc_parsers import (  # noqa: E402, F401
     normalize_mcp_entry,
@@ -244,15 +246,12 @@ def sha256_bytes(data: bytes) -> str:
 
 
 def sha256_prefix(val: str) -> str:
-    return secret_fingerprint(val)
-
-
-_SECRET_FINGERPRINT_KEY = secrets.token_bytes(32)
+    return _fs_sha256_prefix(val)
 
 
 def secret_fingerprint(val: str) -> str:
     """Return an 8-hex ephemeral per-run keyed HMAC-SHA256 fingerprint for secret values."""
-    return hmac.new(_SECRET_FINGERPRINT_KEY, val.encode("utf-8"), hashlib.sha256).hexdigest()[:8]
+    return _fs_secret_fingerprint(val)
 
 
 def slugify(name: str) -> str:
