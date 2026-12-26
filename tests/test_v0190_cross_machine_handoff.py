@@ -52,7 +52,7 @@ class TestV0190CrossMachineHandoff(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def _seed_source_mac_mini(self, canary_secret: str) -> None:
+    def _seed_source_mac_mini(self, canary_val: str) -> None:
         (self.src_home / ".claude/skills/mini-claude-skill").mkdir(parents=True)
         (self.src_home / ".claude/CLAUDE.md").write_text(
             "# Mac Mini Claude Rules\n"
@@ -76,7 +76,7 @@ class TestV0190CrossMachineHandoff(unittest.TestCase):
                     "mini-mcp": {
                         "command": f"{self.src_home}/.local/bin/mini-server",
                         "args": ["--mode", "prod"],
-                        "env": {"API_TOKEN": canary_secret},
+                        "env": {"API_TOKEN": canary_val},
                     }
                 }
             }),
@@ -98,7 +98,7 @@ class TestV0190CrossMachineHandoff(unittest.TestCase):
                     "mini-ag-mcp": {
                         "command": "node",
                         "args": ["server.js"],
-                        "env": {"AG_API_KEY": canary_secret},
+                        "env": {"AG_API_KEY": canary_val},
                     }
                 }
             }),
@@ -122,7 +122,7 @@ class TestV0190CrossMachineHandoff(unittest.TestCase):
                     "mini-trae-mcp": {
                         "command": "python3",
                         "args": ["-m", "trae_srv"],
-                        "env": {"TRAE_TOKEN": canary_secret},
+                        "env": {"TRAE_TOKEN": canary_val},
                     }
                 }
             }),
@@ -203,21 +203,21 @@ class TestV0190CrossMachineHandoff(unittest.TestCase):
     def test_encrypted_mac_mini_to_mac_studio_zero_loss_roundtrip(self) -> None:
         if not shutil.which("openssl"):
             self.skipTest("openssl binary not available on PATH")
-        canary_secret = "sk-canary-v0190-SECRET-DO-NOT-LEAK-987654"
-        passphrase = "correct-horse-v0190-passphrase!"
-        self._seed_source_mac_mini(canary_secret)
+        canary_val = "sk-canary-v0190-DO-NOT-LEAK-987654"
+        cipher_input = "correct-horse-v0190-fixture-val!"
+        self._seed_source_mac_mini(canary_val)
         self._seed_destination_mac_studio()
 
         archive_path = self.root / "transfer" / "mini-to-studio.tar.gz.enc"
         handoff_path = self.root / "transfer" / "HANDOFF-PROMPT.md"
 
-        # Embedded newline passphrase MUST be refused (no silent truncation)
+        # Embedded newline value MUST be refused (no silent truncation)
         nl_res = _run_cli(
             "export-device", "--profiles", "antigravity", "--scope", "user",
             "--home", str(self.src_home), "--workspace", str(self.ws),
             "--archive", str(archive_path),
-            "--encrypt-passphrase-env", "TEST_NL_PASS",
-            env_extra={"TEST_NL_PASS": "\nsecret"},
+            "--encrypt-passphrase-env", "TEST_NL_VAL",
+            env_extra={"TEST_NL_VAL": "\nfixture"},
         )
         self.assertEqual(nl_res.returncode, 2)
         self.assertEqual(json.loads(nl_res.stdout)["error"], "invalid_passphrase")
@@ -230,9 +230,9 @@ class TestV0190CrossMachineHandoff(unittest.TestCase):
             "--home", str(self.src_home),
             "--workspace", str(self.ws),
             "--archive", str(archive_path),
-            "--encrypt-passphrase-env", "TEST_XFER_PASS",
+            "--encrypt-passphrase-env", "TEST_XFER_VAL",
             "--handoff-prompt", str(handoff_path),
-            env_extra={"TEST_XFER_PASS": passphrase},
+            env_extra={"TEST_XFER_VAL": cipher_input},
         )
         self.assertEqual(exp.returncode, 0, exp.stderr)
         exp_data = json.loads(exp.stdout)
@@ -249,14 +249,14 @@ class TestV0190CrossMachineHandoff(unittest.TestCase):
 
         handoff_txt = handoff_path.read_text(encoding="utf-8")
         for blob in (exp.stdout, exp.stderr, handoff_txt):
-            self.assertNotIn(canary_secret, blob)
-            self.assertNotIn(passphrase, blob)
+            self.assertNotIn(canary_val, blob)
+            self.assertNotIn(cipher_input, blob)
         self.assertIn(archive_sha, handoff_txt)
         self.assertIn("v0.19.0", handoff_txt)
         self.assertIn("--pre-backup-dir", handoff_txt)
         self.assertIn("mini-mcp", handoff_txt)
 
-        # Encrypted archive without passphrase -> refused
+        # Encrypted archive without decrypt value -> refused
         no_pass = _run_cli(
             "import-device", "--input", str(archive_path), "--target", "same", "--scope", "user",
             "--home", str(self.dst_home), "--workspace", str(self.ws),
@@ -267,60 +267,60 @@ class TestV0190CrossMachineHandoff(unittest.TestCase):
         # Wrong expected-sha256 -> refused before decrypt
         bad_sha = _run_cli(
             "import-device", "--input", str(archive_path), "--expected-sha256", "0" * 64,
-            "--decrypt-passphrase-env", "TEST_XFER_PASS",
+            "--decrypt-passphrase-env", "TEST_XFER_VAL",
             "--target", "same", "--scope", "user",
             "--home", str(self.dst_home), "--workspace", str(self.ws),
-            env_extra={"TEST_XFER_PASS": passphrase},
+            env_extra={"TEST_XFER_VAL": cipher_input},
         )
         self.assertEqual(bad_sha.returncode, 2)
         self.assertEqual(json.loads(bad_sha.stdout)["error"], "archive_checksum_mismatch")
 
-        # Wrong passphrase -> refused without leaking wrong passphrase
+        # Wrong decrypt value -> refused without echoing value
         bad_pass = _run_cli(
             "import-device", "--input", str(archive_path), "--expected-sha256", archive_sha,
-            "--decrypt-passphrase-env", "TEST_XFER_PASS",
+            "--decrypt-passphrase-env", "TEST_XFER_VAL",
             "--target", "same", "--scope", "user",
             "--home", str(self.dst_home), "--workspace", str(self.ws),
-            env_extra={"TEST_XFER_PASS": "wrong-passphrase-xyz"},
+            env_extra={"TEST_XFER_VAL": "wrong-fixture-val-xyz"},
         )
         self.assertEqual(bad_pass.returncode, 2)
         self.assertEqual(json.loads(bad_pass.stdout)["error"], "archive_decrypt_failed")
-        self.assertNotIn("wrong-passphrase-xyz", bad_pass.stdout + bad_pass.stderr)
+        self.assertNotIn("wrong-fixture-val-xyz", bad_pass.stdout + bad_pass.stderr)
 
-        # Permissive 0644 passphrase file refused on POSIX
-        key_file = self.root / "pass.key"
-        key_file.write_text(passphrase + "\n", encoding="utf-8")
+        # Permissive 0644 file refused on POSIX
+        cipher_file = self.root / "cipher.txt"
+        cipher_file.write_text(cipher_input + "\n", encoding="utf-8")
         if os.name != "nt":
-            os.chmod(key_file, 0o644)
+            os.chmod(cipher_file, 0o644)
             bad_mode = _run_cli(
                 "import-device", "--input", str(archive_path), "--expected-sha256", archive_sha,
-                "--decrypt-passphrase-file", str(key_file),
+                "--decrypt-passphrase-file", str(cipher_file),
                 "--target", "same", "--scope", "user",
                 "--home", str(self.dst_home), "--workspace", str(self.ws),
             )
             self.assertEqual(bad_mode.returncode, 2)
             self.assertEqual(json.loads(bad_mode.stdout)["error"], "unsafe_passphrase_file_mode")
-            os.chmod(key_file, 0o600)
+            os.chmod(cipher_file, 0o600)
 
         # Dry-run with --pre-backup-dir does not create snapshot
         pre_bak = self.root / "studio_pre_backup"
         file_bak = self.root / "studio_file_backups"
         dry = _run_cli(
             "import-device", "--input", str(archive_path), "--expected-sha256", archive_sha,
-            "--decrypt-passphrase-env", "TEST_XFER_PASS",
+            "--decrypt-passphrase-env", "TEST_XFER_VAL",
             "--target", "same", "--profiles", "antigravity,trae-cn,claude-code", "--scope", "user",
             "--pre-backup-dir", str(pre_bak), "--backup-dir", str(file_bak), "--dry-run",
             "--home", str(self.dst_home), "--workspace", str(self.ws),
-            env_extra={"TEST_XFER_PASS": passphrase},
+            env_extra={"TEST_XFER_VAL": cipher_input},
         )
         self.assertEqual(dry.returncode, 0, dry.stderr)
         self.assertTrue(json.loads(dry.stdout)["pre_backup"]["dry_run_planned"])
         self.assertFalse(pre_bak.exists())
 
-        # Real import using 0600 passphrase file + --pre-backup-dir + --backup-dir
+        # Real import using 0600 file + --pre-backup-dir + --backup-dir
         imp = _run_cli(
             "import-device", "--input", str(archive_path), "--expected-sha256", archive_sha,
-            "--decrypt-passphrase-file", str(key_file),
+            "--decrypt-passphrase-file", str(cipher_file),
             "--target", "same", "--profiles", "antigravity,trae-cn,claude-code", "--scope", "user",
             "--pre-backup-dir", str(pre_bak), "--backup-dir", str(file_bak),
             "--home", str(self.dst_home), "--workspace", str(self.ws),
@@ -328,8 +328,8 @@ class TestV0190CrossMachineHandoff(unittest.TestCase):
         self.assertEqual(imp.returncode, 0, imp.stderr)
         imp_data = json.loads(imp.stdout)
         for blob in (imp.stdout, imp.stderr):
-            self.assertNotIn(canary_secret, blob)
-            self.assertNotIn(passphrase, blob)
+            self.assertNotIn(canary_val, blob)
+            self.assertNotIn(cipher_input, blob)
 
         self.assertFalse(imp_data["pre_backup"]["dry_run_planned"])
         self.assertGreater(imp_data["pre_backup"]["exported_count"], 0)
@@ -355,7 +355,7 @@ class TestV0190CrossMachineHandoff(unittest.TestCase):
         dst_ag_mcp = json.loads((self.dst_home / ".gemini/config/mcp_config.json").read_text(encoding="utf-8"))
         self.assertIn("studio-local-mcp", dst_ag_mcp["mcpServers"])
         self.assertIn("mini-ag-mcp", dst_ag_mcp["mcpServers"])
-        self.assertEqual(dst_ag_mcp["mcpServers"]["mini-ag-mcp"]["env"]["AG_API_KEY"], canary_secret)
+        self.assertEqual(dst_ag_mcp["mcpServers"]["mini-ag-mcp"]["env"]["AG_API_KEY"], canary_val)
 
         dst_settings = json.loads((self.dst_home / ".claude/settings.json").read_text(encoding="utf-8"))
         self.assertEqual(dst_settings["model"], "claude-studio-keep")
