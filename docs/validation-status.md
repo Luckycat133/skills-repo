@@ -194,6 +194,13 @@ Executed in isolated temporary workspaces with synthetic rules/skills/commands a
 - **Local Verification (`./validate-all.sh`)**: **238/238 tests OK** (zero `__pycache__`), covering `--format pretty|markdown|sarif`, `hidden_unicode_text`, `unpinned_package_exec`, and `action.yml` CodeQL-safe input binding.
 - **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
 
-### `0.17.0` Candidate — Zero-Clone `uvx` CLI, Pre-Commit Hook, `remote_shell_pipe`, Baselines & Secret-File Precision (`2026-12-26`)
-- **New Features**: PEP 621 zero-dependency `pyproject.toml` (`agent-skills-setup` console entry point), native `.pre-commit-hooks.yaml` (`agent-skills-setup-doctor`), `remote_shell_pipe` detection across IDE hooks/MCP/`.vscode/tasks.json`, `doctor` `--fail-on {error,warning}` / `--ignore-code` / zero-secret `--write-baseline` & `--baseline` (plus `action.yml` inputs), and tightened `_doctor_is_secret_bearing_file` preventing false positives on source/doc files named `auth`/`token`/`secret`.
+### `0.17.0` Release — Zero-Clone `uvx` CLI, Pre-Commit Hook, `remote_shell_pipe`, Baselines & Secret-File Precision (`2026-12-26`, PR `#78`, tag `v0.17.0`)
+- **Immutable Release Commit**: `f5ad96b18ab91e889ce505bf3bbe892591646fc8` ([Release `v0.17.0`](https://github.com/Luckycat133/skills-repo/releases/tag/v0.17.0))
+- **Cross-OS GitHub Actions CI + CodeQL (`PR #78`)**: **8/8 GREEN** (`246` deterministic offline tests across Ubuntu, macOS-26, Windows, Python 3.11–3.13 + CodeQL).
+- **Verified Deterministic Release Assets**:
+  - `agent-skills-setup-0.17.0.zip`: `sha256:dfa3e91201fac144cc17c1814e9a905a1213a4ae738b5e8959087b5b11dbba8f`
+  - `skills-repo-v0.17.0-bundle.zip`: `sha256:fb3ab6c022a91ee68f6df7b416bc783a9506ba8f58e04a28777b5d769205c687`
+  - `SHA256SUMS`: `sha256:87d134db7198ab663fd1a3b004a746bf57e1d4ec88214e5b567d4533beb4da86`
+- **Live Remote Verification**: `uvx --from git+https://github.com/Luckycat133/skills-repo@v0.17.0 --no-cache agent-skills-setup doctor --workspace . --scope project --format pretty --fail-on-issues` verified **HEALTHY in 98ms (exit 0)**.
+- **Multi-Platform Status**: ClawHub `0.16.0` `CLEAN` (`4,048` downloads); `0.17.0` submitted.
 - **Unrun Checks (honestly `NOT RUN`)**: `skills-ref`, 46 live host-agent behavioral evals, and 91-row live native GUI matrix (`evals/client-matrix.json`).
