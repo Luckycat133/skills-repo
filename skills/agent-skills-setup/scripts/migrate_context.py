@@ -1035,10 +1035,10 @@ class NormalizedMcp:
         norm_url: str | None = None
         if url_val:
             r_url, u_sec = inspect_url_secrets(url_val)
-            norm_url = f"{r_url}#{secret_fingerprint(url_val)}" if u_sec else vscode_env(url_val)
+            norm_url = f"{r_url}#{secret_fingerprint(url_val)}" if u_sec else re.sub(r"\$?\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}", r"${\1}", url_val)
         return {
             "transport": self.transport, "command": self.command, "cwd": self.cwd,
-            "args": [vscode_env(f"sec:{secret_fingerprint(a)}" if SECRET_VALUE_RE.search(a) else a) for a in args_val],
+            "args": [re.sub(r"\$?\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}", r"${\1}", f"sec:{secret_fingerprint(a)}" if SECRET_VALUE_RE.search(a) else a) for a in args_val],
             "url": norm_url, "env": norm_env, "headers": norm_hdr, "disabled": self.disabled, "knob_only": self.knob_only,
             "tool_allow": sorted(self.tool_allow), "tool_deny": sorted(self.tool_deny),
             "startup_timeout_sec": self.startup_timeout_sec,
@@ -3095,7 +3095,7 @@ def _compare_existing_mcp_server(srv: NormalizedMcp, existing_map: dict[str, Nor
     if srv.name not in existing_map:
         return None
     hs, sl = srv.secret_summary()
-    same = existing_map[srv.name].comparison_signature() == srv.comparison_signature(redact_secrets=redact_secrets)
+    same = existing_map[srv.name].comparison_signature(redact_secrets=redact_secrets) == srv.comparison_signature(redact_secrets=redact_secrets)
     return act("mcp", srv.name, "noop" if same else "conflict", dst_path, reason=None if same else "existing_target_server_differs", has_secrets=hs and (not redact_secrets if same else True), secrets=sl)
 
 

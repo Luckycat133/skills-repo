@@ -554,10 +554,10 @@ class NormalizedMcp:
         norm_url: str | None = None
         if url_val:
             r_url, u_sec = inspect_url_secrets(url_val)
-            norm_url = f"{r_url}#{sha256_prefix(url_val)}" if u_sec else vscode_env(url_val)
+            norm_url = f"{r_url}#{sha256_prefix(url_val)}" if u_sec else re.sub(r"\$?\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}", r"${\1}", url_val)
         return {
             "transport": self.transport, "command": self.command, "cwd": self.cwd,
-            "args": [vscode_env(f"sec:{sha256_prefix(a)}" if SECRET_VALUE_RE.search(a) else a) for a in args_val],
+            "args": [re.sub(r"\$?\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}", r"${\1}", f"sec:{sha256_prefix(a)}" if SECRET_VALUE_RE.search(a) else a) for a in args_val],
             "url": norm_url, "env": norm_env, "headers": norm_hdr, "disabled": self.disabled, "knob_only": self.knob_only,
             "tool_allow": sorted(self.tool_allow), "tool_deny": sorted(self.tool_deny),
             "startup_timeout_sec": self.startup_timeout_sec,
@@ -589,7 +589,7 @@ def normalize_mcp_entry(name: str, raw: dict[str, Any], source_style: str = "mcp
             env=_str_dict(cd.get("env") or raw.get("env")), headers=_str_dict(raw.get("headers")),
             disabled=disabled, stripped_grants=grants, knob_only=not cmd,
         )
-    if source_style == "codex_toml":
+    if source_style in {"codex_toml", "vibe_toml"}:
         cmd, url = raw.get("command"), raw.get("url")
         env_d = {str(ev): f"${{{ev}}}" for ev in (raw.get("env_vars") or [])}
         env_d.update(_str_dict(raw.get("env")))
