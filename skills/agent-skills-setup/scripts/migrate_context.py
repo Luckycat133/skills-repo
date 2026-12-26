@@ -70,6 +70,24 @@ def _ensure_python_311() -> None:
 _ensure_python_311()
 import tomllib  # noqa: E402
 
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+from mc_fs_safety import (  # noqa: E402, F401
+    SafetyRefusalError,
+    _GIT_WORKTREE_ROOT_CACHE,
+    atomic_write_bytes,
+)
+from mc_parsers import (  # noqa: E402, F401
+    normalize_mcp_entry,
+)
+from mc_discovery import (  # noqa: E402, F401
+    ProfilePaths,
+)
+
+
+
 D = chr(36)  # "$" placeholder prefix to keep template syntax intact
 SCHEMA_VERSION = "0.18.0"
 
@@ -211,11 +229,6 @@ AUTOLOAD_PARTS = (
 )
 
 
-class SafetyRefusalError(Exception):
-    def __init__(self, code: str, message: str, details: dict[str, Any] | None = None) -> None:
-        super().__init__(message)
-        self.code = code
-        self.details = details or {}
 
 
 def warn_err(msg: str) -> None:
@@ -454,37 +467,6 @@ def _locked_target_file(dst_path: Path, *, dry_run: bool = False):
                 fcntl.flock(lock_stream.fileno(), fcntl.LOCK_UN)
 
 
-def atomic_write_bytes(
-    dst: Path, data: bytes, *, mode: int = 0o644, private_parent: bool = False,
-    dry_run: bool = False, no_replace: bool = False,
-) -> None:
-    if dry_run:
-        return
-    ensure_dir(dst.parent, private=private_parent, dry_run=False)
-    tmp = dst.parent / f".{dst.name}.tmp-{os.getpid()}-{os.urandom(4).hex()}"
-    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
-    fd = os.open(str(tmp), flags, mode)
-    try:
-        try:
-            if os.name == "nt" and mode & 0o077 == 0:
-                _require_private_windows_path(tmp)
-            remaining = memoryview(data)
-            while remaining:
-                written = os.write(fd, remaining)
-                if written <= 0:
-                    raise OSError("atomic write made no progress")
-                remaining = remaining[written:]
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-        os.chmod(tmp, mode)
-        if no_replace:
-            # Publish the complete private backup without replacing a concurrent winner.
-            os.link(tmp, dst)
-        else:
-            os.replace(tmp, dst)
-    finally:
-        tmp.unlink(missing_ok=True)
 
 
 def git_path_status(target: Path) -> str:
@@ -1061,62 +1043,6 @@ class NormalizedMcp:
         }
 
 
-def normalize_mcp_entry(name: str, raw: dict[str, Any], source_style: str = "mcpServers") -> NormalizedMcp:
-    grants = [k for k in raw if k in GRANT_KEYS]
-    disabled = bool(raw.get("disabled", False) or raw.get("enabled", True) is False)
-
-    if source_style == "opencode" or isinstance(raw.get("command"), list):
-        cl = raw.get("command") or []
-        cmd, args = (str(cl[0]), [str(x) for x in cl[1:]]) if cl else (None, [])
-        url = raw.get("url")
-        return NormalizedMcp(
-            name=name, transport="http" if (raw.get("type") == "remote" or url) else "stdio",
-            command=cmd, args=args, url=str(url) if url else None, cwd=raw.get("cwd"),
-            env=_str_dict(raw.get("environment") or raw.get("env")), headers=_str_dict(raw.get("headers")),
-            disabled=disabled, timeout=raw.get("timeout"), stripped_grants=grants, knob_only=not cmd and not url,
-            source_profile="opencode" if source_style == "opencode" else "",
-        )
-    if isinstance(raw.get("command"), dict):
-        cd = raw["command"]
-        cmd = cd.get("path")
-        return NormalizedMcp(
-            name=name, transport="stdio", command=str(cmd) if cmd else None,
-            args=[str(x) for x in (cd.get("args") or [])], cwd=raw.get("cwd"),
-            env=_str_dict(cd.get("env") or raw.get("env")), headers=_str_dict(raw.get("headers")),
-            disabled=disabled, stripped_grants=grants, knob_only=not cmd,
-        )
-    if source_style == "codex_toml":
-        cmd, url = raw.get("command"), raw.get("url")
-        env_d = {str(ev): f"${{{ev}}}" for ev in (raw.get("env_vars") or [])}
-        env_d.update(_str_dict(raw.get("env")))
-        hdrs = _str_dict(raw.get("http_headers") or raw.get("headers"))
-        if raw.get("bearer_token_env_var"):
-            hdrs.setdefault("Authorization", f"Bearer ${{{raw['bearer_token_env_var']}}}")
-        hdrs.update({str(hk): f"${{{ev_n}}}" for hk, ev_n in (raw.get("env_http_headers") or {}).items()})
-        return NormalizedMcp(
-            name=name, transport="http" if url else "stdio", command=str(cmd) if cmd else None,
-            args=[str(x) for x in (raw.get("args") or [])], url=str(url) if url else None, cwd=raw.get("cwd"),
-            env=env_d, headers=hdrs, disabled=disabled,
-            startup_timeout_sec=raw.get("startup_timeout_sec"), tool_timeout_sec=raw.get("tool_timeout_sec"),
-            tool_allow=[str(x) for x in (raw.get("enabled_tools") or [])],
-            tool_deny=[str(x) for x in (raw.get("disabled_tools") or [])],
-            stripped_grants=grants, knob_only=not cmd and not url,
-        )
-
-    cmd, url = raw.get("command"), raw.get("httpUrl") or raw.get("serverUrl") or raw.get("url")
-    rt = str(raw.get("type") or raw.get("transport") or "").lower()
-    transport = ("sse" if (rt == "sse" or (not rt and "httpUrl" not in raw and str(url).rstrip("/").endswith("/sse"))) else "http") if url else "stdio"
-    return NormalizedMcp(
-        name=name, transport=transport, command=str(cmd) if cmd else None,
-        args=[str(x) for x in (raw.get("args") or [])], url=str(url) if url else None, cwd=raw.get("cwd"),
-        env={str(k): (_normalize_placeholder_ref(str(v)) or str(v)) for k, v in (raw.get("env") or {}).items()},
-        headers={str(k): (_normalize_placeholder_ref(str(v), allow_bearer=True) or str(v)) for k, v in (raw.get("headers") or {}).items()},
-        disabled=disabled, timeout=raw.get("timeout") if raw.get("timeout") is not None else raw.get("timeoutSeconds"),
-        startup_timeout_sec=raw.get("startup_timeout_sec"), tool_timeout_sec=raw.get("tool_timeout_sec"),
-        tool_allow=[str(x) for x in (raw.get("includeTools") or raw.get("enabledTools") or raw.get("allowedTools") or raw.get("enabled_tools") or [])],
-        tool_deny=[str(x) for x in (raw.get("excludeTools") or raw.get("disabledTools") or raw.get("disabled_tools") or [])],
-        stripped_grants=grants, knob_only=not cmd and not url and any(k in raw for k in ("enabled", "disabled", "exposeTools")),
-    )
 
 
 class UnrepresentableMcpServer(Exception):
@@ -1512,52 +1438,6 @@ _ZED_PROJECT_INSTRUCTIONS = (
     ".github/copilot-instructions.md", "AGENT.md", "AGENTS.md", "CLAUDE.md", "GEMINI.md",
 )
 
-
-@dataclass
-class ProfilePaths:
-    profile: str
-    proj_doc: Path | None = None
-    proj_rules: Path | None = None
-    user_doc: Path | None = None
-    user_rules: Path | None = None
-    proj_skills: Path | None = None
-    user_skills: Path | None = None
-    proj_cmds: Path | None = None
-    user_cmds: Path | None = None
-    proj_agents: Path | None = None
-    user_agents: Path | None = None
-    proj_workflows: Path | None = None
-    user_workflows: Path | None = None
-    proj_hooks: Path | None = None
-    user_hooks: Path | None = None
-    proj_mcp: Path | None = None
-    proj_mcp_key: str = "mcpServers"
-    proj_mcp_style: str = "mcpServers"
-    user_mcp: Path | None = None
-    user_mcp_key: str = "mcpServers"
-    user_mcp_style: str = "mcpServers"
-    user_memory: Path | None = None
-    legacy: list[tuple[str, str, Path]] = field(default_factory=list)
-    user_product_root: Path | None = None
-    rule_glob_style: str | None = None
-    rule_model_style: str | None = None
-    rule_manual_style: str | None = None
-    user_rules_always_apply: bool = False
-    hooks_in_settings: bool = False
-    skip_hidden_skills: bool = False
-    excluded_user_paths: tuple[tuple[str, str], ...] = ()
-
-    def contained_root(self, path: Path | None, scope: str, ws: Path, home: Path) -> Path:
-        if scope == "project":
-            return ws
-        if path is not None and self.user_product_root is not None and path.is_relative_to(self.user_product_root):
-            return self.user_product_root
-        return home
-
-    def validated_target_root(self, dst: Path, *, scope: str, workspace: Path, home: Path, kind: str) -> Path:
-        root = self.contained_root(dst, scope, workspace, home)
-        validate_contained(dst, root, f"{kind}:{dst.name}")
-        return root
 
 
 _PRODUCT_ROOT_ENV_VARS: dict[str, str] = {
