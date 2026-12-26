@@ -654,11 +654,11 @@ def _scan_and_redact_dict_secrets(obj: Any, *, prefix: str = "", redact: bool = 
                 out[k] = f"${{{_env_var_token(str(k))}}}" if redact else v
             elif isinstance(v, str) and (u_res := inspect_url_secrets(v))[1]:
                 r_url, u_sec = u_res
-                secrets.extend({"name": f"{sk}:{u['name']}", "sha256_prefix": u["sha256_prefix"]} for u in u_sec)
+                found_secrets.extend({"name": f"{sk}:{u['name']}", "sha256_prefix": u["sha256_prefix"]} for u in u_sec)
                 out[k] = r_url if redact else v
             elif isinstance(v, (dict, list)):
                 out[k], ns = _scan_and_redact_dict_secrets(v, prefix=sk, redact=redact)
-                secrets.extend(ns)
+                found_secrets.extend(ns)
             else:
                 out[k] = v
         return out, found_secrets
@@ -667,13 +667,13 @@ def _scan_and_redact_dict_secrets(obj: Any, *, prefix: str = "", redact: bool = 
         for idx, item in enumerate(obj):
             if isinstance(item, str) and (u_res := inspect_url_secrets(item))[1]:
                 r_url, u_sec = u_res
-                secrets.extend({"name": f"{prefix}[{idx}]:{u['name']}", "sha256_prefix": u["sha256_prefix"]} for u in u_sec)
+                found_secrets.extend({"name": f"{prefix}[{idx}]:{u['name']}", "sha256_prefix": u["sha256_prefix"]} for u in u_sec)
                 out_l.append(r_url if redact else item)
             else:
                 ni, ns = _scan_and_redact_dict_secrets(item, prefix=f"{prefix}[{idx}]", redact=redact)
-                secrets.extend(ns)
+                found_secrets.extend(ns)
                 out_l.append(ni)
-        return out_l, secrets
+        return out_l, found_secrets
     return obj, found_secrets
 
 def _json_utf8_bytes(obj: Any) -> bytes:

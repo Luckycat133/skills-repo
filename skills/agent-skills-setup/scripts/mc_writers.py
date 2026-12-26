@@ -7,8 +7,8 @@ import stat
 import sys
 from dataclasses import dataclass
 from functools import partial
-from pathlib import Path, PureWindowsPath
-from typing import Any, Callable
+from pathlib import Path
+from typing import Any
 
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
@@ -563,6 +563,13 @@ def _prepare_json_or_resource_bytes(content: bytes, redact_secrets: bool) -> tup
         return content, bool(sec_found) or _document_has_secrets(work_doc) or _resource_contains_secrets(content)
     out_bytes, _, has_sec = _prepare_resource_bytes(content, redact_secrets)
     return out_bytes, has_sec
+
+
+def _first_summary_line(body: str, fallback: str) -> str:
+    cand = next((ln.strip() for ln in body.splitlines() if ln.strip() and not ln.strip().startswith("#")), "")
+    if not cand:
+        cand = next((ln.lstrip("# ").strip() for ln in body.splitlines() if ln.strip()), "")
+    return cand[:160].strip() if cand else fallback
 
 
 def _synthesize_skill_frontmatter(skill: DiscoveredSkill) -> tuple[bytes | None, list[str]]:
