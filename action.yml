@@ -1,6 +1,6 @@
 ---
 name: action
-description: Reusable composite GitHub Action for Agent Skills Setup v0.18.0
+description: Reusable composite GitHub Action for Agent Skills Setup v0.19.0
 inputs:
   command:
     description: Subcommand to run (doctor or diff)

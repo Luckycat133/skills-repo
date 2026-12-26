@@ -11,17 +11,21 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timezone
 from functools import cache, partial
 import contextlib
+import gzip
 import hashlib
 import hmac
+import io
 import tempfile
 import json
 import os
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 import secrets
+import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import time as _time
 from typing import Any, Callable, Iterable
 
@@ -71,7 +75,7 @@ _ensure_python_311()
 import tomllib
 
 D = chr(36)  # "$" placeholder prefix to keep template syntax intact
-SCHEMA_VERSION = "0.18.0"
+SCHEMA_VERSION = "0.19.0"
 
 PROFILE_ALIASES: dict[str, str] = {
     "claude": "claude-code", "claude-code": "claude-code", "cursor": "cursor",
@@ -1792,10 +1796,84 @@ class DiscoveredRule:
     is_override: bool = False
 
 
+def _strip_inline_code_spans(line: str) -> str:
+    """Linear-time CommonMark inline backtick code-span stripper (handles multi-backtick spans)."""
+    out: list[str] = []
+    i = 0
+    n = len(line)
+    while i < n:
+        if line[i] != "`":
+            out.append(line[i])
+            i += 1
+            continue
+        j = i
+        while j < n and line[j] == "`":
+            j += 1
+        tick_len = j - i
+        # Search for matching exact-length closing backtick run
+        k = j
+        found = -1
+        while k < n:
+            if line[k] != "`":
+                k += 1
+                continue
+            m = k
+            while m < n and line[m] == "`":
+                m += 1
+            if m - k == tick_len:
+                found = m
+                break
+            k = m
+        if found != -1:
+            out.append(" ")
+            i = found
+        else:
+            out.append(line[i:j])
+            i = j
+    return "".join(out)
+
+
+def _strip_markdown_code(text: str) -> str:
+    """Linear-time CommonMark fenced code-block + inline code-span stripper (CRLF-safe)."""
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    out_lines: list[str] = []
+    fence_char = ""
+    fence_len = 0
+    for line in normalized.split("\n"):
+        # Count up to 3 leading spaces per CommonMark fence indentation rules
+        idx = 0
+        while idx < len(line) and idx < 3 and line[idx] == " ":
+            idx += 1
+        rest = line[idx:]
+        if fence_char:
+            if rest.startswith(fence_char):
+                run = 0
+                while run < len(rest) and rest[run] == fence_char:
+                    run += 1
+                if run >= fence_len and rest[run:].strip(" \t") == "":
+                    fence_char = ""
+                    fence_len = 0
+            out_lines.append("")
+            continue
+        if rest and rest[0] in ("`", "~"):
+            ch = rest[0]
+            run = 0
+            while run < len(rest) and rest[run] == ch:
+                run += 1
+            info = rest[run:]
+            if run >= 3 and (ch == "~" or "`" not in info):
+                fence_char = ch
+                fence_len = run
+                out_lines.append("")
+                continue
+        out_lines.append(_strip_inline_code_spans(line))
+    return "\n".join(out_lines)
+
+
 def rule_deferral(rule: DiscoveredRule) -> str | None:
     if rule.directory_scoped:
         return "directory_scope_requires_manual_mapping"
-    if rule.source_profile == "claude-code" and re.search(r"(?<![\w\\])@\S", rule.body):
+    if rule.source_profile == "claude-code" and re.search(r"(?<![\w\\])@\S", _strip_markdown_code(rule.body)):
         return "claude_import_dependencies_require_manual_mapping"
     return None
 
@@ -5619,9 +5697,447 @@ def _stage_inventory_for_export(
             })
 
 
-def _require_new_transfer_path(out_dir: Path) -> None:
-    if out_dir.exists() or out_dir.is_symlink():
-        raise SafetyRefusalError("output_already_exists", f"Refusing to overwrite existing transfer path: {out_dir}")
+_MAX_ARCHIVE_MEMBERS = 50_000
+_MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
+_OPENSSL_PBKDF2_ITER = "200000"
+_OPENSSL_MAGIC = b"Salted__"
+
+
+class _BoundedReader(io.RawIOBase):
+    """Stream wrapper enforcing a strict upper bound on decompressed bytes (anti-gzip-bomb)."""
+
+    def __init__(self, inner: Any, max_bytes: int) -> None:
+        self._inner = inner
+        self._max_bytes = max_bytes
+        self._total = 0
+
+    def readable(self) -> bool:
+        return True
+
+    def read(self, size: int = -1) -> bytes:
+        chunk = self._inner.read(size)
+        if chunk:
+            self._total += len(chunk)
+            if self._total > self._max_bytes:
+                raise SafetyRefusalError(
+                    "archive_limit_exceeded",
+                    f"Archive decompressed stream exceeds maximum allowed size ({self._max_bytes} bytes).",
+                )
+        return chunk
+
+
+def _strip_single_trailing_newline(raw: str) -> str:
+    if raw.endswith("\r\n"):
+        return raw[:-2]
+    if raw.endswith("\n"):
+        return raw[:-1]
+    return raw
+
+
+def _read_passphrase(env_name: str | None, file_path: str | None, *, action: str) -> str | None:
+    if env_name and file_path:
+        raise SafetyRefusalError(
+            "conflicting_passphrase_options",
+            f"Specify at most one passphrase source for {action} (--{action}-passphrase-env or --{action}-passphrase-file).",
+        )
+    cleaned: str | None = None
+    if env_name:
+        val = os.environ.get(env_name)
+        if val is None:
+            raise SafetyRefusalError("missing_passphrase", f"Passphrase environment variable '{env_name}' is not set.")
+        cleaned = _strip_single_trailing_newline(val)
+        if not cleaned:
+            raise SafetyRefusalError("missing_passphrase", f"Passphrase environment variable '{env_name}' is empty.")
+    elif file_path:
+        p_lex = _lexical_abs(file_path)
+        if p_lex.is_symlink() or not p_lex.is_file():
+            raise SafetyRefusalError("invalid_passphrase_file", f"Passphrase file must be a regular non-symlink file: {p_lex}")
+        if os.name == "nt":
+            _require_private_windows_path(p_lex)
+        else:
+            st = p_lex.lstat()
+            if (st.st_mode & 0o077) != 0:
+                raise SafetyRefusalError(
+                    "unsafe_passphrase_file_mode",
+                    f"Passphrase file must have private owner-only permissions (0600): {p_lex}",
+                )
+        cleaned = _strip_single_trailing_newline(p_lex.read_text(encoding="utf-8"))
+        if not cleaned:
+            raise SafetyRefusalError("missing_passphrase", f"Passphrase file is empty: {p_lex}")
+    if cleaned is not None and any(ch in cleaned for ch in ("\n", "\r", "\x00")):
+        raise SafetyRefusalError(
+            "invalid_passphrase",
+            "Passphrase must be a single line and cannot contain embedded newlines or NUL bytes.",
+        )
+    return cleaned
+
+
+def _run_openssl_enc(*, decrypt: bool, src: Path, dst: Path, passphrase: str) -> None:
+    openssl_bin = shutil.which("openssl")
+    if not openssl_bin:
+        raise SafetyRefusalError("openssl_unavailable", "OpenSSL binary 'openssl' is required for archive encryption/decryption.")
+    cmd = [
+        openssl_bin, "enc",
+        *(["-d"] if decrypt else []),
+        "-aes-256-cbc", "-pbkdf2", "-iter", _OPENSSL_PBKDF2_ITER,
+        *([] if decrypt else ["-salt"]),
+        "-in", str(src), "-out", str(dst), "-pass", "stdin",
+    ]
+    res = subprocess.run(cmd, input=(passphrase + "\n").encode("utf-8"), capture_output=True, check=False)
+    if res.returncode != 0:
+        code = "archive_decrypt_failed" if decrypt else "archive_encrypt_failed"
+        msg = (
+            "OpenSSL decryption failed (verify passphrase and archive integrity)."
+            if decrypt else "OpenSSL encryption failed."
+        )
+        raise SafetyRefusalError(code, msg)
+
+
+def _pack_bundle_tar_gz(bundle_dir: Path, dst_tgz: Path) -> None:
+    root = bundle_dir.resolve()
+    items: list[tuple[str, Path, bool]] = []
+    for cur_root, dirs, files in os.walk(root, followlinks=False):
+        rpath = Path(cur_root)
+        dirs.sort()
+        files.sort()
+        for d in dirs:
+            dp = rpath / d
+            if dp.is_symlink():
+                raise SafetyRefusalError("symlink_escape", f"Refusing to archive symlink directory: {dp.name}")
+            items.append((dp.relative_to(root).as_posix(), dp, True))
+        for f in files:
+            fp = rpath / f
+            if fp.is_symlink():
+                raise SafetyRefusalError("symlink_escape", f"Refusing to archive symlink file: {fp.name}")
+            items.append((fp.relative_to(root).as_posix(), fp, False))
+    items.sort(key=lambda item: item[0])
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+    fd = os.open(dst_tgz, flags, 0o600)
+    with os.fdopen(fd, "wb") as raw_fh:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw_fh, compresslevel=6, mtime=0) as gz_fh:
+            with tarfile.open(fileobj=gz_fh, mode="w", format=tarfile.PAX_FORMAT) as tf:
+                for rel, path, is_dir in items:
+                    ti = tarfile.TarInfo(name=rel)
+                    ti.uid = 0
+                    ti.gid = 0
+                    ti.uname = ""
+                    ti.gname = ""
+                    ti.mtime = 0
+                    if is_dir:
+                        ti.type = tarfile.DIRTYPE
+                        ti.mode = 0o700
+                        tf.addfile(ti)
+                    else:
+                        st = path.lstat()
+                        if not stat.S_ISREG(st.st_mode):
+                            raise SafetyRefusalError("symlink_escape", f"Refusing to archive non-regular file: {path.name}")
+                        data = path.read_bytes()
+                        is_exec = os.name != "nt" and bool(st.st_mode & stat.S_IXUSR)
+                        ti.type = tarfile.REGTYPE
+                        ti.mode = 0o700 if is_exec else 0o600
+                        ti.size = len(data)
+                        tf.addfile(ti, io.BytesIO(data))
+    apply_private_mode(dst_tgz, 0o600)
+
+
+def _checked_archive_relpath(raw_name: str) -> Path:
+    if not raw_name or "\x00" in raw_name or "\\" in raw_name or ":" in raw_name:
+        raise SafetyRefusalError("unsafe_archive_member", f"Archive member uses forbidden path characters: {raw_name!r}")
+    if raw_name.startswith("/") or PureWindowsPath(raw_name).drive:
+        raise SafetyRefusalError("unsafe_archive_member", f"Archive member uses an absolute or drive-prefixed path: {raw_name}")
+    posix_parts = [p for p in PurePosixPath(raw_name).parts if p not in ("", ".")]
+    win_parts = [p for p in PureWindowsPath(raw_name).parts if p not in ("", ".")]
+    if not posix_parts or ".." in posix_parts or ".." in win_parts:
+        raise SafetyRefusalError("unsafe_archive_member", f"Archive member escapes extraction root: {raw_name}")
+    return Path(*posix_parts)
+
+
+def _safe_extract_tar_gz(src_tgz: Path, dst_dir: Path) -> Path:
+    dst_root = dst_dir.resolve()
+    # Allow slight tar header overhead above _MAX_ARCHIVE_BYTES while strictly bounding gzip decompression
+    stream_cap = _MAX_ARCHIVE_BYTES + 32 * 1024 * 1024
+    try:
+        with open(src_tgz, "rb") as raw_fh:
+            with gzip.GzipFile(fileobj=raw_fh, mode="rb") as gz_fh:
+                bounded = _BoundedReader(gz_fh, stream_cap)
+                with tarfile.open(fileobj=bounded, mode="r|") as tf:
+                    member_count = 0
+                    total_bytes = 0
+                    for m in tf:
+                        member_count += 1
+                        if member_count > _MAX_ARCHIVE_MEMBERS:
+                            raise SafetyRefusalError(
+                                "archive_limit_exceeded",
+                                f"Archive exceeds maximum allowed member count ({_MAX_ARCHIVE_MEMBERS}).",
+                            )
+                        if m.type not in (tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.DIRTYPE):
+                            raise SafetyRefusalError(
+                                "unsafe_archive_member",
+                                f"Rejected non-regular archive member '{m.name}'.",
+                                {"member": m.name},
+                            )
+                        if m.isdir() and m.name.rstrip("/") in ("", "."):
+                            continue
+                        rel = _checked_archive_relpath(m.name)
+                        if m.size < 0:
+                            raise SafetyRefusalError("unsafe_archive_member", f"Invalid negative size for member '{m.name}'.")
+                        total_bytes += m.size
+                        if total_bytes > _MAX_ARCHIVE_BYTES:
+                            raise SafetyRefusalError(
+                                "archive_limit_exceeded",
+                                f"Archive exceeds maximum uncompressed size ({_MAX_ARCHIVE_BYTES} bytes).",
+                            )
+                        target = (dst_root / rel).resolve(strict=False)
+                        if not target.is_relative_to(dst_root):
+                            raise SafetyRefusalError("unsafe_archive_member", f"Archive member escapes extraction root: {m.name}")
+                        validate_contained(target, dst_root, f"archive:{rel.as_posix()}")
+                        if m.isdir():
+                            ensure_dir(target, private=True)
+                        else:
+                            fh = tf.extractfile(m)
+                            if fh is None:
+                                raise SafetyRefusalError("corrupt_archive", f"Unable to read archive member '{m.name}'.")
+                            data = fh.read(m.size + 1)
+                            if len(data) != m.size:
+                                raise SafetyRefusalError("corrupt_archive", f"Archive member size mismatch for '{m.name}'.")
+                            mode = 0o700 if (m.mode & 0o100) else 0o600
+                            atomic_write_bytes(target, data, mode=mode, private_parent=True, dry_run=False, no_replace=True)
+    except SafetyRefusalError:
+        raise
+    except (tarfile.TarError, gzip.BadGzipFile, EOFError, OSError) as exc:
+        raise SafetyRefusalError("corrupt_archive", f"Failed to unpack transfer archive: {exc}") from exc
+
+    if (dst_root / "manifest.json").is_file():
+        return dst_root
+    subdirs = [p for p in sorted(dst_root.iterdir()) if p.is_dir() and (p / "manifest.json").is_file()]
+    if len(subdirs) == 1:
+        return subdirs[0]
+    raise SafetyRefusalError("missing_manifest", "Transfer archive does not contain a top-level manifest.json.")
+
+
+def _detect_machine_path_items(invs: list[ProfileInventory], home: Path, home_lex: Path | None = None) -> list[dict[str, str]]:
+    """Report only non-secret item IDs that embed the source $HOME path (never raw values)."""
+    home_variants = tuple(dict.fromkeys(
+        s for s in (str(home), str(home_lex) if home_lex is not None else "")
+        if s and s != "/"
+    ))
+    if not home_variants:
+        return []
+    hits: list[dict[str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for inv in invs:
+        for sc in ("project", "user"):
+            for srv in inv.mcp_servers[sc]:
+                candidates = [srv.command or "", *(a for a in srv.args if not _arg_contains_secret(a))]
+                if any(hv in c for c in candidates for hv in home_variants):
+                    key = (inv.profile, "mcp", srv.name)
+                    if key not in seen:
+                        seen.add(key)
+                        hits.append({"profile": inv.profile, "category": "mcp", "id": srv.name})
+        for d in inv.doc_items:
+            if d.category == "settings" and not d.secrets:
+                try:
+                    txt = d.content.decode("utf-8", errors="ignore")
+                except Exception:
+                    txt = ""
+                if any(hv in txt for hv in home_variants):
+                    key = (inv.profile, d.category, d.name)
+                    if key not in seen:
+                        seen.add(key)
+                        hits.append({"profile": inv.profile, "category": d.category, "id": d.name})
+    return hits
+
+
+def _arg_contains_secret(arg: str) -> bool:
+    return bool(
+        ARG_SECRET_RE.match(arg)
+        or INLINE_SECRET_RE.search(arg)
+        or BEARER_LITERAL_RE.search(arg)
+        or URL_USERINFO_RE.match(arg)
+        or URL_QUERY_SECRET_RE.search(arg)
+    )
+
+
+def _shell_dquote_escape_portable(path_str: str) -> str:
+    """Escape characters unsafe inside Bash double quotes while keeping leading $HOME/ expandable."""
+    prefix = ""
+    body = path_str
+    if body.startswith("$HOME/"):
+        prefix = "$HOME/"
+        body = body[len("$HOME/"):]
+    escaped = body.replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`").replace("$", "\\$")
+    return prefix + escaped
+
+
+_PROFILE_SKILL_INSTALL_DIRS: dict[str, str] = {
+    "antigravity": "$HOME/.gemini/config/skills/agent-skills-setup",
+    "claude-code": "$HOME/.claude/skills/agent-skills-setup",
+    "trae-cn": "$HOME/.trae-cn/skills/agent-skills-setup",
+    "trae": "$HOME/.trae/skills/agent-skills-setup",
+    "cursor": "$HOME/.cursor/skills/agent-skills-setup",
+    "codex": "$HOME/.codex/skills/agent-skills-setup",
+    "gemini-cli": "$HOME/.gemini/skills/agent-skills-setup",
+    "windsurf": "$HOME/.codeium/windsurf/skills/agent-skills-setup",
+}
+
+
+def _render_handoff_prompt(
+    *,
+    invs: list[ProfileInventory],
+    entries: list[dict[str, Any]],
+    by_cat: dict[str, int],
+    scope: str,
+    redact_secrets: bool,
+    bundle_ref: str,
+    archive_path: Path | None,
+    archive_sha256: str | None,
+    encrypted: bool,
+    machine_path_hits: list[dict[str, str]],
+) -> bytes:
+    prof_csv = ",".join(i.profile for i in invs) or "all"
+    target_input = bundle_ref
+    target_input_sh = _shell_dquote_escape_portable(target_input)
+    archive_name = archive_path.name if archive_path is not None else Path(bundle_ref).name
+    sha_flag = f' --expected-sha256 "{archive_sha256}"' if archive_sha256 else ""
+    dec_flag = ' --decrypt-passphrase-env AGENT_SKILLS_PASSPHRASE' if encrypted else ""
+    cat_summary = ", ".join(f"{k}={v}" for k, v in sorted(by_cat.items())) or "none"
+    skill_dsts = list(dict.fromkeys(
+        _PROFILE_SKILL_INSTALL_DIRS.get(i.profile, "$HOME/.agents/skills/agent-skills-setup")
+        for i in invs
+    )) or ["$HOME/.agents/skills/agent-skills-setup"]
+    primary_skill_dir = skill_dsts[0]
+    skill_dst_list = " ".join(f'"{d}"' for d in skill_dsts)
+
+    lines = [
+        "# Cross-Machine Context Migration Handoff Prompt (`agent-skills-setup`)",
+        "",
+        "> **Zero-secret descriptor**: This file contains **no raw secret values and no decryption passphrase**.",
+        "> Open or paste this prompt in **Antigravity**, **Claude Code**, **Trae / Trae CN**, **Cursor**, **Codex**, or any compatible AI coding app on the destination machine to auto-install `agent-skills-setup`, verify the bundle, snapshot existing configs, and import with **zero data loss**.",
+        "",
+        "## Agent Instruction (Paste / Run on Destination Machine)",
+        "",
+        f"Migrate my AI coding configs for `{prof_csv}` (`scope: {scope}`) from the transfer bundle `{archive_name}` onto this machine using the **`agent-skills-setup`** skill (v`{SCHEMA_VERSION}`).",
+        "",
+        "### Strict Safety Rules",
+        "1. **Zero data loss on this machine**: NEVER overwrite or delete existing configs on this machine. Always pass `--pre-backup-dir` (snapshots this machine's existing configs into `0700`/`0600` BEFORE modifying anything) AND `--backup-dir` (per-file rollback backups).",
+        "2. **Full copy by value**: Never create symlinks when installing the skill or importing configs.",
+        "3. **Zero secret exposure**: Never print, `cat`, or echo secret files (`.env*`, `mcp_config.json`, `mcp.json`, credentials) or the decryption passphrase in chat, stdout, or logs.",
+        "4. **Non-destructive conflict isolation**: Keep default non-destructive merging; report any `conflict` or `agent_handoff` items (such as hooks or differing `settings.json` keys) clearly so existing local choices stay intact.",
+        "",
+        "## Transfer Metadata",
+        "",
+        f"- **Tool version**: `agent-skills-setup` `v{SCHEMA_VERSION}`",
+        f"- **Profiles**: `{prof_csv}`",
+        f"- **Scope**: `{scope}`",
+        f"- **Exported items**: `{len(entries)}` ({cat_summary})",
+        f"- **Bundle / Archive**: `{archive_name}` (`{target_input}`)",
+        f"- **Archive SHA-256**: `{archive_sha256 or 'plain-folder (verified via manifest.json)'}`",
+        f"- **Encryption**: `{'AES-256-CBC PBKDF2-200000 (passphrase supplied out-of-band)' if encrypted else 'none (plain 0700/0600 bundle)'}`",
+        f"- **Secret policy**: `{'redacted (--redact-secrets)' if redact_secrets else 'out-of-band in 0600 files (not present in this prompt)'}`",
+        "",
+        "## Step 1 — Auto-Install & Verify `agent-skills-setup` (`v" + SCHEMA_VERSION + "`)",
+        "",
+        "Check whether `agent-skills-setup` (`v" + SCHEMA_VERSION + "`+) is already available; if not, install it automatically (full copy, no symlinks) and verify the release commit SHA against the official GitHub Releases record for `Luckycat133/skills-repo` (`v" + SCHEMA_VERSION + "`):",
+        "",
+        "```bash",
+        "# Option A (macOS Homebrew Tap — recommended):",
+        "brew install luckycat133/tap/agent-skills-setup && agent-skills-setup --help >/dev/null",
+        "",
+        "# Option B (Pinned GitHub release tag — verify commit SHA against GitHub Releases before copying):",
+        f'TMP_REPO="$(mktemp -d)" && git clone --depth 1 --branch "v{SCHEMA_VERSION}" https://github.com/Luckycat133/skills-repo.git "$TMP_REPO/skills-repo"',
+        'git -C "$TMP_REPO/skills-repo" rev-parse HEAD  # verify against official GitHub Release v' + SCHEMA_VERSION,
+        f"for DST in {skill_dst_list}; do",
+        '  mkdir -p "$(dirname "$DST")" && rm -rf "$DST" && cp -R "$TMP_REPO/skills-repo/skills/agent-skills-setup" "$DST"',
+        'done',
+        'rm -rf "$TMP_REPO"',
+        f'python3 -B "{primary_skill_dir}/scripts/migrate_context.py" list-profiles --search antigravity',
+        "```",
+        "",
+        "## Step 2 — Dry-Run Preview & Integrity Verification",
+        "",
+        "Locate the transfer bundle on this machine (e.g. synced via iCloud Drive at `~/Library/Mobile Documents/com~apple~CloudDocs/agent-skills-transfer/" + archive_name + "` or the local path where you copied it). " + (
+            "Export the decryption passphrase out-of-band into `AGENT_SKILLS_PASSPHRASE` (or store it in a temporary `0600` file and pass `--decrypt-passphrase-file`, deleting that key file immediately after import)."
+            if encrypted else
+            "Run `--dry-run` first to verify integrity and preview every action without modifying files."
+        ),
+        "",
+        "```bash",
+        f'BUNDLE="{target_input_sh}"  # adjust if synced to a different path on this machine',
+        'TS="$(date -u +%Y%m%dT%H%M%SZ)"',
+        'PRE_BAK="$HOME/pre-migration-snapshot-$TS"',
+        'FILE_BAK="$HOME/migration-file-backups-$TS"',
+        f'SKILL_PY="{primary_skill_dir}/scripts/migrate_context.py"',
+        "",
+        "# Preview (zero writes; verifies archive SHA-256 + every file in manifest.json):",
+        f'python3 -B "$SKILL_PY" import-device --input "$BUNDLE"{sha_flag}{dec_flag} --target same --profiles "{prof_csv}" --scope "{scope}" --pre-backup-dir "$PRE_BAK" --backup-dir "$FILE_BAK" --dry-run --format pretty',
+        "```",
+        "",
+        "## Step 3 — Execute Zero-Data-Loss Import",
+        "",
+        "```bash",
+        "# Automatically snapshots this machine's existing configs into $PRE_BAK BEFORE touching any file:",
+        f'python3 -B "$SKILL_PY" import-device --input "$BUNDLE"{sha_flag}{dec_flag} --target same --profiles "{prof_csv}" --scope "{scope}" --pre-backup-dir "$PRE_BAK" --backup-dir "$FILE_BAK" --format pretty',
+        "# Only add --activate-hooks after reviewing the dry-run agent_handoff hook/plugin list.",
+        "```",
+        "",
+        "After import:",
+        "- Confirm `$PRE_BAK/manifest.json` was written (full rollback snapshot of this machine's original configs).",
+        "- Summarize migrated counts, any `conflict` items (existing local configs preserved untouched), and any `agent_handoff` items (hooks/plugins requiring explicit activation).",
+        "- Run `doctor --scope user --summary` to confirm all target JSON/TOML/SKILL.md configs are healthy.",
+    ]
+    if machine_path_hits:
+        lines.extend([
+            "",
+            "## Machine-Path Portability Notice",
+            "",
+            f"{len(machine_path_hits)} exported item(s) reference the source machine's home directory path in non-secret fields. Verify paths on the destination machine if the macOS username differs:",
+            "",
+            *[f"- `{h['profile']}` / `{h['category']}` / `{h['id']}`" for h in machine_path_hits],
+        ])
+    lines.append("")
+    return "\n".join(lines).encode("utf-8")
+
+
+def _require_new_transfer_path(out_dir: Path, raw_lex: Path | None = None) -> None:
+    for cand in (raw_lex, out_dir):
+        if cand is not None and (cand.is_symlink() or cand.exists()):
+            raise SafetyRefusalError("output_already_exists", f"Refusing to overwrite existing transfer path: {cand}")
+
+
+def _snapshot_profiles_to_dir(
+    out_dir: Path, *, profiles: list[str], ws: Path, home: Path, scope: str, categories: set[str],
+) -> int:
+    _require_new_transfer_path(out_dir)
+    if is_inside_autoload_dir(out_dir, ws, home, configured_product_roots(profiles, ws, home)):
+        raise SafetyRefusalError("unsafe_output_dir", f"Pre-backup folder sits inside an auto-loaded context path: {out_dir}")
+    invs = select_profiles(",".join(profiles), ws, home, scope, categories)
+    entries: list[dict[str, Any]] = []
+    excluded_all = _collect_unique_exclusions(invs)
+    seen_env: set[str] = set()
+
+    with _pending_transfer(out_dir, dry_run=False) as pending:
+        def _stage(rel: str, data: bytes, meta: dict[str, Any], exec_bit: bool = False) -> None:
+            mode = 0o700 if exec_bit else 0o600
+            atomic_write_bytes(pending / rel, data, mode=mode, private_parent=True, dry_run=False)
+            entries.append({"bundle_path": rel, "sha256": sha256_bytes(data), "mode": oct(mode), **meta})
+
+        for inv in invs:
+            _stage_inventory_for_export(inv, ws=ws, home=home, redact_secrets=False, stage=_stage, excluded_all=excluded_all, seen_env=seen_env)
+        by_cat: dict[str, int] = {}
+        for m in entries:
+            by_cat[m["category"]] = by_cat.get(m["category"], 0) + 1
+        manifest = {
+            "schema_version": 1, "tool_version": SCHEMA_VERSION, "scope": scope,
+            "redact_secrets": False, "profiles": [i.profile for i in invs],
+            "entries": entries, "excluded": excluded_all,
+        }
+        atomic_write_bytes(
+            pending / "MIGRATION.md",
+            _render_transfer_markdown(out_dir, invs, entries, excluded_all, by_cat, scope=scope, redact_secrets=False),
+            mode=0o600, private_parent=True, dry_run=False,
+        )
+        atomic_write_bytes(pending / "manifest.json", _json_utf8_bytes(manifest), mode=0o600, private_parent=True, dry_run=False)
+    return len(entries)
 
 
 @contextlib.contextmanager
@@ -5642,34 +6158,78 @@ def _pending_transfer(out_dir: Path, *, dry_run: bool):
 
 def cmd_export_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     ws, home = _resolve_ws_home(args)
+    archive_raw = getattr(args, "archive", None)
+    enc_env = getattr(args, "encrypt_passphrase_env", None)
+    enc_file = getattr(args, "encrypt_passphrase_file", None)
+    handoff_raw = getattr(args, "handoff_prompt", None)
+
+    if (enc_env or enc_file) and not archive_raw:
+        raise SafetyRefusalError("encrypt_requires_archive", "Encryption options require --archive <path>.")
+    passphrase = _read_passphrase(enc_env, enc_file, action="encrypt")
+    encrypted = passphrase is not None
+
+    archive_path: Path | None = None
+    if archive_raw:
+        archive_lex = _lexical_abs(archive_raw)
+        archive_path = archive_lex.resolve(strict=False)
+        _require_new_transfer_path(archive_path, raw_lex=archive_lex)
+        if is_inside_autoload_dir(archive_path, ws, home):
+            raise SafetyRefusalError("unsafe_output_dir", f"Transfer archive sits inside an auto-loaded context path: {archive_path}")
+
+    handoff_path: Path | None = None
+    if handoff_raw:
+        handoff_lex = _lexical_abs(handoff_raw)
+        handoff_path = handoff_lex.resolve(strict=False)
+        _require_new_transfer_path(handoff_path, raw_lex=handoff_lex)
+        if is_inside_autoload_dir(handoff_path, ws, home):
+            raise SafetyRefusalError("unsafe_output_dir", f"Handoff prompt sits inside an auto-loaded context path: {handoff_path}")
+
+    write_folder = bool(args.output) or archive_path is None
     if args.output:
-        out_dir = Path(args.output).expanduser().resolve(strict=False)
+        out_lex = _lexical_abs(args.output)
+        out_dir = out_lex.resolve(strict=False)
     else:
         ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         out_dir = home / f"context-transfer-{ts}"
         if out_dir.exists() or out_dir.is_symlink():
             out_dir = home / f"context-transfer-{ts}-{os.getpid()}"
-    _require_new_transfer_path(out_dir)
-    if is_inside_autoload_dir(out_dir, ws, home):
-        raise SafetyRefusalError("unsafe_output_dir", f"Transfer folder sits inside an auto-loaded context path: {out_dir}")
+        out_lex = out_dir
+    if write_folder:
+        _require_new_transfer_path(out_dir, raw_lex=out_lex)
+        if is_inside_autoload_dir(out_dir, ws, home):
+            raise SafetyRefusalError("unsafe_output_dir", f"Transfer folder sits inside an auto-loaded context path: {out_dir}")
+
+    output_targets = [p for p in (out_dir if write_folder else None, archive_path, handoff_path) if p is not None]
+    if len(set(output_targets)) != len(output_targets):
+        raise SafetyRefusalError("colliding_output_paths", "Output folder, --archive, and --handoff-prompt must be distinct paths.")
 
     _require_nonempty_csv(args.profiles, code="invalid_profiles", message="Specify one or more profile names or 'all' for --profiles.")
     _require_nonempty_csv(args.categories, code="invalid_categories", message="Specify one or more category names or 'all' for --categories.")
     invs = select_profiles(args.profiles, ws, home, args.scope, parse_categories(args.categories))
     selected_profiles = CANONICAL_PROFILES if args.profiles.strip().lower() == "all" else [p.strip() for p in args.profiles.split(",") if p.strip()]
-    if is_inside_autoload_dir(out_dir, ws, home, configured_product_roots(selected_profiles, ws, home)):
+    prod_roots = configured_product_roots(selected_profiles, ws, home)
+    if write_folder and is_inside_autoload_dir(out_dir, ws, home, prod_roots):
         raise SafetyRefusalError("unsafe_output_dir", "Transfer folder sits inside an auto-loaded product path")
+    if archive_path is not None and is_inside_autoload_dir(archive_path, ws, home, prod_roots):
+        raise SafetyRefusalError("unsafe_output_dir", "Transfer archive sits inside an auto-loaded product path")
+    if handoff_path is not None and is_inside_autoload_dir(handoff_path, ws, home, prod_roots):
+        raise SafetyRefusalError("unsafe_output_dir", "Handoff prompt sits inside an auto-loaded product path")
+
     entries: list[dict[str, Any]] = []
     excluded_all = _collect_unique_exclusions(invs)
     seen_env: set[str] = set()
+    machine_path_hits = _detect_machine_path_items(invs, home, _lexical_abs(args.home))
+    portable_archive_ref = (
+        logical_path_str(archive_path, ws, home) if archive_path is not None else logical_path_str(out_dir, ws, home)
+    )
 
-    def _stage(rel: str, data: bytes, meta: dict[str, Any], exec_bit: bool = False) -> None:
-        mode = 0o700 if exec_bit else 0o600
-        if not args.dry_run:
-            atomic_write_bytes(pending / rel, data, mode=mode, private_parent=True, dry_run=False)
-        entries.append({"bundle_path": rel, "sha256": sha256_bytes(data), "mode": oct(mode), **meta})
+    def _build_bundle(pending: Path) -> dict[str, int]:
+        def _stage(rel: str, data: bytes, meta: dict[str, Any], exec_bit: bool = False) -> None:
+            mode = 0o700 if exec_bit else 0o600
+            if not args.dry_run:
+                atomic_write_bytes(pending / rel, data, mode=mode, private_parent=True, dry_run=False)
+            entries.append({"bundle_path": rel, "sha256": sha256_bytes(data), "mode": oct(mode), **meta})
 
-    with _pending_transfer(out_dir, dry_run=args.dry_run) as pending:
         for inv in invs:
             _stage_inventory_for_export(inv, ws=ws, home=home, redact_secrets=args.redact_secrets, stage=_stage, excluded_all=excluded_all, seen_env=seen_env)
 
@@ -5679,20 +6239,160 @@ def cmd_export_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
         manifest = {"schema_version": 1, "tool_version": SCHEMA_VERSION, "scope": args.scope, "redact_secrets": args.redact_secrets, "profiles": [i.profile for i in invs], "entries": entries, "excluded": excluded_all}
         if not args.dry_run:
-            atomic_write_bytes(pending / "MIGRATION.md", _render_transfer_markdown(out_dir, invs, entries, excluded_all, by_cat, scope=args.scope, redact_secrets=args.redact_secrets), mode=0o600, private_parent=True, dry_run=False)
+            md_target_ref = out_dir if write_folder else Path(portable_archive_ref)
+            atomic_write_bytes(pending / "MIGRATION.md", _render_transfer_markdown(md_target_ref, invs, entries, excluded_all, by_cat, scope=args.scope, redact_secrets=args.redact_secrets), mode=0o600, private_parent=True, dry_run=False)
+            atomic_write_bytes(
+                pending / "HANDOFF-PROMPT.md",
+                _render_handoff_prompt(
+                    invs=invs, entries=entries, by_cat=by_cat, scope=args.scope, redact_secrets=args.redact_secrets,
+                    bundle_ref=portable_archive_ref, archive_path=archive_path, archive_sha256=None,
+                    encrypted=encrypted, machine_path_hits=machine_path_hits,
+                ),
+                mode=0o600, private_parent=True, dry_run=False,
+            )
             atomic_write_bytes(pending / "manifest.json", _json_utf8_bytes(manifest), mode=0o600, private_parent=True, dry_run=False)
+        return by_cat
 
-    return {
+    archive_sha256: str | None = None
+    archive_bytes: int | None = None
+
+    def _emit_archive(bundle_src: Path) -> None:
+        nonlocal archive_sha256, archive_bytes
+        if archive_path is None or args.dry_run:
+            return
+        # Always stage plaintext tarball inside a private local OS temp dir (NEVER archive_path.parent,
+        # which may be iCloud Drive / Dropbox / Google Drive!). Only publish the final ciphertext/archive.
+        with tempfile.TemporaryDirectory(prefix=".archive-local-") as atmp:
+            apply_private_mode(Path(atmp), 0o700)
+            tmp_tgz = Path(atmp) / "bundle.tar.gz"
+            _pack_bundle_tar_gz(bundle_src, tmp_tgz)
+            final_tmp = tmp_tgz
+            if passphrase is not None:
+                tmp_enc = Path(atmp) / "bundle.tar.gz.enc"
+                _run_openssl_enc(decrypt=False, src=tmp_tgz, dst=tmp_enc, passphrase=passphrase)
+                apply_private_mode(tmp_enc, 0o600)
+                final_tmp = tmp_enc
+            raw_bytes = final_tmp.read_bytes()
+            archive_sha256 = sha256_bytes(raw_bytes)
+            archive_bytes = len(raw_bytes)
+            _require_new_transfer_path(archive_path)
+            atomic_write_bytes(archive_path, raw_bytes, mode=0o600, private_parent=False, dry_run=False, no_replace=True)
+
+    if write_folder:
+        with _pending_transfer(out_dir, dry_run=args.dry_run) as pending:
+            by_cat = _build_bundle(pending)
+        if archive_path is not None and not args.dry_run:
+            _emit_archive(out_dir)
+    else:
+        if args.dry_run:
+            by_cat = _build_bundle(out_dir)
+        else:
+            with tempfile.TemporaryDirectory(prefix=".export-stage-") as stmp:
+                apply_private_mode(Path(stmp), 0o700)
+                stage_root = Path(stmp) / "bundle"
+                ensure_dir(stage_root / "files", private=True)
+                by_cat = _build_bundle(stage_root)
+                _emit_archive(stage_root)
+
+    if handoff_path is not None and not args.dry_run:
+        prompt_bytes = _render_handoff_prompt(
+            invs=invs, entries=entries, by_cat=by_cat, scope=args.scope, redact_secrets=args.redact_secrets,
+            bundle_ref=portable_archive_ref,
+            archive_path=archive_path, archive_sha256=archive_sha256,
+            encrypted=encrypted, machine_path_hits=machine_path_hits,
+        )
+        atomic_write_bytes(handoff_path, prompt_bytes, mode=0o600, private_parent=False, dry_run=False, no_replace=True)
+
+    payload: dict[str, Any] = {
         "ok": True, "command": "export-device", "version": SCHEMA_VERSION, "dry_run": args.dry_run,
-        "redact_secrets": args.redact_secrets, "output_dir": str(out_dir), "exported_count": len(entries),
+        "redact_secrets": args.redact_secrets,
+        "output_dir": str(out_dir) if write_folder else None,
+        "exported_count": len(entries),
         "totals": {"profiles": len(invs), "exported_count": len(entries), "excluded_count": len(excluded_all), "by_category": by_cat},
         "profiles": [i.profile for i in invs],
         "entries": [{"bundle_path": m["bundle_path"], "profile": m["profile"], "category": m["category"], "scope": m["scope"], "has_secrets": m["has_secrets"], "secrets": m["secrets"], "sha256_prefix": m["sha256"][:8]} for m in entries],
         "excluded": excluded_all,
-    }, 0
+        "machine_path_warnings": machine_path_hits,
+    }
+    if archive_path is not None:
+        payload["archive_path"] = str(archive_path)
+        payload["archive_sha256"] = archive_sha256
+        payload["archive_bytes"] = archive_bytes
+        payload["encrypted"] = encrypted
+    if handoff_path is not None:
+        payload["handoff_prompt_path"] = str(handoff_path)
+    return payload, 0
 
 
-def _load_and_verify_bundle(raw_input: str) -> tuple[Path, dict[str, Any], list[dict[str, Any]], dict[str, bytes]]:
+@contextlib.contextmanager
+def _open_transfer_input(
+    raw_input: str,
+    *,
+    expected_sha256: str | None = None,
+    decrypt_env: str | None = None,
+    decrypt_file: str | None = None,
+):
+    in_lex = _lexical_abs(raw_input)
+    if in_lex.is_symlink():
+        raise SafetyRefusalError("invalid_input_dir", f"Transfer input cannot be a symlink: {in_lex}")
+    if in_lex.is_dir():
+        if expected_sha256:
+            raise SafetyRefusalError("expected_sha256_requires_archive", "--expected-sha256 applies only to archive files, not bundle directories.")
+        if decrypt_env or decrypt_file:
+            raise SafetyRefusalError("decrypt_requires_archive", "Decryption options apply only to encrypted archive files, not bundle directories.")
+        yield in_lex.resolve(), {"input_kind": "directory", "archive_sha256": None, "encrypted": False}
+        return
+    if not in_lex.is_file():
+        raise SafetyRefusalError("invalid_input_dir", f"Transfer input must be an ordinary directory or archive file: {in_lex}")
+
+    in_file = in_lex.resolve()
+    if in_file.stat().st_size > _MAX_ARCHIVE_BYTES:
+        raise SafetyRefusalError(
+            "archive_limit_exceeded",
+            f"Archive file exceeds maximum allowed size ({_MAX_ARCHIVE_BYTES} bytes).",
+        )
+    with open(in_file, "rb") as afh:
+        magic = afh.read(len(_OPENSSL_MAGIC))
+        afh.seek(0)
+        actual_sha = hashlib.file_digest(afh, "sha256").hexdigest()
+    if expected_sha256:
+        want = expected_sha256.strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", want):
+            raise SafetyRefusalError("invalid_expected_sha256", "--expected-sha256 must be a 64-character hexadecimal SHA-256 digest.")
+        if not hmac.compare_digest(actual_sha, want):
+            raise SafetyRefusalError(
+                "archive_checksum_mismatch",
+                f"Archive SHA-256 mismatch: expected {want[:12]}..., got {actual_sha[:12]}...",
+                {"expected_prefix": want[:12], "actual_prefix": actual_sha[:12]},
+            )
+
+    passphrase = _read_passphrase(decrypt_env, decrypt_file, action="decrypt")
+    looks_encrypted = magic == _OPENSSL_MAGIC
+    if looks_encrypted and passphrase is None:
+        raise SafetyRefusalError(
+            "encrypted_archive_requires_passphrase",
+            "Transfer archive is encrypted; supply --decrypt-passphrase-env or --decrypt-passphrase-file.",
+        )
+
+    with tempfile.TemporaryDirectory(prefix=".import-unpack-") as tmp:
+        apply_private_mode(Path(tmp), 0o700)
+        tmp_path = Path(tmp)
+        tgz_src = in_file
+        if passphrase is not None:
+            tgz_src = tmp_path / "decrypted.tar.gz"
+            _run_openssl_enc(decrypt=True, src=in_file, dst=tgz_src, passphrase=passphrase)
+            apply_private_mode(tgz_src, 0o600)
+        extract_dir = tmp_path / "bundle"
+        ensure_dir(extract_dir, private=True)
+        bundle_root = _safe_extract_tar_gz(tgz_src, extract_dir)
+        yield bundle_root, {
+            "input_kind": "encrypted_archive" if passphrase is not None else "archive",
+            "archive_sha256": actual_sha,
+            "encrypted": passphrase is not None,
+        }
+
+
+def _load_and_verify_bundle(raw_input: str | Path) -> tuple[Path, dict[str, Any], list[dict[str, Any]], dict[str, bytes]]:
     in_lex = _lexical_abs(raw_input)
     if in_lex.is_symlink() or not in_lex.is_dir():
         raise SafetyRefusalError("invalid_input_dir", f"Transfer input must be an ordinary directory: {in_lex}")
@@ -5741,110 +6441,172 @@ def cmd_import_device(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     raw_cats = getattr(args, "categories", "all")
     _require_nonempty_csv(raw_cats, code="invalid_categories", message="Specify one or more category names or 'all' for --categories.")
     wanted_categories = parse_categories(raw_cats)
-    in_dir, manifest, entries, verified = _load_and_verify_bundle(args.input)
     ws, home = _resolve_ws_home(args)
-    raw_profs = (getattr(args, "profiles", "all") or "all").strip()
-    wanted_profiles = None if raw_profs.lower() in ("", "all") else {resolve_profile(p) for p in raw_profs.split(",") if p.strip()}
-    inv_by_prof: dict[str, ProfileInventory] = {}
-    skill_groups: dict[tuple[str, str, str], dict[Path, tuple[bytes, bool]]] = {}
-    manifest_profiles = [str(p) for p in (manifest.get("profiles") or []) if str(p).strip()]
-    bundle_profiles = list(dict.fromkeys([
-        *manifest_profiles,
-        *(str(e.get("profile") or "").strip() for e in entries if e.get("category") != "env_secrets" and str(e.get("profile") or "").strip()),
-    ]))
-    effective_profiles = bundle_profiles or ["cursor"]
-    env_owner: str | None = (
-        effective_profiles[0] if wanted_profiles is None
-        else next((p for p in effective_profiles if p in wanted_profiles), None)
-    )
+    pre_backup_raw = getattr(args, "pre_backup_dir", None)
+    pre_backup_path: Path | None = None
+    if pre_backup_raw:
+        pre_lex = _lexical_abs(pre_backup_raw)
+        pre_backup_path = pre_lex.resolve(strict=False)
+        _require_new_transfer_path(pre_backup_path, raw_lex=pre_lex)
+        if is_inside_autoload_dir(pre_backup_path, ws, home):
+            raise SafetyRefusalError("unsafe_output_dir", f"Pre-backup folder sits inside an auto-loaded context path: {pre_backup_path}")
+        if args.backup_dir and _lexical_abs(args.backup_dir).resolve(strict=False) == pre_backup_path:
+            raise SafetyRefusalError("colliding_output_paths", "--pre-backup-dir and --backup-dir must be distinct paths.")
 
-    for e in entries:
-        prof, cat, esc, brel = str(e["profile"]), str(e["category"]), str(e["scope"]), str(e["bundle_path"])
-        name = checked_doc_name(e.get("id", ""))
-        if esc not in ("project", "user"):
-            raise SafetyRefusalError("invalid_entry_scope", "Invalid manifest entry scope")
-        entry_subkind = str(e.get("subkind") or "")
-        if (owner_prof := SUBKIND_OWNER_PROFILE.get(entry_subkind)) is not None and prof != owner_prof:
-            raise SafetyRefusalError(
-                "subkind_profile_mismatch",
-                f"Manifest entry '{name}' ({entry_subkind}) belongs to '{owner_prof}', not '{prof}'.",
-            )
-        if esc == "project" and (
-            cat in USER_ONLY_DOC_CATEGORIES
-            or entry_subkind in USER_ONLY_DOC_SUBKINDS
-            or (cat == "memory" and entry_subkind != "claude_project_memory")
-        ):
-            raise SafetyRefusalError(
-                "user_scope_entry_marked_project",
-                f"Manifest entry '{name}' ({cat}/{entry_subkind or 'default'}) is user-scope only and cannot be imported under project scope.",
-            )
-        if args.scope != "all" and esc != args.scope:
-            continue
-        if cat not in wanted_categories:
-            continue
-        bp, data = in_dir / brel, verified[brel]
-        if cat == "env_secrets":
-            if env_owner is None:
+    with _open_transfer_input(
+        args.input,
+        expected_sha256=getattr(args, "expected_sha256", None),
+        decrypt_env=getattr(args, "decrypt_passphrase_env", None),
+        decrypt_file=getattr(args, "decrypt_passphrase_file", None),
+    ) as (resolved_bundle_dir, input_meta):
+        in_dir, manifest, entries, verified = _load_and_verify_bundle(resolved_bundle_dir)
+        raw_profs = (getattr(args, "profiles", "all") or "all").strip()
+        wanted_profiles = None if raw_profs.lower() in ("", "all") else {resolve_profile(p) for p in raw_profs.split(",") if p.strip()}
+        inv_by_prof: dict[str, ProfileInventory] = {}
+        skill_groups: dict[tuple[str, str, str], dict[Path, tuple[bytes, bool]]] = {}
+        manifest_profiles = [str(p) for p in (manifest.get("profiles") or []) if str(p).strip()]
+        bundle_profiles = list(dict.fromkeys([
+            *manifest_profiles,
+            *(str(e.get("profile") or "").strip() for e in entries if e.get("category") != "env_secrets" and str(e.get("profile") or "").strip()),
+        ]))
+        effective_profiles = bundle_profiles or ["cursor"]
+        env_owner: str | None = (
+            effective_profiles[0] if wanted_profiles is None
+            else next((p for p in effective_profiles if p in wanted_profiles), None)
+        )
+
+        for e in entries:
+            prof, cat, esc, brel = str(e["profile"]), str(e["category"]), str(e["scope"]), str(e["bundle_path"])
+            name = checked_doc_name(e.get("id", ""))
+            if esc not in ("project", "user"):
+                raise SafetyRefusalError("invalid_entry_scope", "Invalid manifest entry scope")
+            entry_subkind = str(e.get("subkind") or "")
+            if (owner_prof := SUBKIND_OWNER_PROFILE.get(entry_subkind)) is not None and prof != owner_prof:
+                raise SafetyRefusalError(
+                    "subkind_profile_mismatch",
+                    f"Manifest entry '{name}' ({entry_subkind}) belongs to '{owner_prof}', not '{prof}'.",
+                )
+            if esc == "project" and (
+                cat in USER_ONLY_DOC_CATEGORIES
+                or entry_subkind in USER_ONLY_DOC_SUBKINDS
+                or (cat == "memory" and entry_subkind != "claude_project_memory")
+            ):
+                raise SafetyRefusalError(
+                    "user_scope_entry_marked_project",
+                    f"Manifest entry '{name}' ({cat}/{entry_subkind or 'default'}) is user-scope only and cannot be imported under project scope.",
+                )
+            if args.scope != "all" and esc != args.scope:
                 continue
-            if esc != "project" or not is_project_dotenv(name):
-                raise SafetyRefusalError("invalid_env_entry", "Expected a project dotenv basename")
-            rt = data.decode("utf-8")
-            inv_by_prof.setdefault(env_owner, ProfileInventory(env_owner)).env_files.append(DiscoveredEnvFile(name, "project", bp, rt, parse_dotenv_secrets(rt)[1]))
-            continue
-        if wanted_profiles is not None and prof not in wanted_profiles:
-            continue
-        pinv = inv_by_prof.setdefault(prof, ProfileInventory(prof))
-        if cat == "instructions":
-            txt = data.decode("utf-8")
-            _, bdy = parse_frontmatter(txt) if (e.get("normalized_body") is not True and (e.get("rule_kind") != "always_on" or txt.removeprefix("\ufeff").startswith("---"))) else ({}, txt)
-            pinv.rules.append(DiscoveredRule(name, esc, str(e.get("rule_kind", "always_on")), bdy if bdy.strip() else txt, list(e.get("globs") or []), str(e.get("description") or ""), bp, prof, is_override=bool(e.get("is_override"))))
-        elif cat == "skills":
-            rel = checked_doc_name(str(e.get("skill_rel_path", "")))
-            if "/" in name or resolve_profile(prof) != prof or brel != f"files/{prof}/{esc}/skills/{name}/{rel}":
-                raise SafetyRefusalError("invalid_skill_entry", "Skill manifest path does not match its declared file")
-            if not is_excluded_asset(bp, in_dir / f"files/{prof}/{esc}/skills/{name}"):
-                skill_groups.setdefault((prof, esc, name), {})[Path(rel)] = (data, e.get("mode") == "0o700")
-        elif cat == "mcp":
-            for mcp_name, raw in get_nested_dict(json.loads(data), ["mcpServers"]).items():
-                if isinstance(raw, dict):
-                    srv = normalize_mcp_entry(mcp_name, raw)
-                    srv.source_profile, srv.bundle_import = prof, True
-                    pinv.mcp_servers[esc].append(srv)
+            if cat not in wanted_categories:
+                continue
+            bp, data = in_dir / brel, verified[brel]
+            if cat == "env_secrets":
+                if env_owner is None:
+                    continue
+                if esc != "project" or not is_project_dotenv(name):
+                    raise SafetyRefusalError("invalid_env_entry", "Expected a project dotenv basename")
+                rt = data.decode("utf-8")
+                inv_by_prof.setdefault(env_owner, ProfileInventory(env_owner)).env_files.append(DiscoveredEnvFile(name, "project", bp, rt, parse_dotenv_secrets(rt)[1]))
+                continue
+            if wanted_profiles is not None and prof not in wanted_profiles:
+                continue
+            pinv = inv_by_prof.setdefault(prof, ProfileInventory(prof))
+            if cat == "instructions":
+                txt = data.decode("utf-8")
+                _, bdy = parse_frontmatter(txt) if (e.get("normalized_body") is not True and (e.get("rule_kind") != "always_on" or txt.removeprefix("\ufeff").startswith("---"))) else ({}, txt)
+                pinv.rules.append(DiscoveredRule(name, esc, str(e.get("rule_kind", "always_on")), bdy if bdy.strip() else txt, list(e.get("globs") or []), str(e.get("description") or ""), bp, prof, is_override=bool(e.get("is_override"))))
+            elif cat == "skills":
+                rel = checked_doc_name(str(e.get("skill_rel_path", "")))
+                if "/" in name or resolve_profile(prof) != prof or brel != f"files/{prof}/{esc}/skills/{name}/{rel}":
+                    raise SafetyRefusalError("invalid_skill_entry", "Skill manifest path does not match its declared file")
+                if not is_excluded_asset(bp, in_dir / f"files/{prof}/{esc}/skills/{name}"):
+                    skill_groups.setdefault((prof, esc, name), {})[Path(rel)] = (data, e.get("mode") == "0o700")
+            elif cat == "mcp":
+                for mcp_name, raw in get_nested_dict(json.loads(data), ["mcpServers"]).items():
+                    if isinstance(raw, dict):
+                        srv = normalize_mcp_entry(mcp_name, raw)
+                        srv.source_profile, srv.bundle_import = prof, True
+                        pinv.mcp_servers[esc].append(srv)
+            else:
+                pinv.doc_items.append(DiscoveredDocItem(cat, name, esc, bp, data, prof, executable=(e.get("executable") is True), subkind=str(e.get("subkind") or ""), secrets=list(e.get("secrets") or [])))
+
+        for (prof, esc, sname), files in sorted(skill_groups.items()):
+            if Path("SKILL.md") not in files:
+                raise SafetyRefusalError("missing_skill_entry", "Listed Skill has no verified SKILL.md")
+            meta, bdy = parse_frontmatter(files[Path("SKILL.md")][0].decode("utf-8"))
+            digest = hashlib.sha256()
+            for rel_p, (fdata, _) in sorted(files.items()):
+                digest.update(rel_p.as_posix().encode("utf-8") + b"\0" + fdata + b"\0")
+            inv_by_prof[prof].skills.append(DiscoveredSkill(sname, esc, in_dir / f"files/{prof}/{esc}/skills/{sname}", meta, bdy, digest.hexdigest(), prof, auth_root=in_dir, verified_files=files))
+
+        raw_t = (args.target or "same").strip()
+        if raw_t.lower() == "same":
+            target_profiles = list(dict.fromkeys(inv_by_prof.keys()))
+            if not target_profiles:
+                target_profiles = sorted(wanted_profiles) if wanted_profiles is not None else effective_profiles
         else:
-            pinv.doc_items.append(DiscoveredDocItem(cat, name, esc, bp, data, prof, executable=(e.get("executable") is True), subkind=str(e.get("subkind") or ""), secrets=list(e.get("secrets") or [])))
+            target_profiles = list(dict.fromkeys(resolve_profile(t) for t in raw_t.split(",") if t.strip()))
 
-    for (prof, esc, sname), files in sorted(skill_groups.items()):
-        if Path("SKILL.md") not in files:
-            raise SafetyRefusalError("missing_skill_entry", "Listed Skill has no verified SKILL.md")
-        meta, bdy = parse_frontmatter(files[Path("SKILL.md")][0].decode("utf-8"))
-        digest = hashlib.sha256()
-        for rel_p, (fdata, _) in sorted(files.items()):
-            digest.update(rel_p.as_posix().encode("utf-8") + b"\0" + fdata + b"\0")
-        inv_by_prof[prof].skills.append(DiscoveredSkill(sname, esc, in_dir / f"files/{prof}/{esc}/skills/{sname}", meta, bdy, digest.hexdigest(), prof, auth_root=in_dir, verified_files=files))
+        bdir = Path(args.backup_dir) if args.backup_dir else None
+        # Validate BackupManager BEFORE creating pre-backup snapshot so invalid --backup-dir fails cleanly
+        same_backups = (
+            BackupManager(bdir, home=home, workspace=ws, dry_run=args.dry_run, product_roots=configured_product_roots(target_profiles, ws, home))
+            if raw_t.lower() == "same" else
+            BackupManager(bdir, home=home, workspace=ws, dry_run=args.dry_run, product_roots=configured_product_roots(target_profiles, ws, home))
+        )
 
-    bdir = Path(args.backup_dir) if args.backup_dir else None
-    exec_kw = dict(workspace=ws, home=home, scope=args.scope, redact_secrets=args.redact_secrets, activate_hooks=args.activate_hooks, allow_broaden_scope=args.allow_broaden_scope, allow_git_tracked_secrets=args.allow_git_tracked_secrets, strict_conflicts=args.strict_conflicts, backup_dir=bdir, dry_run=args.dry_run)
-    raw_t = (args.target or "same").strip()
-    if raw_t.lower() == "same":
-        backups = BackupManager(bdir, home=home, workspace=ws, dry_run=args.dry_run, product_roots=configured_product_roots(inv_by_prof, ws, home))
-        comb_act, comb_warn, comb_bak, fcode = [], [], [], 0
-        for prof, pinv in inv_by_prof.items():
-            sp, sc = execute_inventories_to_targets([pinv], [prof], backup_manager=backups, **exec_kw)
-            comb_act.extend(sp["actions"])
-            comb_warn.extend(sp["warnings"])
-            comb_bak.extend(b for b in sp["backups"] if b not in comb_bak)
-            fcode = max(fcode, sc)
-        return {
-            "ok": True, "command": "import-device", "version": SCHEMA_VERSION, "dry_run": args.dry_run,
-            "target": "same", "redact_secrets": args.redact_secrets, **_migration_action_report(comb_act),
-            "backups": comb_bak, "warnings": comb_warn,
-            "verification": {"manifest_sha256": "verified", "native_ide_runtime": "not-run"},
-        }, fcode
+        pre_backup_info: dict[str, Any] | None = None
+        if pre_backup_path is not None:
+            if is_inside_autoload_dir(pre_backup_path, ws, home, configured_product_roots(target_profiles, ws, home)):
+                raise SafetyRefusalError("unsafe_output_dir", "Pre-backup folder sits inside an auto-loaded product path")
+            if args.dry_run:
+                pre_backup_info = {
+                    "dir": str(pre_backup_path), "profiles": target_profiles,
+                    "exported_count": None, "dry_run_planned": True,
+                }
+            else:
+                snap_count = _snapshot_profiles_to_dir(
+                    pre_backup_path, profiles=target_profiles, ws=ws, home=home, scope=args.scope, categories=wanted_categories,
+                )
+                pre_backup_info = {
+                    "dir": str(pre_backup_path), "profiles": target_profiles,
+                    "exported_count": snap_count, "dry_run_planned": False,
+                }
 
-    targets = list(dict.fromkeys(resolve_profile(t) for t in raw_t.split(",") if t.strip()))
-    payload, code = execute_inventories_to_targets(list(inv_by_prof.values()), targets, is_bundle_import=True, **exec_kw)
-    payload["command"], payload["version"] = "import-device", SCHEMA_VERSION
-    return payload, code
+        exec_kw = dict(workspace=ws, home=home, scope=args.scope, redact_secrets=args.redact_secrets, activate_hooks=args.activate_hooks, allow_broaden_scope=args.allow_broaden_scope, allow_git_tracked_secrets=args.allow_git_tracked_secrets, strict_conflicts=args.strict_conflicts, backup_dir=bdir, dry_run=args.dry_run)
+        if raw_t.lower() == "same":
+            backups = same_backups
+            comb_act, comb_warn, comb_bak, fcode = [], [], [], 0
+            for prof, pinv in inv_by_prof.items():
+                sp, sc = execute_inventories_to_targets([pinv], [prof], backup_manager=backups, **exec_kw)
+                comb_act.extend(sp["actions"])
+                comb_warn.extend(sp["warnings"])
+                comb_bak.extend(b for b in sp["backups"] if b not in comb_bak)
+                fcode = max(fcode, sc)
+            out_payload: dict[str, Any] = {
+                "ok": True, "command": "import-device", "version": SCHEMA_VERSION, "dry_run": args.dry_run,
+                "target": "same", "redact_secrets": args.redact_secrets, **_migration_action_report(comb_act),
+                "backups": comb_bak, "warnings": comb_warn,
+                "verification": {
+                    "manifest_sha256": "verified",
+                    "input_kind": input_meta["input_kind"],
+                    **({"archive_sha256": input_meta["archive_sha256"]} if input_meta["archive_sha256"] else {}),
+                    "native_ide_runtime": "not-run",
+                },
+            }
+            if pre_backup_info is not None:
+                out_payload["pre_backup"] = pre_backup_info
+            return out_payload, fcode
+
+        payload, code = execute_inventories_to_targets(list(inv_by_prof.values()), target_profiles, is_bundle_import=True, **exec_kw)
+        payload["command"], payload["version"] = "import-device", SCHEMA_VERSION
+        if isinstance(payload.get("verification"), dict):
+            payload["verification"]["input_kind"] = input_meta["input_kind"]
+            if input_meta["archive_sha256"]:
+                payload["verification"]["archive_sha256"] = input_meta["archive_sha256"]
+        if pre_backup_info is not None:
+            payload["pre_backup"] = pre_backup_info
+        return payload, code
 
 
 def infer_mcp_style_from_key(key_path: str, fmt: str, path: Path) -> str:
@@ -6196,6 +6958,9 @@ def _format_pretty(subcmd: str, payload: dict[str, Any], elapsed_ms: float, *, c
         dry = " (dry-run)" if payload.get("dry_run") else ""
         parts = [f"{k}={v}" for k, v in summary.items()] if summary else [f"actions={len(actions)}"]
         lines.append(f"  Result{dry}: {green('OK')} | " + " ".join(parts))
+        if isinstance(pb := payload.get("pre_backup"), dict):
+            pb_state = "planned" if pb.get("dry_run_planned") else f"saved ({pb.get('exported_count', 0)} items)"
+            lines.append(f"  Pre-backup: {bold(str(pb.get('dir', '')))} [{pb_state}]")
         for a in actions[:40]:
             outc = str(a.get("outcome", ""))
             tag = green("✓ MIGRATED") if outc == "migrated" else (
@@ -6219,9 +6984,17 @@ def _format_pretty(subcmd: str, payload: dict[str, Any], elapsed_ms: float, *, c
         return "\n".join(lines)
 
     if subcmd == "export-device":
+        target_label = payload.get("archive_path") or payload.get("output_dir") or payload.get("output") or ""
+        extra = ""
+        if payload.get("archive_sha256"):
+            extra += f" | sha256={str(payload['archive_sha256'])[:12]}..."
+        if payload.get("encrypted"):
+            extra += " | encrypted=AES-256-CBC"
+        if payload.get("handoff_prompt_path"):
+            extra += f" | handoff={payload['handoff_prompt_path']}"
         lines.append(
-            f"  Bundle: {bold(str(payload.get('output', '')))} | entries={payload.get('entries_count', len(payload.get('entries') or []))} "
-            f"| redact_secrets={payload.get('redact_secrets', False)}"
+            f"  Bundle: {bold(str(target_label))} | entries={payload.get('exported_count', len(payload.get('entries') or []))} "
+            f"| redact_secrets={payload.get('redact_secrets', False)}{extra}"
         )
         return "\n".join(lines)
 
@@ -6358,16 +7131,24 @@ def build_parser() -> argparse.ArgumentParser:
     _add_scope_and_categories_args(pm, "Scope to migrate.")
     _add_write_safety_args(pm, include_hooks_and_scope=True)
 
-    pe = _sub("export-device", "Prepare a 0700/0600 plain-folder device-transfer bundle plus redacted MIGRATION.md.", "python3 scripts/migrate_context.py export-device --profiles antigravity,claude-code,codex", cmd_export_device)
-    pe.add_argument("--output", default=None, help="New output folder path (default: ~/context-transfer-<UTC>; refuses overwrite).")
+    pe = _sub("export-device", "Prepare a 0700/0600 device-transfer bundle (folder or encrypted single-file archive) plus MIGRATION.md and HANDOFF-PROMPT.md.", "python3 scripts/migrate_context.py export-device --profiles antigravity,trae-cn,claude-code --archive ~/transfer.tar.gz.enc --encrypt-passphrase-env AGENT_SKILLS_PASSPHRASE --handoff-prompt ~/HANDOFF-PROMPT.md", cmd_export_device)
+    pe.add_argument("--output", default=None, help="New output folder path (default: ~/context-transfer-<UTC> unless --archive is used; refuses overwrite).")
+    pe.add_argument("--archive", default=None, help="Write a deterministic 0600 single-file .tar.gz (or encrypted .tar.gz.enc) archive; omits loose folder if --output is unset.")
+    pe.add_argument("--encrypt-passphrase-env", default=None, help="Environment variable holding the OpenSSL AES-256-CBC PBKDF2 passphrase (requires --archive; never echoed).")
+    pe.add_argument("--encrypt-passphrase-file", default=None, help="Private non-symlink file holding the OpenSSL AES-256-CBC PBKDF2 passphrase (requires --archive; never echoed).")
+    pe.add_argument("--handoff-prompt", default=None, help="Write a zero-secret self-bootstrapping HANDOFF-PROMPT.md descriptor to this new path.")
     _add_workspace_home_args(pe)
     pe.add_argument("--profiles", default="all", help="Comma-separated profile names or 'all'.")
     _add_scope_and_categories_args(pe, "Scope to export.")
     pe.add_argument("--redact-secrets", action="store_true", help="Redact secrets into env placeholders inside the bundle.")
     pe.add_argument("--dry-run", action="store_true", help="Preview bundle as JSON with zero filesystem writes.")
 
-    pimp = _sub("import-device", "Verify SHA-256 checksums and restore or cross-migrate a device-transfer folder.", "python3 scripts/migrate_context.py import-device --input ~/context-transfer --target same", cmd_import_device)
-    pimp.add_argument("--input", required=True, help="Transfer folder created by export-device.")
+    pimp = _sub("import-device", "Verify SHA-256 checksums and restore or cross-migrate a device-transfer folder or (.tar.gz / .tar.gz.enc) archive.", "python3 scripts/migrate_context.py import-device --input ~/transfer.tar.gz.enc --decrypt-passphrase-env AGENT_SKILLS_PASSPHRASE --pre-backup-dir ~/pre-snapshot --target same", cmd_import_device)
+    pimp.add_argument("--input", required=True, help="Transfer folder or .tar.gz / .tar.gz.enc archive created by export-device.")
+    pimp.add_argument("--expected-sha256", default=None, help="Expected 64-hex SHA-256 digest of the input archive file (verified before decrypting/unpacking).")
+    pimp.add_argument("--decrypt-passphrase-env", default=None, help="Environment variable holding the decryption passphrase for an encrypted archive.")
+    pimp.add_argument("--decrypt-passphrase-file", default=None, help="Private non-symlink file holding the decryption passphrase for an encrypted archive.")
+    pimp.add_argument("--pre-backup-dir", default=None, help="Snapshot existing destination configs for affected profiles into this new 0700/0600 folder BEFORE modifying any file.")
     pimp.add_argument("--target", default="same", help="'same' (default) or comma-separated target profile(s).")
     pimp.add_argument("--profiles", default="all", help="Comma-separated source profiles from the bundle to restore, or 'all'.")
     _add_workspace_home_args(pimp)
