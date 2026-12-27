@@ -19,12 +19,29 @@ EXECUTABLE_REL_PATHS = frozenset({
     "scripts/migrate_context.py",
 })
 SIBLING_SCRIPT_REL_PATHS = frozenset({
-    "scripts/mc_fs_safety.py",
-    "scripts/mc_parsers.py",
-    "scripts/mc_mcp_serialize.py",
-    "scripts/mc_discovery.py",
-    "scripts/mc_writers.py",
-    "scripts/mc_workflows.py",
+    'scripts/mc_discovery.py',
+    'scripts/mc_fs_safety.py',
+    'scripts/mc_mcp_serialize.py',
+    'scripts/mc_parsers.py',
+    'scripts/mc_rt_bundle_crypto.py',
+    'scripts/mc_rt_bundle_io.py',
+    'scripts/mc_rt_cli.py',
+    'scripts/mc_rt_constants.py',
+    'scripts/mc_rt_doc_apply.py',
+    'scripts/mc_rt_doctor.py',
+    'scripts/mc_rt_fs_locks.py',
+    'scripts/mc_rt_inventory.py',
+    'scripts/mc_rt_mcp_apply.py',
+    'scripts/mc_rt_profiles.py',
+    'scripts/mc_rt_redaction.py',
+    'scripts/mc_rt_rule_apply.py',
+    'scripts/mc_rt_rules_scan.py',
+    'scripts/mc_workflows.py',
+    'scripts/mc_workflows_bundle.py',
+    'scripts/mc_workflows_ops.py',
+    'scripts/mc_writers.py',
+    'scripts/mc_writers_sync.py',
+    'scripts/mc_writers_targets.py',
 })
 WINDOWS_FORBIDDEN_CHARS = frozenset('<>:"/\\|?*')
 WINDOWS_DEVICE_NAMES = frozenset({"CON", "PRN", "AUX", "NUL"}) | frozenset(
@@ -44,7 +61,7 @@ REQUIRED_ROOT_FILES = frozenset({
 
 
 def _is_admitted_relpath(rel: str) -> bool:
-    if rel in REQUIRED_ROOT_FILES:
+    if rel in REQUIRED_ROOT_FILES or rel in SIBLING_SCRIPT_REL_PATHS:
         return True
     parts = Path(rel).parts
     return len(parts) >= 2 and parts[0] in ("references", "assets") and rel.endswith(".md")
