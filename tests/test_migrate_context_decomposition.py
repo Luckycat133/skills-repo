@@ -63,12 +63,29 @@ class MigrateContextDecompositionTests(unittest.TestCase):
         self.assertEqual(
             pkg.SIBLING_SCRIPT_REL_PATHS,
             frozenset({
-                "scripts/mc_fs_safety.py",
-                "scripts/mc_parsers.py",
-                "scripts/mc_mcp_serialize.py",
-                "scripts/mc_discovery.py",
-                "scripts/mc_writers.py",
-                "scripts/mc_workflows.py",
+                'scripts/mc_discovery.py',
+                'scripts/mc_fs_safety.py',
+                'scripts/mc_mcp_serialize.py',
+                'scripts/mc_parsers.py',
+                'scripts/mc_rt_bundle_crypto.py',
+                'scripts/mc_rt_bundle_io.py',
+                'scripts/mc_rt_cli.py',
+                'scripts/mc_rt_constants.py',
+                'scripts/mc_rt_doc_apply.py',
+                'scripts/mc_rt_doctor.py',
+                'scripts/mc_rt_fs_locks.py',
+                'scripts/mc_rt_inventory.py',
+                'scripts/mc_rt_mcp_apply.py',
+                'scripts/mc_rt_profiles.py',
+                'scripts/mc_rt_redaction.py',
+                'scripts/mc_rt_rule_apply.py',
+                'scripts/mc_rt_rules_scan.py',
+                'scripts/mc_workflows.py',
+                'scripts/mc_workflows_bundle.py',
+                'scripts/mc_workflows_ops.py',
+                'scripts/mc_writers.py',
+                'scripts/mc_writers_sync.py',
+                'scripts/mc_writers_targets.py',
             }),
         )
 
@@ -323,6 +340,22 @@ class MigrateContextDecompositionTests(unittest.TestCase):
             fs_mod.validate_contained(inside_file, bundle, "manifest")
             with self.assertRaises(fs_mod.SafetyRefusalError):
                 fs_mod.validate_contained(outside, bundle, "outside")
+
+    def test_mc_prefers_most_recently_loaded_migrate_context(self) -> None:
+        writers_mod = _load("mc_writers")
+        workflows_mod = _load("mc_workflows")
+        mc_path = SCRIPTS_DIR / "migrate_context.py"
+        mod_name = "mc_dynamic_latest_test"
+        spec = importlib.util.spec_from_file_location(mod_name, mc_path)
+        assert spec is not None and spec.loader is not None
+        fresh_mc = importlib.util.module_from_spec(spec)
+        sys.modules[mod_name] = fresh_mc
+        try:
+            spec.loader.exec_module(fresh_mc)
+            self.assertIs(writers_mod._mc(), fresh_mc)
+            self.assertIs(workflows_mod._mc(), fresh_mc)
+        finally:
+            sys.modules.pop(mod_name, None)
 
 
 if __name__ == "__main__":

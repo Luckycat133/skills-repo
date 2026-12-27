@@ -9,8 +9,7 @@ The publishable directory is `skills/agent-skills-setup/`. It contains concise
 instructions (`SKILL.md`), on-demand references (`references/`), templates (`assets/`),
 `LICENSE`, and the zero-dependency Python 3.11+ stdlib helper entry point
 `scripts/migrate_context.py` together with its active `mc_*.py` sibling modules
-(`scripts/mc_fs_safety.py`, `scripts/mc_parsers.py`, `scripts/mc_mcp_serialize.py`,
-`scripts/mc_discovery.py`, `scripts/mc_writers.py`, and `scripts/mc_workflows.py`,
+(`scripts/mc_fs_safety.py`, `scripts/mc_parsers.py`, `scripts/mc_mcp_serialize.py`, `scripts/mc_discovery.py`, `scripts/mc_writers.py`, `scripts/mc_writers_targets.py`, `scripts/mc_writers_sync.py`, `scripts/mc_workflows.py`, `scripts/mc_workflows_ops.py`, `scripts/mc_workflows_bundle.py`, `scripts/mc_rt_bundle_crypto.py`, `scripts/mc_rt_bundle_io.py`, `scripts/mc_rt_cli.py`, `scripts/mc_rt_constants.py`, `scripts/mc_rt_doc_apply.py`, `scripts/mc_rt_doctor.py`, `scripts/mc_rt_fs_locks.py`, `scripts/mc_rt_inventory.py`, `scripts/mc_rt_mcp_apply.py`, `scripts/mc_rt_profiles.py`, `scripts/mc_rt_redaction.py`, `scripts/mc_rt_rule_apply.py`, and `scripts/mc_rt_rules_scan.py`,
 bundled by `scripts/package_skill.py` via `SIBLING_SCRIPT_REL_PATHS`). Do not reintroduce the retired `.acb` archive engine,
 signing/key service, SQLite transaction store, background sync daemon, auto-installer,
 telemetry, fake 90x90 compatibility matrix, or bulk self-copy.

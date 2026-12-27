@@ -31,7 +31,15 @@ prompt context**.
 - **Agent-First + Self-Contained Stdlib Helper**: Ships concise instructions
   (`SKILL.md`), progressive references (`references/`), templates (`assets/`), and a
   single zero-dependency Python 3.11+ stdlib script
-  (`skills/agent-skills-setup/scripts/migrate_context.py` with PEP 723 metadata). No
+  (`skills/agent-skills-setup/scripts/migrate_context.py` with PEP 723 metadata and
+  sibling `mc_*.py` modules: `mc_fs_safety.py`, `mc_parsers.py`, `mc_mcp_serialize.py`,
+  `mc_discovery.py`, `mc_writers.py`, `mc_writers_targets.py`, `mc_writers_sync.py`,
+  `mc_workflows.py`, `mc_workflows_ops.py`, `mc_workflows_bundle.py`,
+  `mc_rt_bundle_crypto.py`, `mc_rt_bundle_io.py`, `mc_rt_cli.py`,
+  `mc_rt_constants.py`, `mc_rt_doc_apply.py`, `mc_rt_doctor.py`,
+  `mc_rt_fs_locks.py`, `mc_rt_inventory.py`, `mc_rt_mcp_apply.py`,
+  `mc_rt_profiles.py`, `mc_rt_redaction.py`, `mc_rt_rule_apply.py`, and
+  `mc_rt_rules_scan.py`). No
   proprietary `.acb` archive engine, signing service, SQLite store, background sync
   daemon, auto-installer, or telemetry.
 - **Out-of-Band Secret Transfer (`0700`/`0600` POSIX & Windows Private ACLs)**: By
